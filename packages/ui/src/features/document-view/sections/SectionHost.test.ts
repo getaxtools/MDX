@@ -1,5 +1,6 @@
 import { createMarkdownRenderer, type RenderedSection } from '@mdx/renderer';
 import { describe, expect, it, vi } from 'vitest';
+import { readSourceLineAnchors } from '../../editing/sourceLineScroll';
 import { MAX_DRAWN_ELEMENTS, SectionHost, type SectionLayout } from './SectionHost';
 
 const SECTION_HEIGHT_PX = 1000;
@@ -155,6 +156,33 @@ describe('SectionHost', () => {
     expect((container.children[19] as HTMLElement).style.height).toBe(
       `${String((SECTION_HEIGHT_PX / drawnLines) * Math.max(farLines, 1))}px`,
     );
+  });
+
+  it('the current heading follows the scroll through placeholders', () => {
+    const sections = sectionsOf(20);
+    const { host } = hostFor(sections);
+
+    host.scrollToLine(sections[15]?.firstLine ?? 0);
+
+    expect(host.headingBeforeReadingPlace()).toBe('mdx-part-14');
+  });
+
+  it('draws the section that holds an id and gives its element', () => {
+    const { host } = hostFor(sectionsOf(20));
+    host.start();
+
+    expect(host.drawAnchor(['mdx-missing', 'mdx-part-17'])?.textContent).toBe('Part 17');
+  });
+
+  it('editing the middle of a large document: the preview beside the editor finds the lines of sections not drawn', () => {
+    const sections = sectionsOf(20);
+    const { host, container } = hostFor(sections);
+    host.start();
+
+    const lines = readSourceLineAnchors(container, host.lineCount).map((anchor) => anchor.line);
+
+    expect(container.children[10]?.getAttribute('aria-hidden')).toBe('true');
+    expect(lines).toContain(sections[10]?.firstLine);
   });
 
   describe('the reading place', () => {

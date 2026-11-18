@@ -783,7 +783,7 @@
                 isPreviewBeside={viewSettings.isPreviewBesideEditor}
                 editorSharePercent={viewSettings.editorSharePercent}
                 lineCount={lineCountOf(editedDocument.source)}
-                previewContent={editedDocument.html}
+                previewContent={editedDocument.sections ? editedDocument.source : editedDocument.html}
                 {translator}
                 onShareChange={(sharePercent: number) =>
                   void controller.execute({ kind: 'setEditorShare', sharePercent })}

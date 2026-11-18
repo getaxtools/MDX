@@ -1,6 +1,6 @@
 import { createTranslator } from '@mdx/i18n';
 import { createMarkdownRenderer, type RenderedSection, type RichBlockRenderer } from '@mdx/renderer';
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RenderedActiveDocument } from '../viewer/ViewerController';
 import DocumentView from './DocumentView.svelte';
@@ -127,5 +127,50 @@ describe('DocumentView with a long document', () => {
     expect(callsWhenSwitched()).toBe(callsAfterSwitch);
     expect(sectionsElement()?.textContent).toContain('Second 0');
     expect(sectionsElement()?.textContent).not.toContain('First');
+  });
+
+  describe('navigation over sections', () => {
+    // The test DOM does not scroll to a revealed heading, so the next update would take it out of the page again.
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+      });
+    });
+
+    it('choosing a heading that is not in the page draws it and goes to it', async () => {
+      const { sections } = renderer.renderSections(longSource('Part'), 1);
+      const props = viewProps(shownDocument('long.md', { sections }));
+      const view = render(DocumentView, props);
+      expect(screen.queryByRole('heading', { name: 'Part 25' })).toBeNull();
+
+      const entry = { level: 2, text: 'Part 25', id: 'mdx-part-25', line: 100 };
+      await view.rerender({ ...props, headingRequest: { entry, number: 1 } });
+
+      expect(document.activeElement?.textContent).toBe('Part 25');
+    });
+
+    it('a link to a heading near the end goes to it', async () => {
+      const source = `[To the end](#part-29)\n\n${longSource('Part')}`;
+      const { sections } = renderer.renderSections(source, 1);
+      render(DocumentView, viewProps(shownDocument('long.md', { sections })));
+
+      await fireEvent.click(screen.getByRole('link', { name: 'To the end' }));
+
+      expect(document.activeElement?.textContent).toBe('Part 29');
+    });
+
+    it('from a reference to a note at the end and back', async () => {
+      const source = `A claim.[^1]\n\n${longSource('Part')}\n\n[^1]: The source of the claim.`;
+      const { sections } = renderer.renderSections(source, 1);
+      render(DocumentView, viewProps(shownDocument('long.md', { sections })));
+
+      await fireEvent.click(screen.getByRole('link', { name: '[1]' }));
+      expect(document.activeElement?.id).toBe('mdx-fn1');
+      const backLink = document.activeElement?.querySelector('a.footnote-backref');
+      if (!backLink) throw new Error('No back link');
+      await fireEvent.click(backLink);
+
+      expect(document.activeElement?.id).toBe('mdx-fnref1');
+    });
   });
 });

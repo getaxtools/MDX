@@ -1,4 +1,4 @@
-import type { RenderedSection } from '@mdx/renderer';
+import { createDocumentModel, type DocumentModel, type RenderedSection } from '@mdx/renderer';
 
 /** Where things are on screen, in pixels from the top of the container; tests give fixed numbers. */
 export interface SectionLayout {
@@ -55,6 +55,7 @@ interface ReadingPlace {
  */
 export class SectionHost {
   private readonly hosted: HostedSection[];
+  private model: DocumentModel | undefined;
   private measuredLines = 0;
   private measuredHeight = 0;
   private isStopped = false;
@@ -143,6 +144,31 @@ export class SectionHost {
   stop(): void {
     this.isStopped = true;
     for (const section of this.hosted) section.stopObserving();
+  }
+
+  /**
+   * Draws the section holding the first of these ids that the document has, such as a heading a
+   * link points to, and gives the element with that id.
+   */
+  drawAnchor(ids: readonly string[]): HTMLElement | undefined {
+    this.model ??= createDocumentModel(this.parts.sections, this.parts.container.ownerDocument);
+    for (const id of ids) {
+      const index = this.model.sectionOfAnchor(id);
+      if (index === undefined) continue;
+      const anchor = this.sectionElement(index)?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`);
+      if (anchor) return anchor;
+    }
+    return undefined;
+  }
+
+  /** The last heading before the section at the top of the scroll area, for when none of it is drawn. */
+  headingBeforeReadingPlace(): string | undefined {
+    const place = this.readingPlace();
+    const index = place ? this.hosted.indexOf(place.section) : this.hosted.length;
+    return this.hosted
+      .slice(0, index)
+      .flatMap((section) => section.source.headingIds)
+      .at(-1);
   }
 
   /** The lines of the document, front matter included, which positions are given in. */
@@ -274,9 +300,14 @@ function linesOf(section: RenderedSection): number {
   return Math.max(section.endLine - section.firstLine, 1);
 }
 
+/**
+ * A section's element carries the line it starts on, as rendered blocks do, so the preview beside
+ * the editor keeps in step through placeholders.
+ */
 function placeholderElement(document: Document, section: RenderedSection): HTMLElement {
   const element = document.createElement('div');
   element.className = SECTION_CLASS;
+  element.dataset.mdxSourceLine = String(section.firstLine);
   makePlaceholder(element, linesOf(section) * FIRST_GUESS_LINE_HEIGHT_PX);
   return element;
 }

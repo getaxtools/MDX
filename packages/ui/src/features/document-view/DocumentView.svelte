@@ -22,7 +22,7 @@
   import { keepHiddenCharactersMarked } from '../prompt-injection/hiddenCharacterMarkers';
   import { documentClipboardHtml, documentExportHtml, documentPlainText } from './documentClipboardHtml';
   import { enhanceCodeBlocks } from './enhanceCodeBlocks';
-  import { findLinkedHeading } from './findLinkedHeading';
+  import { findLinkedHeading, linkedHeadingIds } from './findLinkedHeading';
   import { makeUnresolvedNoteLinksFocusable } from './unresolvedNoteLinks';
   import { revealHeading } from './scrollToHeading';
   import { showBlockedRemoteImages } from './showBlockedRemoteImages';
@@ -177,7 +177,7 @@
   }
 
   function headingAtTopOf(article: HTMLElement, area: HTMLElement): string | undefined {
-    if (!isSourceView) return currentHeadingId(article, area);
+    if (!isSourceView) return currentHeadingId(article, area) ?? sectionHost?.headingBeforeReadingPlace();
     const sourceView = article.querySelector('pre');
     return sourceView && document ? headingIdInSourceView(area, sourceView, document.outline) : undefined;
   }
@@ -200,7 +200,7 @@
     if (document?.canonicalKey !== request.canonicalKey || isSourceView) return;
     if (!hasWholeHtml && !sectionHost) return;
     handledLinkedHeading = request;
-    const heading = findLinkedHeading(article, request.fragment);
+    const heading = linkedHeadingIn(article, request.fragment);
     if (heading) revealHeading(heading);
   });
 
@@ -239,8 +239,15 @@
       if (sourceView) scrollSourceLineToTop(area, sourceView, entry.line);
       return;
     }
+    sectionHost?.drawAnchor([entry.id]);
     const heading = article.ownerDocument.getElementById(entry.id);
     if (heading && article.contains(heading)) revealHeading(heading);
+  }
+
+  /** In a document shown in sections, the heading's section is drawn first. */
+  function linkedHeadingIn(article: HTMLElement, fragment: string): HTMLElement | undefined {
+    sectionHost?.drawAnchor(linkedHeadingIds(fragment));
+    return findLinkedHeading(article, fragment);
   }
 
   $effect(() => {
@@ -476,7 +483,7 @@
     // The webview must never navigate away from the app, so every link is handled here.
     event.preventDefault();
     if (link.dataset.mdxLink === 'anchor') {
-      const heading = articleElement ? findLinkedHeading(articleElement, link.hash.slice(1)) : undefined;
+      const heading = articleElement ? linkedHeadingIn(articleElement, link.hash.slice(1)) : undefined;
       if (heading) revealHeading(heading);
       return;
     }
