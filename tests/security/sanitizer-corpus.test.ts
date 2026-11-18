@@ -15,9 +15,32 @@ const renderer = createMarkdownRenderer({
   resolveResourceUrl: (relativeUrl) => `asset://docs/${relativeUrl}`,
 });
 
-function renderCorpusFile(file: string): HTMLElement {
+/** The smallest sections, so that every block of a corpus file is sanitized on its own. */
+const SMALLEST_SECTION_LENGTH = 1;
+
+type Rendering = (source: string) => string[];
+
+const RENDERINGS: [string, Rendering][] = [
+  ['whole', (source) => [renderer.render(source).html]],
+  [
+    'in sections',
+    (source) =>
+      renderer.renderSections(source, SMALLEST_SECTION_LENGTH).sections.map((section) => section.html()),
+  ],
+];
+
+function corpusSource(file: string): string {
+  return readFileSync(join(CORPUS_FOLDER, file), 'utf8');
+}
+
+/** Each part is parsed into a container of its own, as the page draws a section. */
+function renderCorpusFile(file: string, rendering: Rendering): HTMLElement {
   const container = document.createElement('div');
-  container.innerHTML = renderer.render(readFileSync(join(CORPUS_FOLDER, file), 'utf8')).html;
+  for (const html of rendering(corpusSource(file))) {
+    const part = document.createElement('div');
+    part.innerHTML = html;
+    container.append(part);
+  }
   return container;
 }
 
@@ -26,11 +49,20 @@ describe('sanitizer corpus', () => {
     expect(corpusFiles.length).toBeGreaterThan(0);
   });
 
-  describe.each(corpusFiles)('%s', (file) => {
-    const elements = () => [...renderCorpusFile(file).querySelectorAll('*')];
+  it.each(corpusFiles)('every section of %s is sanitized like the whole document', (file) => {
+    const [whole, inSections] = RENDERINGS.map(([, rendering]) => rendering(corpusSource(file)).join(''));
+
+    expect(inSections).toBe(whole);
+  });
+
+  describe.each(
+    corpusFiles.flatMap((file) => RENDERINGS.map(([name, rendering]) => ({ file, name, rendering }))),
+  )('$file rendered $name', ({ file, rendering }) => {
+    const renderCorpus = () => renderCorpusFile(file, rendering);
+    const elements = () => [...renderCorpus().querySelectorAll('*')];
 
     it('contains no executable or embedding elements', () => {
-      expect(renderCorpusFile(file).querySelectorAll(FORBIDDEN_ELEMENTS)).toHaveLength(0);
+      expect(renderCorpus().querySelectorAll(FORBIDDEN_ELEMENTS)).toHaveLength(0);
     });
 
     it('contains no event handler attributes', () => {
@@ -71,7 +103,7 @@ describe('sanitizer corpus', () => {
     });
 
     it('contains only disabled checkboxes as inputs', () => {
-      const inputs = [...renderCorpusFile(file).querySelectorAll('input')];
+      const inputs = [...renderCorpus().querySelectorAll('input')];
 
       expect(inputs.every((input) => input.type === 'checkbox' && input.disabled)).toBe(true);
     });
