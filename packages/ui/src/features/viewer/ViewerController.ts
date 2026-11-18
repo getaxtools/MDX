@@ -69,7 +69,13 @@ import {
   type NotesLocationPort,
   type NotesMovePort,
 } from '@mdx/platform';
-import type { MarkdownRenderer, OutlineEntry, RenderOptions, ResourceUrlResolver } from '@mdx/renderer';
+import type {
+  MarkdownRenderer,
+  OutlineEntry,
+  RenderedSection,
+  RenderOptions,
+  ResourceUrlResolver,
+} from '@mdx/renderer';
 import {
   applyWorkspaceKindCommand,
   kindShownNoticeOf,
@@ -199,6 +205,11 @@ function runAfterNextFrame(run: () => void): void {
   globalThis.requestAnimationFrame(() => globalThis.setTimeout(run, 0));
 }
 
+/** Longer documents are shown in sections, of which only those near the reading place are drawn. */
+export const SECTIONED_PREVIEW_CHARACTERS = 65_536;
+/** About how much source each section of a long document holds. */
+const SECTION_CHARACTERS = 4096;
+
 /** `Guide.md` exports as `Guide.html` or `Guide.txt`. */
 function exportFileNameFor(fileName: string, format: ExportFormat): string {
   const baseName = fileName.replace(/\.[^.]+$/, '') || fileName;
@@ -252,7 +263,10 @@ export interface RenderedActiveDocument {
   readonly displayPath: string;
   readonly fileName: string;
   readonly isUntitled: boolean;
+  /** The whole HTML; for a document shown in sections it is made the first time it is read. */
   readonly html: string;
+  /** Present for a document longer than `SECTIONED_PREVIEW_CHARACTERS`, which the preview shows in sections. */
+  readonly sections?: readonly RenderedSection[];
   readonly outline: readonly OutlineEntry[];
   readonly statistics: DocumentStatistics;
   readonly encoding: string;
@@ -2322,7 +2336,7 @@ export class ViewerController {
     shouldMarkSourceLines: boolean,
   ): RenderedActiveDocument {
     const isUntitled = isUntitledLocation(document.location);
-    const { html, outline, frontMatter } = this.dependencies.renderer.render(text, {
+    const { html, sections, outline, frontMatter } = this.renderedContent(text, {
       resolveResourceUrl: this.resourceResolverFor(document.location),
       includeSourceLines: shouldMarkSourceLines,
       ...this.notesRenderingFor(document.location),
@@ -2333,7 +2347,10 @@ export class ViewerController {
       displayPath: document.location.displayPath,
       fileName: document.location.fileName,
       isUntitled,
-      html,
+      get html() {
+        return html();
+      },
+      ...(sections === undefined ? {} : { sections }),
       outline,
       statistics: measureDocument(text, this.dependencies.translator.locale),
       encoding: document.encoding,
@@ -2343,6 +2360,19 @@ export class ViewerController {
       ...(frontMatter === undefined ? {} : { frontMatter }),
       ...this.propertiesEditabilityPart(document.location, text, frontMatter),
     };
+  }
+
+  /** A long document is rendered in sections, and its whole HTML only if something asks for it. */
+  private renderedContent(text: string, options: RenderOptions) {
+    const { renderer } = this.dependencies;
+    if (text.length <= SECTIONED_PREVIEW_CHARACTERS) {
+      const { html, outline, frontMatter } = renderer.render(text, options);
+      return { html: () => html, sections: undefined, outline, frontMatter };
+    }
+    const { sections, outline, frontMatter } = renderer.renderSections(text, SECTION_CHARACTERS, options);
+    let wholeHtml: string | undefined;
+    const html = () => (wholeHtml ??= sections.map((section) => section.html()).join(''));
+    return { html, sections, outline, frontMatter };
   }
 
   private propertiesEditabilityPart(

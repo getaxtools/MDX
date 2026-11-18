@@ -16,7 +16,8 @@
   font-weight: 600;
 }
 
-.rendered-document > :first-child {
+.rendered-document > :first-child,
+.document-sections > .document-section:first-child > :first-child {
   margin-top: 0;
 }
 

@@ -108,6 +108,30 @@ describe('ViewerController', () => {
     ]);
   });
 
+  it('shows a document longer than 64 KB in sections, joining them only when the whole HTML is asked for', async () => {
+    const parts = Array.from(
+      { length: 2000 },
+      (_, index) => `## Part ${String(index)}\n\nText of part ${String(index)}.`,
+    );
+    const { controller, documentFiles, snapshot } = createViewer({ startupPaths: [GUIDE] });
+    documentFiles.write(GUIDE, parts.join('\n\n'));
+
+    await controller.start();
+
+    const shown = snapshot().activeDocument;
+    expect(shown?.sections?.length).toBeGreaterThan(1);
+    expect(shown?.html).toBe(shown?.sections?.map((section) => section.html()).join(''));
+    expect(shown?.outline).toHaveLength(2000);
+  });
+
+  it('shows a document of 64 KB or less whole, as one piece of HTML', async () => {
+    const { controller, snapshot } = createViewer({ startupPaths: [GUIDE] });
+
+    await controller.start();
+
+    expect(snapshot().activeDocument?.sections).toBeUndefined();
+  });
+
   it('opens documents requested from outside, such as a drop or a second launch', async () => {
     const { controller, requests, snapshot } = createViewer();
     await controller.start();

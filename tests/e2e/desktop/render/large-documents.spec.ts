@@ -2,15 +2,29 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { privateWorkingSetMegabytes } from '../../support/appMemory';
 import { DesktopApp } from '../../support/DesktopApp';
+import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { largeDocument } from '../../support/largeDocuments';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
 const RESULTS_FOLDER = 'C:/mdx-build/large-documents';
 const LARGE_DOCUMENT = 'one-megabyte.md';
 const LARGE_DOCUMENT_BYTES = 1_000_000;
+/** Made once, so that opening times do not include writing the document. */
+const LARGE_DOCUMENT_TEXT = largeDocument(LARGE_DOCUMENT_BYTES);
+/** The same kinds of block in a document drawn whole, which tells the cost of length from the cost of the kinds. */
+const SMALL_DOCUMENT = 'ten-kilobytes.md';
+const SMALL_DOCUMENT_TEXT = largeDocument(10_000);
+const HUGE_DOCUMENT = 'ten-megabytes.md';
+const HUGE_DOCUMENT_BYTES = 10_000_000;
+const RESPONSIVE_WATCH_MS = 3000;
+/** Longer than this, a click or a key waits visibly. */
+const RESPONSIVE_FRAME_BUDGET_MS = 100;
 const BYTES_PER_MEGABYTE = 1024 * 1024;
 const OPEN_WAIT_MS = 60_000;
 const SETTLE_MS = 10_000;
+/** The app is started with the document, so its first screen may take the cold start and then the open. */
+const COLD_START_BUDGET_MS = 1000;
+const OPEN_BUDGET_MS = 1500;
 const COLLECTIONS = 3;
 const SCROLL_DRAW_WAIT_MS = 5000;
 /**
@@ -59,7 +73,8 @@ describe('Large documents in the preview', () => {
 
   async function launchWith(documentFileNames: readonly string[]): Promise<DesktopApp> {
     workspace = TestWorkspace.create();
-    writeFileSync(workspace.documentPath(LARGE_DOCUMENT), largeDocument(LARGE_DOCUMENT_BYTES));
+    writeFileSync(workspace.documentPath(LARGE_DOCUMENT), LARGE_DOCUMENT_TEXT);
+    writeFileSync(workspace.documentPath(SMALL_DOCUMENT), SMALL_DOCUMENT_TEXT);
     app = await DesktopApp.launch({ workspace, documentFileNames });
     return app;
   }
@@ -127,12 +142,14 @@ describe('Large documents in the preview', () => {
     const firstHeading = browser.$('main article h2');
     await firstHeading.waitForExist({ timeout: OPEN_WAIT_MS });
     const firstScreenMs = Date.now() - launchedAt;
+    const firstHeadingText = await firstHeading.getText();
     const scrollMs = await scrollUntilDrawnMilliseconds(1);
     record(
       `a 1 MB document: first screen ${String(firstScreenMs)} ms after the app started; a scroll to the end drawn in ${scrollMs.toFixed(0)} ms`,
     );
 
-    expect(await firstHeading.getText()).toBe('Section 1');
+    expect(firstHeadingText).toBe('Section 1');
+    expect(firstScreenMs).toBeLessThan(COLD_START_BUDGET_MS + OPEN_BUDGET_MS);
   });
 
   it('idle memory with a 1 MB document', async () => {
@@ -140,14 +157,64 @@ describe('Large documents in the preview', () => {
     await launchWith([]);
     const empty = await idleMemory();
     await closeApp();
+    await (
+      await launchWith([SMALL_DOCUMENT])
+    ).browser
+      .$('main article h2')
+      .waitForExist({ timeout: OPEN_WAIT_MS });
+    const withSmallDocument = await idleMemory();
+    await closeApp();
     const { browser } = await launchWith([LARGE_DOCUMENT]);
     await browser.$('main article h2').waitForExist({ timeout: OPEN_WAIT_MS });
     const withDocument = await idleMemory();
+    const over = (memory: IdleMemory, base: IdleMemory) =>
+      (memory.privateWorkingSetMegabytes - base.privateWorkingSetMegabytes).toFixed(1);
     record(`idle, the empty app: ${describeMemory(empty)}`);
+    record(`idle with a 10 KB document in the preview: ${describeMemory(withSmallDocument)}`);
     record(
-      `idle with a 1 MB document in the preview: ${describeMemory(withDocument)}; ${(withDocument.privateWorkingSetMegabytes - empty.privateWorkingSetMegabytes).toFixed(1)} MB over the empty app`,
+      `idle with a 1 MB document in the preview: ${describeMemory(withDocument)}; ${over(withDocument, empty)} MB over the empty app, ${over(withDocument, withSmallDocument)} MB over the 10 KB document`,
     );
 
     expect(withDocument.elements).toBeGreaterThan(empty.elements);
+  });
+
+  it('scrolling through a placeholder shows its section', async () => {
+    const { browser } = await launchWith([LARGE_DOCUMENT]);
+    await browser.$('main article h2').waitForExist({ timeout: OPEN_WAIT_MS });
+
+    const middleMs = await scrollUntilDrawnMilliseconds(0.5);
+    record(`a 1 MB document: a scroll to the middle drawn in ${middleMs.toFixed(0)} ms`);
+
+    expect(await findAccessibilityViolations(browser)).toEqual([]);
+  });
+
+  it('the window responds while the rest is drawn', async () => {
+    workspace = TestWorkspace.create();
+    writeFileSync(workspace.documentPath(HUGE_DOCUMENT), largeDocument(HUGE_DOCUMENT_BYTES));
+    app = await DesktopApp.launch({ workspace, documentFileNames: [HUGE_DOCUMENT] });
+    const { browser } = app;
+    await browser.$('main article h2').waitForExist({ timeout: OPEN_WAIT_MS });
+
+    const longestFrameMs = await browser.execute(
+      (watchMs: number) =>
+        new Promise<number>((resolve) => {
+          const startedAt = performance.now();
+          let previous = startedAt;
+          let longest = 0;
+          const frame = (now: number) => {
+            longest = Math.max(longest, now - previous);
+            previous = now;
+            if (now - startedAt < watchMs) requestAnimationFrame(frame);
+            else resolve(longest);
+          };
+          requestAnimationFrame(frame);
+        }),
+      RESPONSIVE_WATCH_MS,
+    );
+    record(
+      `a 10 MB document: the longest frame while the rest is drawn took ${longestFrameMs.toFixed(0)} ms`,
+    );
+
+    expect(longestFrameMs).toBeLessThan(RESPONSIVE_FRAME_BUDGET_MS);
   });
 });

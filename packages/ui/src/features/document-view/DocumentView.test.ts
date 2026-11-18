@@ -418,6 +418,31 @@ describe('DocumentView', () => {
     expect(renderInto.mock.calls[0]?.[0].getAttribute('aria-label')).toBe('a.md');
   });
 
+  it('prepares the math, remote images and note links of a short document that replaces another', async () => {
+    const renderInto = vi.fn<RichBlockRenderer['renderInto']>(() => Promise.resolve());
+    const { rerender } = renderDocument('<p>First</p>', {
+      richBlocks: {
+        renderInto,
+        typesetMath: () => Promise.resolve(undefined),
+        previewFormula: () => Promise.resolve({ kind: 'unavailable' }),
+      },
+    });
+    await vi.waitFor(() => expect(renderInto).toHaveBeenCalledOnce());
+
+    await rerender({
+      document: documentOf(
+        '<p><span class="mdx-math-inline">x</span></p>' +
+          '<p><img alt="Poster" data-mdx-blocked-src="https://example.com/poster.jpg"></p>' +
+          '<p><span class="wiki-link wiki-link-unresolved" title="Budget">Budget<span class="visually-hidden"> (no note yet)</span></span></p>',
+        { canonicalKey: 'a.md', frontMatter: undefined },
+      ),
+    });
+
+    await vi.waitFor(() => expect(renderInto).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Remote image not loaded: https://example.com/poster.jpg')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Budget\s*\(no note yet\)$/ }).tabIndex).toBe(0);
+  });
+
   it('leaves math as source in source view', () => {
     const renderInto = vi.fn(() => Promise.resolve());
 

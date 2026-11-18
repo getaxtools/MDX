@@ -27,6 +27,8 @@
   import { revealHeading } from './scrollToHeading';
   import { showBlockedRemoteImages } from './showBlockedRemoteImages';
   import { headingIdInSourceView, scrollSourceLineToTop } from './sourceViewLines';
+  import { SectionHost } from './sections/SectionHost';
+  import { pageSectionLayout } from './sections/pageSectionLayout';
   import {
     commandForDocumentMenuItem,
     documentContextMenuItems,
@@ -123,12 +125,20 @@
   /** Printing and exporting go ahead after this long, even if a picture or a font is still loading. */
   const RENDERING_WAIT_LIMIT_MS = 5_000;
   let documentArea: HTMLElement | undefined = $state();
+  let sectionsElement: HTMLElement | undefined = $state();
+  let sectionHost: SectionHost | undefined = $state.raw();
   let restoredDocument: RenderedActiveDocument | undefined;
+  /** A long document is shown in sections; a short one as one piece of HTML, as it always was. */
+  const shownSections = $derived(isSourceView ? undefined : document?.sections);
+  const hasWholeHtml = $derived(
+    document !== undefined && !isSourceView && document.sections === undefined && document.html !== '',
+  );
   let pendingScrollReport: ReturnType<typeof globalThis.setTimeout> | undefined;
 
   $effect(() => {
     const area = documentArea;
     if (!shouldRestoreScroll || !document || !area || document === restoredDocument) return;
+    if (shownSections) return;
     restoredDocument = document;
     area.scrollTop = document.scrollRatio * Math.max(area.scrollHeight - area.clientHeight, 0);
   });
@@ -151,10 +161,19 @@
     pendingScrollReport = globalThis.setTimeout(() => {
       const area = documentArea;
       if (!area) return;
-      const scrollableHeight = area.scrollHeight - area.clientHeight;
-      onScroll(scrollableHeight > 0 ? area.scrollTop / scrollableHeight : 0);
+      onScroll(sectionHost ? sectionHost.lineAtTop() / lineCountOf(sectionHost) : scrollRatioOf(area));
       if (articleElement) onCurrentHeadingChange(headingAtTopOf(articleElement, area));
     }, SCROLL_REPORT_DELAY_MS);
+  }
+
+  function scrollRatioOf(area: HTMLElement): number {
+    const scrollableHeight = area.scrollHeight - area.clientHeight;
+    return scrollableHeight > 0 ? area.scrollTop / scrollableHeight : 0;
+  }
+
+  /** A document in sections keeps its place by source line, which stays right while heights are guesses. */
+  function lineCountOf(host: SectionHost): number {
+    return Math.max(host.lineCount, 1);
   }
 
   function headingAtTopOf(article: HTMLElement, area: HTMLElement): string | undefined {
@@ -178,7 +197,8 @@
     const request = linkedHeadingRequest;
     const article = articleElement;
     if (!request || request === handledLinkedHeading || !article) return;
-    if (document?.canonicalKey !== request.canonicalKey || !document.html || isSourceView) return;
+    if (document?.canonicalKey !== request.canonicalKey || isSourceView) return;
+    if (!hasWholeHtml && !sectionHost) return;
     handledLinkedHeading = request;
     const heading = findLinkedHeading(article, request.fragment);
     if (heading) revealHeading(heading);
@@ -186,7 +206,7 @@
 
   $effect(() => {
     const article = articleElement;
-    if (!document?.html || !article || isSourceView) return;
+    if (!document?.html || !hasWholeHtml || !article) return;
     makeUnresolvedNoteLinksFocusable(article);
   });
 
@@ -225,7 +245,7 @@
 
   $effect(() => {
     const article = articleElement;
-    if (!document?.html || !article || (isSourceView && !document.source)) return;
+    if (!document || !article || (isSourceView ? !document.source : !hasWholeHtml)) return;
     const source = document;
     let isStillShown = true;
     pendingCodeBlocks = enhanceCodeBlocks(article, {
@@ -239,17 +259,71 @@
 
   $effect(() => {
     const article = articleElement;
-    if (!document?.html || !article || isSourceView) return;
+    if (!document?.html || !hasWholeHtml || !article) return;
     showBlockedRemoteImages(article, translator);
   });
 
   $effect(() => {
     const article = articleElement;
-    if (!document?.html || !article || isSourceView || !richBlocks) return;
+    if (!document?.html || !hasWholeHtml || !article || !richBlocks) return;
     let isStillShown = true;
     pendingRichBlocks = richBlocks.renderInto(article, { isStillShown: () => isStillShown });
     return () => (isStillShown = false);
   });
+
+  $effect(() => {
+    const container = sectionsElement;
+    const area = documentArea;
+    const sections = shownSections;
+    if (!container || !area || !sections) return;
+    const host = untrack(
+      () =>
+        new SectionHost({
+          container,
+          sections,
+          layout: pageSectionLayout(container, area),
+          decorate: decorateSection,
+        }),
+    );
+    let pendingUpdate: number | undefined;
+    const updateOnNextFrame = () => {
+      pendingUpdate ??= globalThis.requestAnimationFrame(() => {
+        pendingUpdate = undefined;
+        host.update();
+      });
+    };
+    area.addEventListener('scroll', updateOnNextFrame, { passive: true });
+    sectionHost = host;
+    // Drawing reads props such as the translator; only a new document or container makes a new host.
+    untrack(() => {
+      if (shouldRestoreScroll && document && document !== restoredDocument) {
+        restoredDocument = document;
+        host.scrollToLine(document.scrollRatio * host.lineCount);
+      }
+      host.start();
+    });
+    return () => {
+      sectionHost = undefined;
+      host.stop();
+      area.removeEventListener('scroll', updateOnNextFrame);
+      if (pendingUpdate !== undefined) globalThis.cancelAnimationFrame(pendingUpdate);
+    };
+  });
+
+  /** What a document drawn whole gets once it is in the page, for each section as it is drawn. */
+  function decorateSection(section: HTMLElement, isStillDrawn: () => boolean) {
+    const source = untrack(() => document);
+    if (!source) return;
+    void enhanceCodeBlocks(section, {
+      highlighter: codeHighlighter,
+      translator,
+      isStillShown: isStillDrawn,
+      writeClipboard: (text) => writeClipboardText(text, source),
+    });
+    showBlockedRemoteImages(section, translator);
+    void richBlocks?.renderInto(section, { isStillShown: isStillDrawn });
+    makeUnresolvedNoteLinksFocusable(section);
+  }
 
   let handledCopyRequest = untrack(() => copyAsHtmlRequest);
   let handledExportRequest = untrack(() => exportRequest);
@@ -442,7 +516,7 @@
   {#if document && findRequest !== undefined}
     <FindBar
       searchRoot={articleElement}
-      contentKey={isSourceView ? document.source : document.html}
+      contentKey={isSourceView || document.sections ? document.source : document.html}
       focusRequest={findRequest}
       initialQuery={findQuery}
       {translator}
@@ -473,6 +547,8 @@
     >
       {#if isSourceView}
         <pre class="source-view"><code class="language-markdown">{document.source}</code></pre>
+      {:else if document.sections}
+        <div class="document-sections" bind:this={sectionsElement}></div>
       {:else}
         <!-- eslint-disable-next-line svelte/no-at-html-tags -->
         {@html document.html}
