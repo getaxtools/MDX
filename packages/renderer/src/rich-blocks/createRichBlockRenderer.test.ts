@@ -24,6 +24,7 @@ describe('rich block renderer', () => {
     expect(article.querySelector('.mdx-math-inline .katex')).not.toBeNull();
     expect(article.querySelector('.mdx-math-display .katex-display')).not.toBeNull();
     expect(article.querySelector('.mdx-math-inline')?.getAttribute('aria-label')).toBe('x^2');
+    expect(article.querySelector('.mdx-math-inline')?.getAttribute('role')).toBe('math');
   });
 
   it('never trusts commands that could link or run code', async () => {

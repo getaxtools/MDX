@@ -118,6 +118,8 @@ function typeset(
     typesetter.renderToString(tex, { ...KATEX_OPTIONS, displayMode: isDisplayMode }),
   );
   placeholder.classList.add(RENDERED_CLASS);
+  // A label needs a role that takes one; `math` keeps the formula announced as math, named by its source.
+  placeholder.setAttribute('role', 'math');
   placeholder.setAttribute('aria-label', tex);
 }
 
