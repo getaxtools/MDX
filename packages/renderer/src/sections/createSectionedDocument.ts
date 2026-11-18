@@ -3,6 +3,13 @@ import type { OutlineEntry } from '../plugins/headingAnchorsPlugin';
 import { HEADING_ID_PREFIX } from '../plugins/headingAnchorsPlugin';
 import { lineStartsOf, sectionRanges, type TokenRange } from './sectionRanges';
 
+/** A heading of a section as plain text, for the light form a placeholder keeps of it. */
+export interface SectionHeading {
+  readonly id: string;
+  readonly level: number;
+  readonly text: string;
+}
+
 export interface RenderedSection {
   /** The zero-based line of the full document, front matter included, where the section starts. */
   readonly firstLine: number;
@@ -10,6 +17,8 @@ export interface RenderedSection {
   readonly endLine: number;
   /** The ids of the headings in the section, in order. */
   readonly headingIds: readonly string[];
+  /** The same headings with their levels and text. */
+  readonly headings: readonly SectionHeading[];
   /** The ids of the footnote references and footnotes in the section. */
   readonly footnoteIds: readonly string[];
   /**
@@ -61,6 +70,7 @@ export function createSectionedDocument(parts: SectionedDocumentParts): Sectione
       firstLine: firstLines[index] ?? lastLine,
       endLine: firstLines[index + 1] ?? lastLine,
       headingIds: headingIdsOf(sectionTokens),
+      headings: headingsOf(sectionTokens),
       footnoteIds: footnoteIdsOf(sectionTokens),
       contentKey: contentKeys[index] ?? '',
       html: () => htmlOf(index),
@@ -139,6 +149,21 @@ function firstLineOf(tokens: readonly Token[], { start, end }: TokenRange): numb
     if (map) return map[0];
   }
   return undefined;
+}
+
+const HEADING_TEXT_TOKENS = new Set(['text', 'code_inline']);
+
+function headingsOf(tokens: readonly Token[]): SectionHeading[] {
+  return tokens.flatMap((token, index) => {
+    const id = token.type === 'heading_open' ? token.attrGet('id') : null;
+    if (id === null) return [];
+    const children = tokens[index + 1]?.children ?? [];
+    const text = children
+      .filter((child) => HEADING_TEXT_TOKENS.has(child.type))
+      .map((child) => child.content)
+      .join('');
+    return [{ id: String(id), level: Number(token.tag.slice(1)), text }];
+  });
 }
 
 function headingIdsOf(tokens: readonly Token[]): string[] {

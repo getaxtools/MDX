@@ -262,4 +262,13 @@ describe('renderSections', () => {
     expect(after.sections.at(-1)?.firstLine).toBe((before.sections.at(-1)?.firstLine ?? 0) + 1);
     expect(after.sections[1]?.contentKey).not.toBe(before.sections[1]?.contentKey);
   });
+
+  it('gives each section its headings with their levels and plain text', () => {
+    const { sections } = renderer.renderSections('# The *first* `one`\n\ntext\n\n### Third level', 1);
+
+    expect(sections.flatMap((section) => section.headings)).toEqual([
+      { id: 'mdx-the-first-one', level: 1, text: 'The first one' },
+      { id: 'mdx-third-level', level: 3, text: 'Third level' },
+    ]);
+  });
 });
