@@ -12,6 +12,11 @@ export interface RenderedSection {
   readonly headingIds: readonly string[];
   /** The ids of the footnote references and footnotes in the section. */
   readonly footnoteIds: readonly string[];
+  /**
+   * The same for two sections that draw the same, wherever they are in the document: a re-render
+   * keeps a section whose key has not changed, only moving its source lines.
+   */
+  readonly contentKey: string;
   /** The section's sanitized HTML, made the first time it is asked for. */
   html(): string;
 }
@@ -49,7 +54,7 @@ export function createSectionedDocument(parts: SectionedDocumentParts): Sectione
   const firstLines = ranges.map(
     (range) => (firstLineOf(tokens, range) ?? lastLine - lineOffset) + lineOffset,
   );
-  const htmlOf = sectionHtmls(parts, ranges);
+  const { htmlOf, contentKeys } = sectionHtmls(parts, ranges);
   const sections = ranges.map((range, index): RenderedSection => {
     const sectionTokens = tokens.slice(range.start, range.end);
     return {
@@ -57,6 +62,7 @@ export function createSectionedDocument(parts: SectionedDocumentParts): Sectione
       endLine: firstLines[index + 1] ?? lastLine,
       headingIds: headingIdsOf(sectionTokens),
       footnoteIds: footnoteIdsOf(sectionTokens),
+      contentKey: contentKeys[index] ?? '',
       html: () => htmlOf(index),
     };
   });
@@ -72,21 +78,45 @@ export function createSectionedDocument(parts: SectionedDocumentParts): Sectione
 function sectionHtmls(
   { markdown, parsed: { tokens, environment }, sanitize }: SectionedDocumentParts,
   ranges: readonly TokenRange[],
-): (index: number) => string {
+): { htmlOf: (index: number) => string; contentKeys: string[] } {
   const rawHtmls = ranges.map((range) =>
     markdown.renderer.render(tokens.slice(range.start, range.end), markdown.options, environment),
   );
+  const firstBodySection = firstSectionWithBody(rawHtmls);
   const sanitizedHtmls = new Map<number, string>();
-  let firstBodySection: number | undefined;
-  return (index) => {
+  const htmlOf = (index: number) => {
     let html = sanitizedHtmls.get(index);
     if (html === undefined) {
-      firstBodySection ??= firstSectionWithBody(rawHtmls);
       html = sanitize(rawHtmls[index] ?? '', index > firstBodySection);
       sanitizedHtmls.set(index, html);
     }
     return html;
   };
+  const contentKeys = rawHtmls.map(
+    (rawHtml, index) => `${index > firstBodySection ? 'body' : 'start'}:${contentHashOf(rawHtml)}`,
+  );
+  return { htmlOf, contentKeys };
+}
+
+const SOURCE_LINE_MARKER = / data-mdx-source-line="\d+"/g;
+/** Two FNV-1a hashes with different starting points and multipliers, for a 64-bit fingerprint. */
+const HASH_SEEDS = [
+  { offset: 0x811c9dc5, prime: 0x01000193 },
+  { offset: 0x050c5d1f, prime: 0x0100019d },
+] as const;
+const HASH_RADIX = 36;
+
+/** A short fingerprint of a section's HTML without its line markers, which move when lines above change. */
+function contentHashOf(rawHtml: string): string {
+  const text = rawHtml.replace(SOURCE_LINE_MARKER, '');
+  const hashes = HASH_SEEDS.map(({ offset, prime }) => {
+    let hash = offset;
+    for (let index = 0; index < text.length; index += 1) {
+      hash = Math.imul(hash ^ text.charCodeAt(index), prime) >>> 0;
+    }
+    return hash.toString(HASH_RADIX);
+  });
+  return `${String(text.length)}:${hashes.join(':')}`;
 }
 
 function firstSectionWithBody(rawHtmls: readonly string[]): number {

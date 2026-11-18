@@ -249,4 +249,17 @@ describe('renderSections', () => {
 
     expect(sections).toHaveLength(3);
   });
+
+  it('a section keeps its key when only the lines above it change', () => {
+    const before = renderer.renderSections('# One\n\nText.\n\n# Two\n\nMore.', 1, {
+      includeSourceLines: true,
+    });
+    const after = renderer.renderSections('# One\n\nText\nwith a second line.\n\n# Two\n\nMore.', 1, {
+      includeSourceLines: true,
+    });
+
+    expect(after.sections.at(-1)?.contentKey).toBe(before.sections.at(-1)?.contentKey);
+    expect(after.sections.at(-1)?.firstLine).toBe((before.sections.at(-1)?.firstLine ?? 0) + 1);
+    expect(after.sections[1]?.contentKey).not.toBe(before.sections[1]?.contentKey);
+  });
 });
