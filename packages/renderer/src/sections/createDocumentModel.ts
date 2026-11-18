@@ -8,6 +8,8 @@ export interface DocumentModel {
   readonly sections: readonly RenderedSection[];
   /** The section's text as the page shows it, taken once from its sanitized HTML. */
   textOf(sectionIndex: number): string;
+  /** The same text in the pieces the page holds it in, one per text node, as find in page reads it. */
+  textPiecesOf(sectionIndex: number): readonly string[];
   /** The ids in the section's sanitized HTML, which anchors, headings and footnotes link to. */
   anchorsOf(sectionIndex: number): readonly string[];
   /** The section that holds an id; headings and footnotes are found without sanitizing a section. */
@@ -15,7 +17,7 @@ export interface DocumentModel {
 }
 
 interface SectionContent {
-  readonly text: string;
+  readonly pieces: readonly string[];
   readonly anchors: readonly string[];
 }
 
@@ -33,7 +35,7 @@ export function createDocumentModel(sections: readonly RenderedSection[], docume
       const template = document.createElement('template');
       template.innerHTML = sections[index]?.html() ?? '';
       const anchors = [...template.content.querySelectorAll('[id]')].map((element) => element.id);
-      content = { text: template.content.textContent, anchors };
+      content = { pieces: textPiecesIn(template.content), anchors };
       contents.set(index, content);
     }
     return content;
@@ -41,7 +43,8 @@ export function createDocumentModel(sections: readonly RenderedSection[], docume
 
   return {
     sections,
-    textOf: (index) => contentOf(index).text,
+    textOf: (index) => contentOf(index).pieces.join(''),
+    textPiecesOf: (index) => contentOf(index).pieces,
     anchorsOf: (index) => contentOf(index).anchors,
     sectionOfAnchor(id) {
       const known = knownAnchors.get(id);
@@ -50,4 +53,11 @@ export function createDocumentModel(sections: readonly RenderedSection[], docume
       return index === -1 ? undefined : index;
     },
   };
+}
+
+function textPiecesIn(fragment: DocumentFragment): string[] {
+  const walker = fragment.ownerDocument.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
+  const pieces: string[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) pieces.push(node.nodeValue ?? '');
+  return pieces;
 }

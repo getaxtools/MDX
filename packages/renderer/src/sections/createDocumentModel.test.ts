@@ -28,6 +28,13 @@ describe('createDocumentModel', () => {
     expect(text).toBe(article.textContent);
   });
 
+  it("gives a section's text in the pieces the page holds it in", () => {
+    const model = modelOf('Some **bold** text');
+
+    expect(model.textPiecesOf(0)).toEqual(['Some ', 'bold', ' text', '\n']);
+    expect(model.textOf(0)).toBe('Some bold text\n');
+  });
+
   it('every heading id maps to its section', () => {
     const model = modelOf(SMALL_DOCUMENT);
     const { outline } = renderer.render(SMALL_DOCUMENT);
