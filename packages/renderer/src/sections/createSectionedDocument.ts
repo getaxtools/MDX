@@ -65,35 +65,32 @@ export function createSectionedDocument(parts: SectionedDocumentParts): Sectione
     : { sections, outline: environment.outline, frontMatter };
 }
 
-/** Each section's HTML, rendered and sanitized the first time it is asked for. */
+/**
+ * Each section's HTML, sanitized the first time it is asked for. The raw HTML is rendered at once,
+ * which is quick, so that the tokens of the parse are not kept for the life of the document.
+ */
 function sectionHtmls(
   { markdown, parsed: { tokens, environment }, sanitize }: SectionedDocumentParts,
   ranges: readonly TokenRange[],
 ): (index: number) => string {
-  const rawHtmls = ranges.map((range) => {
-    let html: string | undefined;
-    return () =>
-      (html ??= markdown.renderer.render(
-        tokens.slice(range.start, range.end),
-        markdown.options,
-        environment,
-      ));
-  });
+  const rawHtmls = ranges.map((range) =>
+    markdown.renderer.render(tokens.slice(range.start, range.end), markdown.options, environment),
+  );
   const sanitizedHtmls = new Map<number, string>();
   let firstBodySection: number | undefined;
   return (index) => {
     let html = sanitizedHtmls.get(index);
     if (html === undefined) {
       firstBodySection ??= firstSectionWithBody(rawHtmls);
-      html = sanitize(rawHtmls[index]?.() ?? '', index > firstBodySection);
+      html = sanitize(rawHtmls[index] ?? '', index > firstBodySection);
       sanitizedHtmls.set(index, html);
     }
     return html;
   };
 }
 
-function firstSectionWithBody(rawHtmls: readonly (() => string)[]): number {
-  const index = rawHtmls.findIndex((rawHtml) => !isOnlyHeadContent(rawHtml()));
+function firstSectionWithBody(rawHtmls: readonly string[]): number {
+  const index = rawHtmls.findIndex((rawHtml) => !isOnlyHeadContent(rawHtml));
   return index === -1 ? rawHtmls.length : index;
 }
 
