@@ -137,6 +137,17 @@ describe('DocumentToolbar', () => {
     expect(screen.getByRole('button', { name: 'Side by Side' }).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('the favourite name stays the same and pressed follows the state', async () => {
+    const { rerender } = renderToolbar({ isFavourite: false });
+    const favourite = screen.getByRole('button', { name: 'Favourite' });
+    expect(favourite.getAttribute('aria-pressed')).toBe('false');
+
+    await rerender({ isFavourite: true });
+
+    expect(screen.getByRole('button', { name: 'Favourite' })).toBe(favourite);
+    expect(favourite.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('disables the document actions while no document is shown', () => {
     renderToolbar({ hasDocument: false, canBeFavourite: false });
 

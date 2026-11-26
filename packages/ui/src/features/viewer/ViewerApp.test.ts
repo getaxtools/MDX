@@ -220,9 +220,10 @@ describe('ViewerApp', () => {
     expect(screen.getByRole('button', { name: 'Favourite' }).hasAttribute('disabled')).toBe(true);
   });
 
-  it('stars the active document from the toolbar and lists it under favourites', async () => {
+  it('add a favourite from the toolbar and see it under favourites', async () => {
     await renderViewer([GUIDE]);
     const starButton = await screen.findByRole('button', { name: 'Favourite' });
+    expect(starButton.getAttribute('aria-pressed')).toBe('false');
 
     await userEvent.click(starButton);
 

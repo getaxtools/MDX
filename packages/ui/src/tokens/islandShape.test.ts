@@ -81,6 +81,11 @@ describe('island shape', () => {
     expect(pressedInContrastTheme).toMatch(/color: HighlightText;/);
   });
 
+  it('the favourite star is outlined and fills while the document is a favourite', () => {
+    expect(declarationsOf('svg')).toMatch(/fill: none;/);
+    expect(declarationsOf(".favourite[aria-pressed='true'] svg")).toMatch(/fill: currentcolor;/);
+  });
+
   it('in a contrast theme a pressed button keeps system colours when focused or disabled', () => {
     const focused = declarationsOf("button[aria-pressed='true']:focus-visible", forcedColorsStyles(), '    ');
     const disabled = declarationsOf("button[aria-pressed='true']:disabled", forcedColorsStyles(), '    ');
