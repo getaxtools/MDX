@@ -90,9 +90,9 @@ describe('paletteCommands', () => {
     });
   });
 
-  it('offers Choose Workspace Kinds', () => {
+  it('choose workspace kinds opens the workspace kinds page', () => {
     expect(commands).toContainEqual({
-      command: { kind: 'showWorkspaceKindSettings' },
+      command: { kind: 'showWorkspaceKindsPage' },
       label: 'Choose Workspace Kinds…',
     });
   });

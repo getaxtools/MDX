@@ -38,7 +38,7 @@
     dock: WheelDock;
     /** Where the pointer was when the wheel was asked for, when it opens at the pointer. */
     pointer?: RingPoint | undefined;
-    /** Opens with the kind choices shown, as Choose Workspace Kinds does. */
+    /** Opens with the kind choices shown, as the Choose Workspace Kinds button in Settings does. */
     shouldShowKindSettings?: boolean;
     /** The wheel was closed and is fading out: it ignores input, and calls onClosed once it has gone. */
     isClosing?: boolean;

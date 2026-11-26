@@ -5,7 +5,7 @@ import { createMarkdownRenderer } from '@mdx/renderer';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import ViewerApp from './ViewerApp.svelte';
 import { ViewerController } from './ViewerController';
 
@@ -16,7 +16,7 @@ const NOTES_BUILT: readonly WorkspaceKind[] = [
   { id: 'specViewer', availability: 'planned' },
 ];
 
-async function renderViewerOnKindsPage() {
+async function renderViewerWithTwoKinds() {
   const session = new ViewerSession({
     documentFiles: new InMemoryDocumentFiles({ [GUIDE]: '# Guide\n\nWelcome.' }),
     appState: new InMemoryAppState(),
@@ -43,6 +43,11 @@ async function renderViewerOnKindsPage() {
     appInfo: { version: '1.0.0', dataFolder: 'C:\\Data' },
   });
   await screen.findByRole('heading', { name: 'Guide' });
+  return { controller };
+}
+
+async function renderViewerOnKindsPage() {
+  const { controller } = await renderViewerWithTwoKinds();
   await controller.execute({ kind: 'showWorkspaceKindsPage' });
   await tick();
   return { controller };
@@ -63,6 +68,20 @@ function appNotice(): string {
 }
 
 describe('ViewerApp workspace kinds page', () => {
+  it('choose workspace kinds in the command palette opens the kinds page', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    await renderViewerWithTwoKinds();
+
+    await userEvent.keyboard('{Control>}{Shift>}P{/Shift}{/Control}');
+    await screen.findByRole('dialog', { name: 'Command palette' });
+    await userEvent.keyboard('>choose workspace kinds');
+    await userEvent.click(await screen.findByRole('option', { name: /Choose Workspace Kinds/ }));
+
+    const page = await screen.findByRole('main', { name: 'Workspace kinds' });
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull();
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(page));
+  });
+
   it('shows the kinds page in place of the document, without the tabs or the document toolbar', async () => {
     await renderViewerOnKindsPage();
 

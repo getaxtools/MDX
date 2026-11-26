@@ -873,6 +873,7 @@
   "workspaces.headerButton": "Switch Workspace, now showing {name} ({kind})",
   "menu.file.recentWorkspaces": "Workspaces",
   "startPage.recentWorkspaces": "Workspaces",
+  "startPage.workspaceKinds.link": "Workspace kinds…",
   "workspaces.dialog.icon": "Icon",
   "workspaces.dialog.colour": "Colour",
   "workspaces.dialog.none": "None",

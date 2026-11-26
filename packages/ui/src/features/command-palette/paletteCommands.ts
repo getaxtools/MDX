@@ -66,7 +66,7 @@ const COMMANDS_WITHOUT_SHORTCUTS: readonly CommandWithoutShortcut[] = [
   { command: { kind: 'toggleHiddenCharacters' }, actionKey: 'promptInjection.hiddenCharacters.toggle' },
   { command: { kind: 'showAbout' }, actionKey: 'menu.help.about' },
   { command: { kind: 'confirmClearAllData' }, actionKey: 'privacy.clearAllData' },
-  { command: { kind: 'showWorkspaceKindSettings' }, actionKey: 'workspaceKinds.choose' },
+  { command: { kind: 'showWorkspaceKindsPage' }, actionKey: 'workspaceKinds.choose' },
   { command: { kind: 'showWordGoal' }, actionKey: 'wordGoal.set' },
   { command: { kind: 'clearWordGoal' }, actionKey: 'wordGoal.clear' },
   { command: { kind: 'revertDocument' }, actionKey: 'menu.file.revert' },

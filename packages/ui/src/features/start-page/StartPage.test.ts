@@ -130,6 +130,46 @@ describe('StartPage', () => {
     expect(onCommand).toHaveBeenCalledWith({ kind: 'openFolder' });
   });
 
+  it('the workspace kinds link opens the workspace kinds page', async () => {
+    const { onCommand } = renderStartPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Workspace kinds…' }));
+
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'showWorkspaceKindsPage' });
+  });
+
+  it('the notes start page also links to the workspace kinds page', async () => {
+    const onCommand = vi.fn();
+    render(StartPage, {
+      recentFiles: [],
+      activeKindId: 'notes',
+      notesWorkspaceName: 'Journal',
+      translator: createTranslator(),
+      onCommand,
+      onOpenRecentFile: vi.fn(),
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Workspace kinds…' }));
+
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'showWorkspaceKindsPage' });
+  });
+
+  it('the start page of a kind with no workspace also links to the workspace kinds page', async () => {
+    const onCommand = vi.fn();
+    render(StartPage, {
+      recentFiles: [],
+      activeKindId: 'notes',
+      canCreateWorkspace: true,
+      translator: createTranslator(),
+      onCommand,
+      onOpenRecentFile: vi.fn(),
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Workspace kinds…' }));
+
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'showWorkspaceKindsPage' });
+  });
+
   it('opens a recent file and shows the folder it is in', async () => {
     const { onOpenRecentFile } = renderStartPage();
     const guide = screen.getByRole('button', { name: 'Guide.md' });

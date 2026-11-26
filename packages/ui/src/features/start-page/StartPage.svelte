@@ -40,6 +40,7 @@
     { labelKey: 'menu.file.open', command: { kind: 'openDocuments' } },
     { labelKey: 'menu.file.openFolder', command: { kind: 'openFolder' } },
     { labelKey: 'menu.view.commandPalette', command: { kind: 'showCommandPalette' } },
+    { labelKey: 'startPage.workspaceKinds.link', command: { kind: 'showWorkspaceKindsPage' } },
   ];
 
   const NOTES_STARTING_ACTIONS: readonly {
@@ -48,6 +49,7 @@
   }[] = [
     { labelKey: 'notes.tree.showTrash', command: { kind: 'showNoteTrash' } },
     { labelKey: 'menu.view.commandPalette', command: { kind: 'showCommandPalette' } },
+    { labelKey: 'startPage.workspaceKinds.link', command: { kind: 'showWorkspaceKindsPage' } },
   ];
 
   const startingActions = $derived(
@@ -70,14 +72,23 @@
         ? translator.translate('startPage.notesIntroduction')
         : translator.translate('workspaceKinds.notBuiltYet', { kind })}
     </p>
-    {#if canCreateWorkspace}
-      <button
-        class="link-button"
-        onclick={() => onCommand({ kind: 'showNewWorkspace', kindId: activeKindId })}
-      >
-        {translator.translate('workspaces.createForKind', { kind })}
-      </button>
-    {/if}
+    <ul>
+      {#if canCreateWorkspace}
+        <li>
+          <button
+            class="link-button"
+            onclick={() => onCommand({ kind: 'showNewWorkspace', kindId: activeKindId })}
+          >
+            {translator.translate('workspaces.createForKind', { kind })}
+          </button>
+        </li>
+      {/if}
+      <li>
+        <button class="link-button" onclick={() => onCommand({ kind: 'showWorkspaceKindsPage' })}>
+          {translator.translate('startPage.workspaceKinds.link')}
+        </button>
+      </li>
+    </ul>
   </main>
 {:else}
   <main class="start-page" aria-labelledby="start-page-heading">
