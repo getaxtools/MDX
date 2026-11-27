@@ -299,4 +299,27 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+
+  @media (forced-colors: active) {
+    .tab.active {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      box-shadow: none;
+      color: HighlightText;
+    }
+
+    .tab.active :is(.tab-label, .tab-close, .unsaved-dot) {
+      color: inherit;
+    }
+
+    .tab.active .tab-close:hover {
+      background: HighlightText;
+      color: Highlight;
+    }
+
+    .tab.active button:focus-visible {
+      outline-color: HighlightText;
+    }
+  }
 </style>
