@@ -99,4 +99,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  @media (forced-colors: active) {
+    .swatch {
+      outline: 1px solid ButtonText;
+    }
+  }
 </style>

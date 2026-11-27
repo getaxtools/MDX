@@ -247,6 +247,14 @@
   }
 
   @media (forced-colors: active) {
+    .swatch {
+      outline: 1px solid CanvasText;
+    }
+
+    .option.active .swatch {
+      outline-color: HighlightText;
+    }
+
     .option.active {
       forced-color-adjust: none;
       background: Highlight;

@@ -185,11 +185,16 @@ describe('switching workspaces', () => {
       await mainWindow.pressShortcut('Ctrl+Alt+W');
       await app.browser.$('[role="option"][aria-selected="false"]').waitForExist();
       const switcherSwatches = await swatchColoursIn('[role="option"][aria-selected="false"]');
+      await mainWindow.pressShortcut('ArrowDown');
+      const highlightedOption = '[role="option"][aria-selected="true"]';
+      await app.browser.$(`${highlightedOption} .swatch`).waitForExist();
+      const highlightedSwatches = await swatchColoursIn(highlightedOption);
 
       const swatchesByPlace = [
         ['new workspace dialog', dialogSwatches],
         ['header button', headerSwatches],
         ['switcher', switcherSwatches],
+        ['highlighted switcher option', highlightedSwatches],
       ] as const;
       for (const [place, swatches] of swatchesByPlace) {
         expect(swatches.length, place).toBeGreaterThan(0);
@@ -197,14 +202,23 @@ describe('switching workspaces', () => {
           swatches.map((swatch) => swatch.painted),
           place,
         ).toEqual(swatches.map((swatch) => swatch.chosen));
+        expect(
+          swatches.map((swatch) => swatch.ring),
+          `${place} ring`,
+        ).toEqual(swatches.map((swatch) => `solid ${swatch.textColour}`));
       }
     } finally {
       devTools.close();
     }
   });
 
-  /** The colour each swatch paints, beside the colour it was given, which forced colours would replace. */
-  async function swatchColoursIn(scopeSelector: string): Promise<{ painted: string; chosen: string }[]> {
+  /**
+   * The colour each swatch paints, beside the colour it was given, which forced colours would replace,
+   * and its ring beside the colour of the text next to it.
+   */
+  async function swatchColoursIn(
+    scopeSelector: string,
+  ): Promise<{ painted: string; chosen: string; ring: string; textColour: string }[]> {
     return app.browser.execute(
       (scope) =>
         [...document.querySelectorAll<HTMLElement>(`${scope} .swatch`)].map((swatch) => {
@@ -214,7 +228,13 @@ describe('switching workspaces', () => {
           document.body.append(unforcedProbe);
           const chosen = getComputedStyle(unforcedProbe).backgroundColor;
           unforcedProbe.remove();
-          return { painted: getComputedStyle(swatch).backgroundColor, chosen };
+          const swatchStyle = getComputedStyle(swatch);
+          return {
+            painted: swatchStyle.backgroundColor,
+            chosen,
+            ring: `${swatchStyle.outlineStyle} ${swatchStyle.outlineColor}`,
+            textColour: getComputedStyle(swatch.parentElement ?? swatch).color,
+          };
         }),
       scopeSelector,
     );

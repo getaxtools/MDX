@@ -261,4 +261,10 @@
   :is(input, select):focus-visible {
     outline: 2px solid var(--color-focus);
   }
+
+  @media (forced-colors: active) {
+    .swatch {
+      outline: 1px solid CanvasText;
+    }
+  }
 </style>
