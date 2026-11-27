@@ -30,7 +30,7 @@ describe('protected location corpus', () => {
     expect(corpus.opensWithoutNormalizing.length).toBeGreaterThan(0);
   });
 
-  describe.each(['E:\\notes\\', '\\\\.\\E:\\notes\\'])('under %s', (root) => {
+  describe.each(['E:\\notes\\', '\\\\.\\E:\\notes\\', '\\\\server\\share\\notes\\'])('under %s', (root) => {
     it('every spelling windows opened as the section is inside the section and the notes app folder', () => {
       expect(pathsMissedByTheChecks(root, corpus.opensTheSection)).toEqual([]);
     });
@@ -40,7 +40,9 @@ describe('protected location corpus', () => {
     });
   });
 
-  it('every spelling windows opened under \\\\?\\ is inside the section and the notes app folder', () => {
-    expect(pathsMissedByTheChecks('\\\\?\\E:\\notes\\', corpus.opensWithoutNormalizing)).toEqual([]);
+  describe.each(['\\\\?\\E:\\notes\\', '\\\\?\\UNC\\server\\share\\notes\\'])('under %s', (root) => {
+    it('every spelling windows opened without normalizing is inside the section and the notes app folder', () => {
+      expect(pathsMissedByTheChecks(root, corpus.opensWithoutNormalizing)).toEqual([]);
+    });
   });
 });
