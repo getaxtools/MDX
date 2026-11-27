@@ -10,14 +10,14 @@
   } from '@mdx/core';
   import type { MessageKey, Translator } from '@mdx/i18n';
   import { onMount, tick } from 'svelte';
-  import KindIcon from '../control-wheel/KindIcon.svelte';
-  import { KIND_ICONS, kindColourOf, kindDescriptionOf, kindNameOf } from '../control-wheel/kindPresentation';
+  import { kindColourOf, kindDescriptionOf, kindNameOf } from '../control-wheel/kindPresentation';
   import {
     applyWorkspaceKindCommand,
     kindShownNoticeOf,
     type WorkspaceKindCommand,
   } from '../control-wheel/workspaceKindCommands';
   import type { ViewerCommand } from '../viewer/viewerCommands';
+  import KindPreview from './KindPreview.svelte';
 
   interface Props {
     kinds: WorkspaceKindsState;
@@ -138,7 +138,7 @@
           disabled={!entry.canBeChosen}
           onclick={() => choose(entry.kindId)}
         >
-          <span class="preview" aria-hidden="true"><KindIcon paths={KIND_ICONS[entry.kindId]} /></span>
+          <span class="preview"><KindPreview kindId={entry.kindId} /></span>
           <span id={nameId} class="name">{kind}</span>
         </button>
         <p id={descriptionId} class="description">{kindDescriptionOf(entry.kindId, translator)}</p>
@@ -253,7 +253,8 @@
   }
 
   .preview {
-    color: var(--kind-colour);
+    display: block;
+    inline-size: 100%;
   }
 
   .name {
