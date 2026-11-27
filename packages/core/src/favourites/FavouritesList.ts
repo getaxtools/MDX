@@ -1,5 +1,9 @@
 import type { DocumentLocation } from '@mdx/platform';
-import { isProtectedLocation, withoutProtectedLocations } from '../protected-notes/protectedLocations';
+import {
+  isInsideNotesAppFolder,
+  isProtectedLocation,
+  withoutProtectedLocations,
+} from '../protected-notes/protectedLocations';
 
 export type FavouriteKind = 'file' | 'folder';
 
@@ -37,7 +41,7 @@ export class FavouritesList {
     return new FavouritesList([], []);
   }
 
-  /** Protected notes are left out, whatever the saved list held. */
+  /** Protected notes and the notes app folder are left out, whatever the saved list held. */
   static fromFavourites(
     favourites: readonly Favourite[],
     groups: readonly FavouriteGroup[] = [],
@@ -70,9 +74,8 @@ export class FavouritesList {
     return this.orderedFavourites.some((favourite) => favourite.location.canonicalKey === canonicalKey);
   }
 
-  /** A protected note never becomes a favourite. */
+  /** A protected note, or anything in the notes app folder, never becomes a favourite. */
   add(location: DocumentLocation, kind: FavouriteKind): FavouritesList {
-    if (isProtectedLocation(location)) return this;
     return this.addFavourite({ location, kind });
   }
 
@@ -97,11 +100,11 @@ export class FavouritesList {
 
   /**
    * Points a favourite at the file's new place, keeping its label, group and position; a favourite moved
-   * into a protected section is forgotten.
+   * into a protected section or the notes app folder is forgotten.
    */
   relocate(canonicalKey: string, location: DocumentLocation): FavouritesList {
     if (canonicalKey === location.canonicalKey || !this.isFavourite(canonicalKey)) return this;
-    if (isProtectedLocation(location)) return this.remove(canonicalKey);
+    if (!canBeAFavourite(location)) return this.remove(canonicalKey);
     if (this.isFavourite(location.canonicalKey)) return this.remove(canonicalKey);
     return this.updateFavourite(canonicalKey, (favourite) => ({ ...favourite, location }));
   }
@@ -182,7 +185,9 @@ export class FavouritesList {
   }
 
   private addFavourite(favourite: Favourite): FavouritesList {
-    if (this.isFavourite(favourite.location.canonicalKey)) return this;
+    if (!canBeAFavourite(favourite.location) || this.isFavourite(favourite.location.canonicalKey)) {
+      return this;
+    }
     const isGroupKnown = favourite.groupId === undefined || this.hasGroup(favourite.groupId);
     return this.withFavourites([
       ...this.orderedFavourites,
@@ -201,6 +206,10 @@ export class FavouritesList {
   private withFavourites(favourites: readonly Favourite[]): FavouritesList {
     return new FavouritesList(favourites, this.orderedGroups);
   }
+}
+
+function canBeAFavourite(location: DocumentLocation): boolean {
+  return !isProtectedLocation(location) && !isInsideNotesAppFolder(location.displayPath);
 }
 
 function withoutGroup(favourite: Favourite): Favourite {

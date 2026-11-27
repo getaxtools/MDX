@@ -95,6 +95,29 @@ describe('FavouritesList', () => {
 
     expect(namesOf(favourites)).toEqual(['Alpha']);
   });
+
+  it('never keeps the notes app folder or anything inside it, under any windows spelling', () => {
+    const insideAppFolder = [
+      location('E:\\Notes\\.mdx-notes'),
+      location('E:\\Notes\\.MDX-Notes\\trash'),
+      location('E:\\Notes\\.mdx-notes.\\trash\\Plan.md'),
+      location('E:\\Notes\\MDX-NO~1\\trash\\Draft.md'),
+    ];
+
+    const added = insideAppFolder.reduce(
+      (list, folder) => list.add(folder, 'folder'),
+      FavouritesList.empty(),
+    );
+    const restored = FavouritesList.fromFavourites(
+      [...insideAppFolder, location('E:\\Notes\\.mdx-notes-old'), location('E:\\Notes')].map((saved) => ({
+        location: saved,
+        kind: 'folder',
+      })),
+    );
+
+    expect(namesOf(added)).toEqual([]);
+    expect(namesOf(restored)).toEqual(['.mdx-notes-old', 'Notes']);
+  });
 });
 
 describe('relocating favourites', () => {
@@ -131,6 +154,17 @@ describe('relocating favourites', () => {
     const relocated = favourites.relocate(
       location('a.md').canonicalKey,
       location('Notes/.MDX-Notes/Protected/notes/a.md'),
+    );
+
+    expect(namesOf(relocated)).toEqual(['b.md']);
+  });
+
+  it('forgets a favourite relocated into the notes app folder', () => {
+    const favourites = FavouritesList.empty().add(location('a.md'), 'file').add(location('b.md'), 'file');
+
+    const relocated = favourites.relocate(
+      location('a.md').canonicalKey,
+      location('Notes/.mdx-notes/trash/a.md'),
     );
 
     expect(namesOf(relocated)).toEqual(['b.md']);
