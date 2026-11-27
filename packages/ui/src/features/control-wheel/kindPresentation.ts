@@ -41,6 +41,13 @@ export const KIND_COLOUR_TOKENS: Readonly<Record<WorkspaceKindId, string>> = {
   specViewer: '--color-kind-spec-viewer',
 };
 
+/** The tone of each kind colour used for text, so it reaches 4.5:1 on a card. */
+export const KIND_TEXT_COLOUR_TOKENS: Readonly<Record<WorkspaceKindId, string>> = {
+  markdownViewer: '--color-kind-text-markdown-viewer',
+  notes: '--color-kind-text-notes',
+  specViewer: '--color-kind-text-spec-viewer',
+};
+
 export const GEAR_ICON: IconPaths = [
   'M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z',
   'M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8',

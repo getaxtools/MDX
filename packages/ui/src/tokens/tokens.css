@@ -11,6 +11,7 @@ body {
     'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, Cantarell, Ubuntu, 'Noto Sans',
     system-ui, sans-serif;
   --font-reading: var(--font-ui);
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI Variable Text', var(--font-ui);
   --font-serif:
     'Sitka Text', Charter, 'Iowan Old Style', Georgia, Cambria, 'Noto Serif', 'DejaVu Serif', serif;
   --font-mono:
@@ -33,6 +34,8 @@ body {
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
 
   --radius-xsmall: 4px;
   --radius-medium: 8px;
@@ -85,6 +88,9 @@ body {
   --color-kind-markdown-viewer: #3b6fd8;
   --color-kind-notes: #a86f00;
   --color-kind-spec-viewer: #1c8f82;
+  --color-kind-text-markdown-viewer: #2f5fc4;
+  --color-kind-text-notes: #8a5a00;
+  --color-kind-text-spec-viewer: #167469;
   --color-wheel-surface: #e6e8ee;
   --color-wheel-tile: #ffffff;
   --color-wheel-tile-edge: transparent;
@@ -126,6 +132,9 @@ body {
     --color-kind-markdown-viewer: #7aa2f7;
     --color-kind-notes: #e0a83a;
     --color-kind-spec-viewer: #4fc1b1;
+    --color-kind-text-markdown-viewer: #7aa2f7;
+    --color-kind-text-notes: #e0a83a;
+    --color-kind-text-spec-viewer: #4fc1b1;
     --color-wheel-surface: #1b1d23;
     --color-wheel-tile: #33363f;
     --shadow-wheel:
@@ -170,6 +179,9 @@ body {
   --color-kind-markdown-viewer: #7aa2f7;
   --color-kind-notes: #e0a83a;
   --color-kind-spec-viewer: #4fc1b1;
+  --color-kind-text-markdown-viewer: #7aa2f7;
+  --color-kind-text-notes: #e0a83a;
+  --color-kind-text-spec-viewer: #4fc1b1;
   --color-wheel-surface: #1b1d23;
   --color-wheel-tile: #33363f;
   --shadow-wheel:
@@ -258,6 +270,7 @@ body {
   --color-accent-text: #2e3440;
   --color-focus: #88c0d0;
   --color-code-background: #343a47;
+  --color-kind-text-markdown-viewer: #92b4f9;
   --color-wheel-surface: #242933;
   --color-wheel-tile: #3b4252;
 }
@@ -294,6 +307,9 @@ body {
     --color-kind-markdown-viewer: CanvasText;
     --color-kind-notes: CanvasText;
     --color-kind-spec-viewer: CanvasText;
+    --color-kind-text-markdown-viewer: CanvasText;
+    --color-kind-text-notes: CanvasText;
+    --color-kind-text-spec-viewer: CanvasText;
     --color-wheel-surface: Canvas;
     --color-wheel-tile: Canvas;
     --color-wheel-tile-edge: CanvasText;
