@@ -1,12 +1,16 @@
 use std::fs;
 use std::path::Path;
 
+use zeroize::Zeroizing;
+
 use super::*;
-use crate::commands::protected_notes::section_place_of;
+use crate::commands::protected_notes::tests::{assert_no_file_name_or_content_has, files_under};
+use crate::commands::protected_notes::{RecoveryUnlock, section_place_of};
 use crate::protected_notes::KdfParameters;
 use crate::secrets::InMemoryDeviceSecrets;
 
 const PASSWORD: &str = "correct horse battery";
+const NEW_PASSWORD: &str = "staple purple lantern";
 
 fn notes_at(records: &Path) -> ProtectedNotes {
     ProtectedNotes::new(
@@ -87,6 +91,97 @@ fn restore_from_backup_on_a_new_notes_location_unlocks_and_every_note_opens() {
     for (note_id, (_, _, text)) in note_ids.iter().zip(written) {
         assert_eq!(notes.open(&second, note_id).unwrap().text, text);
     }
+}
+
+/// Each file under `folder`, by its path inside it, with its bytes.
+fn files_and_bytes(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files: Vec<(PathBuf, Vec<u8>)> = files_under(folder)
+        .into_iter()
+        .map(|file| {
+            let bytes = fs::read(&file).unwrap();
+            (file.strip_prefix(folder).unwrap().to_path_buf(), bytes)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn a_backup_holds_only_the_encrypted_section_files_and_no_title_text_or_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let backups = root.path().join("Backups");
+    fs::create_dir(&backups).unwrap();
+    let notes = notes_at(root.path());
+    let place = notes_location(root.path(), "Notes");
+    notes
+        .set_up(&place, PASSWORD, KdfParameters::FLOOR)
+        .unwrap();
+    let note_ids = saved_notes(
+        &notes,
+        &place,
+        &[("Bank details", "Money matters", "PIN 4821")],
+    );
+    let section = place.folder.as_ref().to_path_buf();
+    let encrypted_files = files_and_bytes(&section);
+    fs::write(section.join("notes").join("Bank details.md"), "PIN 4821").unwrap();
+    fs::write(section.join("Money matters.txt"), "PIN 4821").unwrap();
+
+    let backup = PathBuf::from(
+        notes
+            .back_up(&place, || Some(backups.clone()))
+            .unwrap()
+            .unwrap(),
+    );
+
+    let copied = files_and_bytes(&backup);
+    let note_file = Path::new("notes").join(format!("{}.mdxp", note_ids[0]));
+    assert!(
+        copied.iter().any(|(path, _)| *path == note_file),
+        "{copied:?}"
+    );
+    assert_eq!(copied, encrypted_files);
+    assert_no_file_name_or_content_has(&backups, &["Bank details", "Money matters", "PIN 4821"]);
+}
+
+#[test]
+fn a_restored_backup_unlocks_with_the_recovery_key_and_then_with_the_new_password_only() {
+    let root = tempfile::tempdir().unwrap();
+    let backups = root.path().join("Backups");
+    fs::create_dir(&backups).unwrap();
+    let notes = notes_at(root.path());
+    let first = notes_location(root.path(), "First");
+    let set_up = notes
+        .set_up(&first, PASSWORD, KdfParameters::FLOOR)
+        .unwrap();
+    let written = [
+        ("Bank details", "", "PIN 4821"),
+        ("Passport", "Travel", "Number X1234567"),
+    ];
+    let note_ids = saved_notes(&notes, &first, &written);
+    let backup = notes.back_up(&first, || Some(backups.clone())).unwrap();
+    assert!(notes.lock(&first));
+    let second = notes_location(root.path(), "Second");
+    notes
+        .restore(&second, || backup.as_deref().map(PathBuf::from))
+        .unwrap();
+    let recovery = RecoveryUnlock {
+        recovery_key: set_up.recovery_key,
+        new_password: Zeroizing::new(NEW_PASSWORD.to_owned()),
+    };
+
+    notes
+        .unlock_with_recovery(&second, &recovery, KdfParameters::FLOOR)
+        .unwrap();
+
+    for (note_id, (_, _, text)) in note_ids.iter().zip(written) {
+        assert_eq!(notes.open(&second, note_id).unwrap().text, text);
+    }
+    assert!(notes.lock(&second));
+    assert_eq!(
+        notes.unlock(&second, PASSWORD, false).map(|_| ()),
+        Err(ProtectedCommandError::WrongPassword)
+    );
+    assert!(notes.unlock(&second, NEW_PASSWORD, false).is_ok());
 }
 
 #[test]

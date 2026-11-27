@@ -1588,7 +1588,7 @@ mod tests {
         );
     }
 
-    fn files_under(folder: &Path) -> Vec<PathBuf> {
+    pub(super) fn files_under(folder: &Path) -> Vec<PathBuf> {
         let mut files = Vec::new();
         let mut folders = vec![folder.to_path_buf()];
         while let Some(next) = folders.pop() {
@@ -1613,7 +1613,7 @@ mod tests {
         vec![lower.replace(' ', "-"), lower.replace(' ', "_"), lower]
     }
 
-    fn assert_no_file_name_or_content_has(folder: &Path, secrets: &[&str]) {
+    pub(super) fn assert_no_file_name_or_content_has(folder: &Path, secrets: &[&str]) {
         for file in files_under(folder) {
             let name = file
                 .strip_prefix(folder)
