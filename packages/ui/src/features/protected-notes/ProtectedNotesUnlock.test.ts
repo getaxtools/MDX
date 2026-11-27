@@ -80,7 +80,7 @@ afterEach(() => {
 });
 
 describe('unlocking a protected section', () => {
-  it('unlocks with the password and lists its notes', async () => {
+  it('the correct password unlocks the section and lists its notes', async () => {
     const { snapshot, noteId, unlock } = await startWithLockedSection();
 
     await unlock(PASSWORD);
@@ -122,7 +122,7 @@ describe('unlocking a protected section', () => {
     expect(snapshot().protectedNotes?.state).toBe('unlocked');
   });
 
-  it('unlocks with the recovery key, after which only the new password opens the section', async () => {
+  it('recovery key then new password unlocks the section, after which only the new password opens it', async () => {
     const { controller, protectedNotes, snapshot, recoveryKey } = await startWithLockedSection();
 
     await controller.execute({

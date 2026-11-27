@@ -71,15 +71,17 @@ describe('setting up a protected section', () => {
     });
   });
 
-  it('offers no section outside a Notes workspace', async () => {
+  it('protect notes is not offered outside notes, as a section or as set-up', async () => {
     const { controller, snapshot } = await startInJournal();
 
     await controller.execute({ kind: 'createWorkspace', name: 'Docs', kindId: 'markdownViewer' });
-
     await vi.waitFor(() => expect(snapshot().protectedNotes).toBeUndefined());
+    await controller.execute({ kind: 'showProtectedSetUp' });
+
+    expect(snapshot().openDialog).toBeUndefined();
   });
 
-  it('shows the recovery key once and an empty, unlocked section after it is confirmed', async () => {
+  it('set up with a valid password shows the recovery key once, then an empty, unlocked section', async () => {
     const { controller, snapshot } = await startInJournal();
 
     await controller.execute({ kind: 'showProtectedSetUp' });

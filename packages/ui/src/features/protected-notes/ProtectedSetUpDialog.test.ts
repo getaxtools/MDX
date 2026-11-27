@@ -42,7 +42,7 @@ async function choosePasswords(password: string, repeated: string) {
 }
 
 describe('ProtectedSetUpDialog', () => {
-  it('first says that nobody can recover the notes without the password or the recovery key', () => {
+  it('the warning shown before set-up says nobody can recover the notes without the password or the recovery key', () => {
     renderDialog();
 
     expect(screen.getByRole('dialog', { name: 'Protect Notes' }).textContent).toContain(
@@ -51,7 +51,7 @@ describe('ProtectedSetUpDialog', () => {
     expect(screen.queryByLabelText('Password')).toBeNull();
   });
 
-  it('refuses a password shorter than 10 characters and says why', async () => {
+  it('a password too short, of 9 characters, is refused and the field says why', async () => {
     const { onCommand } = renderDialog();
 
     await choosePasswords('123456789', '123456789');
@@ -134,7 +134,7 @@ describe('ProtectedSetUpDialog', () => {
     expect(screen.getByRole('alert').textContent).toBe('This notes folder already has a protected section.');
   });
 
-  it('shows the recovery key and finishes once its last two groups are typed back', async () => {
+  it('confirm the recovery key: set-up finishes once its last two groups are typed back', async () => {
     const { onCommand } = renderDialog({ recoveryKey: RECOVERY_KEY });
 
     expect(screen.getByLabelText('Recovery key').textContent).toBe(RECOVERY_KEY);

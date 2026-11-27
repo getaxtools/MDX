@@ -85,7 +85,7 @@ describe('spell check in the viewer', () => {
     expect(rightClick(content)).toBe(false);
   });
 
-  it('a protected document is never spell checked, whatever the setting', async () => {
+  it('a protected note has no spell check, so no suggestions or add to dictionary, whatever the setting', async () => {
     const isProtected = (location: DocumentLocation) => location.fileName === 'Guide.md';
     const { content } = await renderEditing({ isProtected });
 
