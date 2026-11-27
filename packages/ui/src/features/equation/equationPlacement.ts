@@ -23,10 +23,15 @@ function clamp(value: number, smallest: number, largest: number): number {
   return Math.min(Math.max(value, smallest), Math.max(smallest, largest));
 }
 
+function isOutOfView(lines: EditedLinesBox, window: BoxSize): boolean {
+  return lines.bottom <= 0 || lines.top >= window.height;
+}
+
 /**
  * Below the edited lines when the dialog fits there, else above them; when it fits on neither side,
  * on the side with more room, shortened to that room so it never covers the lines. When neither side
- * leaves a usable room, it stays inside the window and covers the lines.
+ * leaves a usable room, it stays inside the window and covers the lines. Lines scrolled out of view
+ * are treated as no lines.
  */
 export function equationDialogPlacement(
   lines: EditedLinesBox | undefined,
@@ -35,7 +40,7 @@ export function equationDialogPlacement(
 ): DialogPlacement {
   const lowestTop = window.height - dialog.height - GAP_PX;
   const rightmostLeft = window.width - dialog.width - GAP_PX;
-  if (!lines) {
+  if (!lines || isOutOfView(lines, window)) {
     return {
       top: clamp((window.height - dialog.height) / TOP_FRACTION_WITHOUT_LINES, GAP_PX, lowestTop),
       left: clamp((window.width - dialog.width) / 2, GAP_PX, rightmostLeft),

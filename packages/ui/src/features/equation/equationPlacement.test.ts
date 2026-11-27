@@ -63,4 +63,16 @@ describe('equation dialog placement', () => {
   it('sits a third of the way down without edited lines', () => {
     expect(equationDialogPlacement(undefined, DIALOG, WINDOW)).toEqual({ top: 500 / 3, left: 300 });
   });
+
+  it('sits a third of the way down when the edited lines are scrolled out of view above', () => {
+    const placement = equationDialogPlacement({ top: -200, bottom: -176, left: 50 }, DIALOG, WINDOW);
+
+    expect(placement).toEqual({ top: 500 / 3, left: 300 });
+  });
+
+  it('sits a third of the way down when the edited lines are scrolled out of view below', () => {
+    const placement = equationDialogPlacement({ top: 1200, bottom: 1224, left: 50 }, DIALOG, WINDOW);
+
+    expect(placement).toEqual({ top: 500 / 3, left: 300 });
+  });
 });
