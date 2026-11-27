@@ -12,7 +12,9 @@ use crate::app_windows::OpenWindows;
 use crate::commands::documents::run_blocking;
 use crate::commands::notes::allowed_root;
 use crate::commands::notes_location::now_ms;
-use crate::commands::protected_lock_requests::save_everywhere_before_lock;
+use crate::commands::protected_lock_requests::{
+    SAVE_BEFORE_LOCK_TIMEOUT, save_everywhere_before_lock,
+};
 use crate::documents::{
     DocumentAccessList, DocumentError, DocumentLocation, LineEnding, canonical_key_of,
     decode_document_bytes, detect_line_ending, encode_document_text, encoding_for_label,
@@ -232,9 +234,9 @@ fn broadcast_from(app: &AppHandle, location_keys: Vec<String>) {
 
 /// Locks every section once every window has saved what it could of their notes; edits a window
 /// could not save are lost and that window says so.
-pub async fn lock_every_section(app: &AppHandle) {
+pub async fn lock_every_section(app: &AppHandle, save_timeout: Duration) {
     let notes = Arc::clone(&app.state::<Arc<ProtectedNotes>>());
-    save_everywhere_before_lock(app, notes.unlocked_location_keys()).await;
+    save_everywhere_before_lock(app, notes.unlocked_location_keys(), save_timeout).await;
     broadcast_from(app, notes.lock_all());
 }
 
@@ -1155,7 +1157,7 @@ pub async fn protected_new_recovery_key(
 /// Locks every section, as on sleep, a Windows session lock or quit.
 #[tauri::command]
 pub async fn protected_lock_all(window: WebviewWindow) -> Answer<()> {
-    lock_every_section(window.app_handle()).await;
+    lock_every_section(window.app_handle(), SAVE_BEFORE_LOCK_TIMEOUT).await;
     Ok(())
 }
 

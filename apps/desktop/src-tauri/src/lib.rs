@@ -15,6 +15,8 @@ mod notes_location;
 mod notes_transfer;
 mod open_requests;
 mod platform;
+#[cfg(windows)]
+mod protected_auto_lock;
 /// Public so a fuzz target outside the app can feed its parsers.
 pub mod protected_notes;
 pub mod secrets;

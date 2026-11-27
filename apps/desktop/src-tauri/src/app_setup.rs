@@ -71,6 +71,8 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
         device_secret_store(),
         data_folder.join(PROTECTED_SECTION_RECORDS_FILE),
     )));
+    #[cfg(windows)]
+    app.manage(crate::protected_auto_lock::start(app.handle()));
     app.manage(StartupWorkspaceNotice::default());
     app.manage(WindowWatchSets::<String>::default());
     app.manage(WindowWatchSets::<WatchedFolder>::default());

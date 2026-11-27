@@ -14,7 +14,7 @@ use crate::commands::protected_notes::{Answer, location_key_of_shown_section};
 /// Sent to every window before sections lock, so each saves its unsaved edits of their notes first.
 pub const PROTECTED_NOTES_LOCK_REQUESTED_EVENT: &str = "protected-notes-lock-requested";
 /// How long a lock waits for the windows to save; a window that has not answered by then counts as not saved.
-const SAVE_BEFORE_LOCK_TIMEOUT: Duration = Duration::from_secs(3);
+pub const SAVE_BEFORE_LOCK_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,7 +96,11 @@ impl LockRequests {
 }
 
 /// Asks every window to save its unsaved edits of these sections' notes and waits for the answers.
-pub async fn save_everywhere_before_lock(app: &AppHandle, location_keys: Vec<String>) -> bool {
+pub async fn save_everywhere_before_lock(
+    app: &AppHandle,
+    location_keys: Vec<String>,
+    save_timeout: Duration,
+) -> bool {
     if location_keys.is_empty() {
         return true;
     }
@@ -114,7 +118,7 @@ pub async fn save_everywhere_before_lock(app: &AppHandle, location_keys: Vec<Str
             request.clone(),
         );
     }
-    run_blocking(move || requests.finish(request_id, &all_answered, SAVE_BEFORE_LOCK_TIMEOUT))
+    run_blocking(move || requests.finish(request_id, &all_answered, save_timeout))
         .await
         .unwrap_or(false)
 }
@@ -127,8 +131,12 @@ pub async fn protected_save_before_lock(
     window: WebviewWindow,
 ) -> Answer<LockReadiness> {
     let location_key = location_key_of_shown_section(&window, &location)?;
-    let is_everything_saved =
-        save_everywhere_before_lock(window.app_handle(), vec![location_key]).await;
+    let is_everything_saved = save_everywhere_before_lock(
+        window.app_handle(),
+        vec![location_key],
+        SAVE_BEFORE_LOCK_TIMEOUT,
+    )
+    .await;
     Ok(LockReadiness {
         is_everything_saved,
     })
