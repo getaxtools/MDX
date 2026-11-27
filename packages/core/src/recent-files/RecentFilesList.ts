@@ -1,5 +1,5 @@
 import type { DocumentLocation } from '@mdx/platform';
-import { isProtectedLocation } from '../protected-notes/protectedLocations';
+import { isProtectedLocation, withoutProtectedLocations } from '../protected-notes/protectedLocations';
 
 export const MAX_RECENT_FILES = 25;
 
@@ -16,8 +16,9 @@ export class RecentFilesList {
     return new RecentFilesList([]);
   }
 
+  /** Protected notes are left out, whatever the saved list held. */
   static fromRecentFiles(recentFiles: readonly RecentFile[]): RecentFilesList {
-    const newestFirst = [...recentFiles].sort(
+    const newestFirst = withoutProtectedLocations(recentFiles, (file) => file.location).sort(
       (first, second) => second.lastOpenedAtMs - first.lastOpenedAtMs,
     );
     const withoutDuplicates = newestFirst.filter(

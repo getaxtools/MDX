@@ -1,5 +1,5 @@
 import type { DocumentLocation } from '@mdx/platform';
-import { isProtectedLocation } from '../protected-notes/protectedLocations';
+import { isProtectedLocation, withoutProtectedLocations } from '../protected-notes/protectedLocations';
 
 export type FavouriteKind = 'file' | 'folder';
 
@@ -37,6 +37,7 @@ export class FavouritesList {
     return new FavouritesList([], []);
   }
 
+  /** Protected notes are left out, whatever the saved list held. */
   static fromFavourites(
     favourites: readonly Favourite[],
     groups: readonly FavouriteGroup[] = [],
@@ -46,7 +47,10 @@ export class FavouritesList {
         group.name.trim() !== '' && groups.findIndex((other) => other.id === group.id) === index,
     );
     const withGroups = new FavouritesList([], uniqueGroups);
-    return favourites.reduce((list, favourite) => list.addFavourite(favourite), withGroups);
+    return withoutProtectedLocations(favourites, (favourite) => favourite.location).reduce(
+      (list, favourite) => list.addFavourite(favourite),
+      withGroups,
+    );
   }
 
   favourites(): readonly Favourite[] {

@@ -3,8 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { ExplorerFolders } from '../explorer/ExplorerFolders';
 import { FavouritesList } from '../favourites/FavouritesList';
 import { fileArcEntries } from '../file-arc/fileArcEntries';
+import { parseFavourites } from '../favourites/parseFavourites';
 import { RecentFilesList } from '../recent-files/RecentFilesList';
-import { toPersistedAppState, type ViewerState } from '../session/persistedAppState';
+import {
+  APP_STATE_SCHEMA_VERSION,
+  restoreAppState,
+  toPersistedAppState,
+  type ViewerState,
+} from '../session/persistedAppState';
 import { TabStrip } from '../tabs/TabStrip';
 import { DEFAULT_VIEW_SETTINGS } from '../view/ViewSettings';
 import { WORKSPACE_KINDS } from '../workspace-kinds/workspaceKinds';
@@ -45,6 +51,19 @@ function stateWith(locations: readonly DocumentLocation[]): ViewerState {
   };
 }
 
+/** Saved state written by hand or by an earlier build, holding the locations as they are. */
+function savedStateHolding(locations: readonly DocumentLocation[]): Record<string, unknown> {
+  return {
+    schemaVersion: APP_STATE_SCHEMA_VERSION,
+    tabs: {
+      tabs: locations.map((location) => ({ location, isPinned: false, scrollRatio: 0 })),
+      activeKey: locations.at(-1)?.canonicalKey,
+    },
+    recentFiles: locations.map((location) => ({ location, isPinned: false, lastOpenedAtMs: 1_000 })),
+    favourites: locations.map((location) => ({ location, kind: 'file' })),
+  };
+}
+
 /**
  * Every feature of the core that lists, keeps or offers documents, each fed a protected note and a
  * file of a protected section. A feature added here without the rule fails its case.
@@ -66,6 +85,26 @@ const FEATURES: Readonly<Record<string, (location: DocumentLocation) => readonly
     const persisted = toPersistedAppState(stateWith([PLAN, location]));
     return [...persisted.recentFiles, ...persisted.favourites].map((entry) => entry.location.canonicalKey);
   },
+  'reading saved tabs': (location) =>
+    restoreAppState(savedStateHolding([PLAN, location]))
+      .tabStrip.tabs()
+      .map((tab) => tab.location.canonicalKey),
+  'reading saved recent files and favourites': (location) => {
+    const restored = restoreAppState(savedStateHolding([PLAN, location]));
+    return [...restored.recentFiles.entries(), ...restored.favourites.favourites()].map(
+      (entry) => entry.location.canonicalKey,
+    );
+  },
+  'favourites read from a file': (location) =>
+    parseFavourites(
+      [
+        { location: PLAN, kind: 'file' },
+        { location, kind: 'file' },
+      ],
+      [],
+    )
+      .favourites()
+      .map((favourite) => favourite.location.canonicalKey),
   'file arc, from the tree': (location) =>
     fileArcEntries({
       roots: [{ label: 'Notes', children: [{ label: 'Secret', file: location }] }],

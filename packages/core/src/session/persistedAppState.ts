@@ -138,7 +138,10 @@ export function restoreAppState(
   const savedTabs = isRecord(saved.tabs) ? saved.tabs : {};
   const activeKey = typeof savedTabs.activeKey === 'string' ? { activeKey: savedTabs.activeKey } : {};
   return {
-    tabStrip: TabStrip.fromSnapshot({ tabs: validEntries(savedTabs.tabs, parseTab), ...activeKey }),
+    tabStrip: TabStrip.fromSnapshot({
+      tabs: withoutProtectedLocations(validEntries(savedTabs.tabs, parseTab), (tab) => tab.location),
+      ...activeKey,
+    }),
     recentFiles: RecentFilesList.fromRecentFiles(validEntries(saved.recentFiles, parseRecentFile)),
     favourites: parseFavourites(saved.favourites, saved.favouriteGroups),
     explorerFolders: ExplorerFolders.fromFolders(validEntries(saved.explorerFolders, parseLocation)),
