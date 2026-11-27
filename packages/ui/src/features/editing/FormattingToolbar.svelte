@@ -161,12 +161,19 @@
     const moreWidth =
       element.querySelector('[data-toolbox-more]')?.getBoundingClientRect().width ?? MORE_ISLAND_WIDTH_PX;
     const fittingGroupCount = groupsThatFit(groupWidths, element.clientWidth - paddingPx, moreWidth);
-    if (fittingGroupCount !== shownGroupCount && menu?.source === 'more') closeMoreFormattingForNewLayout();
+    if (fittingGroupCount !== shownGroupCount && menu && !isOpenerShownIn(menu.opener, fittingGroupCount)) {
+      closeMenuForNewLayout();
+    }
     shownGroupCount = fittingGroupCount;
   }
 
-  /** The items under the focus, or the More formatting button itself, may be gone in the new layout. */
-  function closeMoreFormattingForNewLayout() {
+  /** More formatting counts as gone: the items under the focus change with the layout. */
+  function isOpenerShownIn(opener: HTMLElement, groupCount: number): boolean {
+    const group = opener.closest<HTMLElement>('[data-toolbox-group]')?.dataset.toolboxGroup;
+    return group !== undefined && Number(group) < groupCount;
+  }
+
+  function closeMenuForNewLayout() {
     menu = undefined;
     onReturnToEditor();
   }

@@ -364,4 +364,34 @@ describe('FormattingToolbar', () => {
     expect(screen.queryByRole('button', { name: 'More formatting' })).toBeNull();
     expect(onReturnToEditor).toHaveBeenCalled();
   });
+
+  it('closes a menu and returns to the editor when its button moves into More formatting', async () => {
+    const toolbarLayout = layOutToolbarAt(4000);
+    const { onReturnToEditor } = renderToolbar(PLAIN);
+    const editor = focusStandInEditorOnReturn(onReturnToEditor);
+    screen.getByRole('button', { name: 'Formula kind' }).focus();
+    await userEvent.keyboard('{ArrowDown}');
+
+    toolbarLayout.resizeTo(300);
+    await tick();
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Formula kind' })).toBeNull();
+    expect(document.activeElement).toBe(editor);
+    expect(onReturnToEditor).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a menu open when the toolbar narrows and its button still fits', async () => {
+    const toolbarLayout = layOutToolbarAt(4000);
+    const { onReturnToEditor } = renderToolbar(PLAIN);
+    screen.getByRole('button', { name: /^Text style/ }).focus();
+    await userEvent.keyboard('{ArrowDown}');
+
+    toolbarLayout.resizeTo(300);
+    await tick();
+
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More formatting' })).toBeTruthy();
+    expect(onReturnToEditor).not.toHaveBeenCalled();
+  });
 });
