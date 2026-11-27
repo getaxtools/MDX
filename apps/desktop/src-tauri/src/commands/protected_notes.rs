@@ -1588,6 +1588,68 @@ mod tests {
         );
     }
 
+    fn files_under(folder: &Path) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        let mut folders = vec![folder.to_path_buf()];
+        while let Some(next) = folders.pop() {
+            for entry in std::fs::read_dir(next).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    files.push(path);
+                }
+            }
+        }
+        files
+    }
+
+    fn utf16_bytes(text: &str) -> Vec<u8> {
+        text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    }
+
+    fn name_forms(secret: &str) -> Vec<String> {
+        let lower = secret.to_lowercase();
+        vec![lower.replace(' ', "-"), lower.replace(' ', "_"), lower]
+    }
+
+    fn assert_no_file_name_or_content_has(folder: &Path, secrets: &[&str]) {
+        for file in files_under(folder) {
+            let name = file
+                .strip_prefix(folder)
+                .unwrap()
+                .to_string_lossy()
+                .to_lowercase();
+            let bytes = std::fs::read(&file).unwrap();
+            for secret in secrets {
+                for form in name_forms(secret) {
+                    assert!(!name.contains(&form), "{name} names {secret}");
+                }
+                for form in [secret.as_bytes().to_vec(), utf16_bytes(secret)] {
+                    assert!(
+                        !bytes.windows(form.len()).any(|window| window == form),
+                        "{name} holds {secret}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_plain_title_on_disk_while_unlocked_or_after_lock() {
+        let (folder, notes, place) = start();
+        notes.set_up(&place, PASSWORD, QUICK).unwrap();
+        let note_id = notes.create(&place, &new_note("Bank details"), 1).unwrap();
+        notes.save(&place, &edit(&note_id, "PIN 4821"), 2).unwrap();
+        let written = files_under(folder.path());
+        assert!(written.contains(&note_file(&folder, &note_id)));
+        assert!(written.contains(&folder.path().join("app-data-protected-sections.json")));
+
+        assert_no_file_name_or_content_has(folder.path(), &["Bank details", "PIN 4821"]);
+        assert!(notes.lock(&place));
+        assert_no_file_name_or_content_has(folder.path(), &["Bank details", "PIN 4821"]);
+    }
+
     #[test]
     fn file_truncated_at_any_length_stops_the_note_opening_as_tampered() {
         let (folder, notes, place, note_id) = unlocked_section_with_a_saved_note("PIN 4821");

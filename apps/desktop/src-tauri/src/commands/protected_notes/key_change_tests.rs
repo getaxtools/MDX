@@ -92,7 +92,7 @@ fn assert_notes_open(pc: &ProtectedNotes, place: &SectionPlace, notes: &[String]
 }
 
 #[test]
-fn change_password_old_password_fails_notes_open_and_another_pc_must_use_the_password() {
+fn old_password_stops_working_notes_open_and_another_pc_must_use_the_password() {
     let (folder, place, first_pc, notes, _recovery) = section_with_notes(2);
     let second_pc = pc(folder.path(), "second");
     let _ = first_pc.lock(&place);
