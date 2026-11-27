@@ -275,12 +275,32 @@ mod tests {
             .unwrap();
         let short_name = String::from_utf8(listed.stdout).unwrap().trim().to_owned();
         if short_name.eq_ignore_ascii_case(".mdx-notes") {
-            return; // This volume makes no 8.3 names, so no short spelling reaches the folder.
+            eprintln!("skipped: this volume makes no 8.3 names");
+            return;
         }
 
         for note in NOTES_IN_THE_APP_FOLDER {
             let short_spelling = note.replacen(".mdx-notes", &short_name, 1);
             assert_refused_and_not_remembered(&folder.path().join(short_spelling), &access);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_note_reached_through_other_spellings_windows_opens_as_the_notes_app_folder() {
+        let (folder, access) = granted_notes_location();
+
+        for spelling in [
+            ".MDX-NOTES",
+            ".mdx-notes.",
+            ".mdx-notes::$INDEX_ALLOCATION",
+            ".mdx-notes:$I30:$INDEX_ALLOCATION",
+            "missing/../.mdx-notes",
+        ] {
+            for note in NOTES_IN_THE_APP_FOLDER {
+                let spelled = note.replacen(".mdx-notes", spelling, 1);
+                assert_refused_and_not_remembered(&folder.path().join(spelled), &access);
+            }
         }
     }
 
