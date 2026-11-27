@@ -140,6 +140,8 @@
   let snapshot: ViewerSnapshot | undefined = $state.raw();
   /** A closed wheel stays in the page while it fades out, and opening it again during the fade reuses it. */
   let isControlWheelFading = $state(false);
+  /** Set by the start page link, so leaving the kinds page puts the focus back on it. */
+  let isKindsPageOpenedFromStartPage = false;
   $effect(() => controller.subscribe(receiveSnapshot));
 
   function isControlWheelShownIn(shown: ViewerSnapshot | undefined): boolean {
@@ -151,6 +153,8 @@
     untrack(() => {
       if (isControlWheelShownIn(latest)) isControlWheelFading = false;
       else if (isControlWheelShownIn(snapshot)) isControlWheelFading = true;
+      if (!latest.isWorkspaceKindsPageShown && snapshot?.isWorkspaceKindsPageShown)
+        isKindsPageOpenedFromStartPage = false;
       snapshot = latest;
     });
   }
@@ -277,10 +281,21 @@
     focusDocument();
   }
 
+  function runStartPageCommand(command: ViewerCommand) {
+    isKindsPageOpenedFromStartPage = command.kind === 'showWorkspaceKindsPage';
+    void controller.execute(command);
+  }
+
+  /** Leaving the page goes back to the start page link that opened it, when that link is shown again. */
   async function closeKindsPage() {
+    const isBackToStartPageLink = isKindsPageOpenedFromStartPage;
     await controller.execute({ kind: 'closeWorkspaceKindsPage' });
     await tick();
-    focusDocument();
+    const startPageLink = globalThis.document.querySelector<HTMLElement>(
+      '.reading-area [data-opens-kinds-page]',
+    );
+    if (isBackToStartPageLink && startPageLink) startPageLink.focus();
+    else focusDocument();
   }
 
   /** The page announces what is done on it, so its kind commands do not show the app's notice. */
@@ -703,7 +718,7 @@
                 snapshot.viewer.workspaceKinds.activeKindId(),
               ) === undefined && snapshot.workspaces !== undefined}
               {translator}
-              onCommand={(command: ViewerCommand) => void controller.execute(command)}
+              onCommand={runStartPageCommand}
               onOpenRecentFile={(recentFile: RecentFile) => void controller.openRecentFile(recentFile)}
             />
           {:else if shownDashboard}

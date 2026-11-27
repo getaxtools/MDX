@@ -84,7 +84,11 @@
         </li>
       {/if}
       <li>
-        <button class="link-button" onclick={() => onCommand({ kind: 'showWorkspaceKindsPage' })}>
+        <button
+          class="link-button"
+          data-opens-kinds-page
+          onclick={() => onCommand({ kind: 'showWorkspaceKindsPage' })}
+        >
           {translator.translate('startPage.workspaceKinds.link')}
         </button>
       </li>
@@ -105,7 +109,11 @@
           {#each startingActions as action (action.labelKey)}
             {@const shortcut = shortcutLabelFor(action.command, translator)}
             <li>
-              <button class="link-button" onclick={() => onCommand(action.command)}>
+              <button
+                class="link-button"
+                data-opens-kinds-page={action.command.kind === 'showWorkspaceKindsPage' ? '' : undefined}
+                onclick={() => onCommand(action.command)}
+              >
                 {translator.translate(action.labelKey)}
               </button>
               {#if shortcut}<kbd>{shortcut}</kbd>{/if}

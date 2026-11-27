@@ -46,6 +46,30 @@ async function renderViewerWithTwoKinds() {
   return { controller };
 }
 
+async function renderViewerOnTheStartPage() {
+  const session = new ViewerSession({
+    documentFiles: new InMemoryDocumentFiles({}),
+    appState: new InMemoryAppState(),
+    now: () => 0,
+  });
+  const translator = createTranslator();
+  const controller = new ViewerController({
+    session,
+    requests: new InMemoryDocumentRequests([]),
+    renderer: createMarkdownRenderer({ window }),
+    translator,
+  });
+  await controller.start();
+  render(ViewerApp, {
+    controller,
+    translator,
+    platform: 'windows',
+    appInfo: { version: '1.0.0', dataFolder: 'C:\\Data' },
+  });
+  await screen.findByRole('main', { name: 'Welcome' });
+  return { controller };
+}
+
 async function renderViewerOnKindsPage() {
   const { controller } = await renderViewerWithTwoKinds();
   await controller.execute({ kind: 'showWorkspaceKindsPage' });
@@ -115,6 +139,31 @@ describe('ViewerApp workspace kinds page', () => {
     await screen.findByRole('heading', { name: 'Guide' });
     expect(kindsPage()).toBeNull();
     expect(globalThis.document.activeElement?.closest('.reading-area')).not.toBeNull();
+  });
+
+  it('esc on a kinds page opened from the start page puts the focus back on its link', async () => {
+    await renderViewerOnTheStartPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Workspace kinds…' }));
+    await screen.findByRole('main', { name: 'Workspace kinds' });
+
+    await userEvent.keyboard('{Escape}');
+
+    const link = await screen.findByRole('button', { name: 'Workspace kinds…' });
+    expect(globalThis.document.activeElement).toBe(link);
+  });
+
+  it('esc on a kinds page opened another way after the start page link does not focus the link', async () => {
+    const { controller } = await renderViewerOnTheStartPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Workspace kinds…' }));
+    await screen.findByRole('main', { name: 'Workspace kinds' });
+    await controller.execute({ kind: 'closeWorkspaceKindsPage' });
+    await controller.execute({ kind: 'showWorkspaceKindsPage' });
+    await screen.findByRole('main', { name: 'Workspace kinds' });
+
+    await userEvent.keyboard('{Escape}');
+
+    const link = await screen.findByRole('button', { name: 'Workspace kinds…' });
+    expect(globalThis.document.activeElement).not.toBe(link);
   });
 
   it('esc with nothing focused closes the page', async () => {
