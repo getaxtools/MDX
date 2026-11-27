@@ -108,6 +108,30 @@ describe('managing favourites and recent files', () => {
     expect(await mainWindow.recentFileNames()).toEqual(['getting-started.md 📌']);
   });
 
+  it('moves on with the arrow keys from the menu item under the pointer', async () => {
+    app = await DesktopApp.launch({ workspace, documentFileNames: ['getting-started.md'] });
+    const { browser } = app;
+    mainWindow = new MainWindowPage(browser);
+    await mainWindow.waitForTabs(['getting-started.md']);
+    await mainWindow.openContextMenuOn(await mainWindow.treeItem('recentFiles.title', 'getting-started.md'));
+    await browser.waitUntil(async () =>
+      browser.execute(() => document.activeElement?.getAttribute('role') === 'menuitem'),
+    );
+
+    await browser.$('[role="menu"] button:nth-of-type(2)').moveTo();
+    await mainWindow.pressShortcut('ArrowUp');
+
+    const menu = await browser.execute(() => {
+      const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')];
+      return {
+        filledItemCount: items.filter((item) => getComputedStyle(item).backgroundColor !== 'rgba(0, 0, 0, 0)')
+          .length,
+        focusedItemIndex: items.findIndex((item) => item === document.activeElement),
+      };
+    });
+    expect(menu).toEqual({ filledItemCount: 1, focusedItemIndex: 0 });
+  });
+
   it('fills the focused menu item with the system highlight in a contrast theme', async () => {
     const port = await freeDevToolsPort();
     app = await DesktopApp.launch({

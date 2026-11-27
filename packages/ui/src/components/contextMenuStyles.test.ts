@@ -12,8 +12,12 @@ function forcedColorsDeclarationsOf(selector: string): string {
 }
 
 describe('Context menu styles', () => {
+  it('fills only the focused menu item, so an item the pointer rests on is not filled as well', () => {
+    expect(MENU_STYLES).not.toMatch(/:hover/);
+  });
+
   it('in a contrast theme the focused menu item is filled with the system highlight', () => {
-    const focusedItem = forcedColorsDeclarationsOf('button:is(:hover, :focus):not(:disabled)');
+    const focusedItem = forcedColorsDeclarationsOf('button:focus:not(:disabled)');
 
     expect(focusedItem).toMatch(/forced-color-adjust: none;/);
     expect(focusedItem).toMatch(/background: Highlight;/);
@@ -21,7 +25,7 @@ describe('Context menu styles', () => {
   });
 
   it('in a contrast theme the shortcut of the focused menu item uses the highlight text', () => {
-    expect(forcedColorsDeclarationsOf('button:is(:hover, :focus):not(:disabled) .shortcut')).toMatch(
+    expect(forcedColorsDeclarationsOf('button:focus:not(:disabled) .shortcut')).toMatch(
       /color: HighlightText;/,
     );
   });

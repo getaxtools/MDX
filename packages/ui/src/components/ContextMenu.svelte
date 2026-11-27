@@ -82,6 +82,7 @@
       aria-checked={item.isChecked}
       tabindex="-1"
       disabled={item.isDisabled}
+      onpointermove={(event) => event.currentTarget.focus({ preventScroll: true })}
       onclick={() => choose(item.id)}
     >
       <span class="label">
@@ -129,7 +130,7 @@
     text-align: start;
   }
 
-  button:is(:hover, :focus):not(:disabled) {
+  button:focus:not(:disabled) {
     background: var(--color-surface-selected);
     outline: none;
   }
@@ -173,13 +174,13 @@
   }
 
   @media (forced-colors: active) {
-    button:is(:hover, :focus):not(:disabled) {
+    button:focus:not(:disabled) {
       forced-color-adjust: none;
       background: Highlight;
       color: HighlightText;
     }
 
-    button:is(:hover, :focus):not(:disabled) .shortcut {
+    button:focus:not(:disabled) .shortcut {
       color: HighlightText;
     }
 
