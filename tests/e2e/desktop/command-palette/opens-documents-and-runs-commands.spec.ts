@@ -50,4 +50,22 @@ describe('the command palette', () => {
 
     await app.browser.waitUntil(async () => !(await mainWindow.isExplorerVisible()));
   });
+
+  it('keeps the matched letters of the chosen command readable in the dark theme', async () => {
+    app = await DesktopApp.launch({ workspace, documentFileNames: ['README.md'] });
+    const mainWindow = new MainWindowPage(app.browser);
+    await mainWindow.documentHeading();
+    await mainWindow.searchInCommandPalette('>theme dark');
+    await mainWindow.waitForCommandPaletteOption('Theme: Dark');
+    await mainWindow.pressShortcut('Enter');
+    await app.browser.waitUntil(async () =>
+      app.browser.execute(() => document.documentElement.dataset.theme === 'dark'),
+    );
+
+    await mainWindow.searchInCommandPalette('>explorer');
+    await mainWindow.waitForCommandPaletteOption('Explorer');
+
+    expect(await app.browser.$('li[role="option"][aria-selected="true"] mark').isExisting()).toBe(true);
+    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+  });
 });
