@@ -221,6 +221,69 @@ mod tests {
         assert_eq!(result.unwrap_err(), DocumentError::NotFound);
     }
 
+    const NOTES_IN_THE_APP_FOLDER: [&str; 2] = [
+        ".mdx-notes/trash/entry-1/Deleted plan.md",
+        ".mdx-notes/protected/notes/Bank details.md",
+    ];
+
+    fn granted_notes_location() -> (tempfile::TempDir, DocumentAccessList) {
+        let (folder, access) = folder_with(&[("Plan.md", b"# Plan")]);
+        for note in NOTES_IN_THE_APP_FOLDER {
+            let path = folder.path().join(note);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "# Kept away").unwrap();
+        }
+        (folder, access)
+    }
+
+    fn assert_refused_and_not_remembered(path: &Path, access: &DocumentAccessList) {
+        let opened = open_allowed_document(path, access);
+        let reopened = open_allowed_document_as(path, access, encoding_rs::UTF_8);
+
+        assert_eq!(opened.unwrap_err(), DocumentError::AccessDenied, "{path:?}");
+        assert_eq!(
+            reopened.unwrap_err(),
+            DocumentError::AccessDenied,
+            "{path:?}"
+        );
+        assert!(
+            !access.was_opened(&locate_document(path).unwrap()),
+            "{path:?}"
+        );
+    }
+
+    #[test]
+    fn refuses_a_note_in_the_notes_app_folder_of_a_granted_folder() {
+        let (folder, access) = granted_notes_location();
+
+        for note in NOTES_IN_THE_APP_FOLDER {
+            assert_refused_and_not_remembered(&folder.path().join(note), &access);
+        }
+        assert!(open_allowed_document(&folder.path().join("Plan.md"), &access).is_ok());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_note_reached_through_the_short_name_of_the_notes_app_folder() {
+        use std::os::windows::process::CommandExt;
+
+        let (folder, access) = granted_notes_location();
+        let listed = std::process::Command::new("cmd")
+            .raw_arg("/C for %I in (.mdx-notes) do @echo %~snxI")
+            .current_dir(folder.path())
+            .output()
+            .unwrap();
+        let short_name = String::from_utf8(listed.stdout).unwrap().trim().to_owned();
+        if short_name.eq_ignore_ascii_case(".mdx-notes") {
+            return; // This volume makes no 8.3 names, so no short spelling reaches the folder.
+        }
+
+        for note in NOTES_IN_THE_APP_FOLDER {
+            let short_spelling = note.replacen(".mdx-notes", &short_name, 1);
+            assert_refused_and_not_remembered(&folder.path().join(short_spelling), &access);
+        }
+    }
+
     #[test]
     fn recognizes_markdown_extensions_in_any_case() {
         assert!(is_markdown_path(Path::new("README.MD")));
