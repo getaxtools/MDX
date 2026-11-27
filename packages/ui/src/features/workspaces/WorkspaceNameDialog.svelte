@@ -236,6 +236,7 @@
     width: 0.75rem;
     height: 0.75rem;
     border-radius: 50%;
+    forced-color-adjust: none;
   }
 
   .visually-hidden {

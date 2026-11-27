@@ -151,4 +151,72 @@ describe('switching workspaces', () => {
       devTools.close();
     }
   });
+
+  it('keeps the workspace colours in a contrast theme', async () => {
+    await app.quit();
+    const port = await freeDevToolsPort();
+    app = await DesktopApp.launch({
+      workspace,
+      documentFileNames: ['release-notes.md'],
+      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
+    });
+    const devTools = await DevTools.connect(port);
+    try {
+      mainWindow = new MainWindowPage(app.browser);
+      await mainWindow.waitForTabs(['release-notes.md']);
+      await devTools.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'forced-colors', value: 'active' }],
+      });
+
+      await runFromPalette('New Workspace…');
+      const dialog = app.browser.$('[role="dialog"]');
+      await dialog.$('input#workspace-name').waitForDisplayed();
+      const dialogSwatches = await swatchColoursIn('[role="dialog"]');
+      await dialog.$('input#workspace-name').setValue('Handbook');
+      await dialog.$('input[name="workspace-colour"][value="blue"]').click();
+      await dialog.$('label*=Choose a folder').click();
+      await dialog.$('button=Create').click();
+      await mainWindow.waitForTabs([]);
+      const handbookHeaderButton = 'button[aria-label^="Switch Workspace, now showing Handbook"]';
+      await app.browser.$(handbookHeaderButton).waitForExist();
+      const headerSwatches = await swatchColoursIn(handbookHeaderButton);
+      await runFromPalette('Workspace: Default');
+      await mainWindow.waitForTabs(['release-notes.md']);
+      await mainWindow.pressShortcut('Ctrl+Alt+W');
+      await app.browser.$('[role="option"][aria-selected="false"]').waitForExist();
+      const switcherSwatches = await swatchColoursIn('[role="option"][aria-selected="false"]');
+
+      const swatchesByPlace = [
+        ['new workspace dialog', dialogSwatches],
+        ['header button', headerSwatches],
+        ['switcher', switcherSwatches],
+      ] as const;
+      for (const [place, swatches] of swatchesByPlace) {
+        expect(swatches.length, place).toBeGreaterThan(0);
+        expect(
+          swatches.map((swatch) => swatch.painted),
+          place,
+        ).toEqual(swatches.map((swatch) => swatch.chosen));
+      }
+    } finally {
+      devTools.close();
+    }
+  });
+
+  /** The colour each swatch paints, beside the colour it was given, which forced colours would replace. */
+  async function swatchColoursIn(scopeSelector: string): Promise<{ painted: string; chosen: string }[]> {
+    return app.browser.execute(
+      (scope) =>
+        [...document.querySelectorAll<HTMLElement>(`${scope} .swatch`)].map((swatch) => {
+          const unforcedProbe = document.createElement('span');
+          unforcedProbe.style.forcedColorAdjust = 'none';
+          unforcedProbe.style.background = swatch.style.background;
+          document.body.append(unforcedProbe);
+          const chosen = getComputedStyle(unforcedProbe).backgroundColor;
+          unforcedProbe.remove();
+          return { painted: getComputedStyle(swatch).backgroundColor, chosen };
+        }),
+      scopeSelector,
+    );
+  }
 });
