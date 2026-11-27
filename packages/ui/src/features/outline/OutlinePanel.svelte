@@ -142,9 +142,12 @@
     background: var(--color-surface-hover);
   }
 
+  /* The accent on its own tint falls below 4.5:1 in the dark theme, so the label keeps the text colour. */
   button[aria-current='location'] {
+    padding-inline-start: calc(var(--space-2) - 2px);
+    border-inline-start: 2px solid var(--color-accent);
     background: var(--color-surface-selected);
-    color: var(--color-accent);
+    color: var(--color-text);
     font-weight: 500;
   }
 

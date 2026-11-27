@@ -47,6 +47,21 @@ describe('navigating with the outline', () => {
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);
   });
 
+  it('keeps the current heading in the outline readable in the dark theme', async () => {
+    await mainWindow.searchInCommandPalette('>theme dark');
+    await mainWindow.waitForCommandPaletteOption('Theme: Dark');
+    await mainWindow.pressShortcut('Enter');
+    await app.browser.waitUntil(async () =>
+      app.browser.execute(() => document.documentElement.dataset.theme === 'dark'),
+    );
+    await mainWindow.showOutline();
+
+    await mainWindow.chooseOutlineHeading('Section 30');
+
+    await mainWindow.waitForCurrentOutlineHeading('Section 30');
+    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+  });
+
   it('follows a GitHub-style link to a heading in the same document', async () => {
     await mainWindow.clickDocumentLink('Go to section 30');
 
