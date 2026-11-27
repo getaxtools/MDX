@@ -23,6 +23,7 @@ use crate::documents::{
 };
 use crate::notes::{NotesRoot, create_note};
 use crate::notes_location::{NOTES_APP_FOLDER, read_marker};
+use crate::protected_idle_lock::{ProtectedIdleLock, watch_for_idle};
 use crate::protected_notes::{
     FileKind, FolderWarning, KEY_BYTES, KdfParameters, NoteMovedIn, NoteState, ProtectedError,
     Reencryption, ReencryptionFinish, SectionFolder, SectionRecords, SlotKind, UnlockedSection,
@@ -1117,7 +1118,9 @@ pub async fn protected_set_up(
     let password = new_password_of(password)?;
     let place = section_place(&window, &location)?;
     let state = state_of(&window);
-    run_blocking(move || state.set_up(&place, &password, calibrated_parameters())).await?
+    let answer =
+        run_blocking(move || state.set_up(&place, &password, calibrated_parameters())).await?;
+    watching_for_idle(&window, answer)
 }
 
 /// Unlocks with the password; with `remember`, this PC opens the section without it from then on.
@@ -1131,7 +1134,8 @@ pub async fn protected_unlock(
     let password = password_of(password)?;
     let place = section_place(&window, &location)?;
     let state = state_of(&window);
-    run_blocking(move || state.unlock(&place, &password, remember)).await?
+    let answer = run_blocking(move || state.unlock(&place, &password, remember)).await?;
+    watching_for_idle(&window, answer)
 }
 
 /// The recovery key, typed by the user, and the new password it requires.
@@ -1158,8 +1162,11 @@ pub async fn protected_unlock_with_recovery(
     }
     let place = section_place(&window, &location)?;
     let state = state_of(&window);
-    run_blocking(move || state.unlock_with_recovery(&place, &recovery, calibrated_parameters()))
-        .await?
+    let answer = run_blocking(move || {
+        state.unlock_with_recovery(&place, &recovery, calibrated_parameters())
+    })
+    .await?;
+    watching_for_idle(&window, answer)
 }
 
 /// Changes the password after the current one is confirmed. Other PCs need the new password; with
@@ -1239,7 +1246,23 @@ pub async fn protected_unlock_on_this_pc(
 ) -> Answer<UnlockAnswer> {
     let place = section_place(&window, &location)?;
     let state = state_of(&window);
-    run_blocking(move || state.unlock_on_this_pc(&place)).await?
+    let answer = run_blocking(move || state.unlock_on_this_pc(&place)).await?;
+    watching_for_idle(&window, answer)
+}
+
+/// Once a section is unlocked, it locks again after a time with no input in the app. A command can
+/// fail on a later step with its section already unlocked, so the watch starts whatever the answer.
+fn watching_for_idle<T>(window: &WebviewWindow, answer: Answer<T>) -> Answer<T> {
+    watch_for_idle(window.app_handle());
+    answer
+}
+
+/// Input in a window puts off the idle lock; it never unlocks a section.
+#[tauri::command]
+pub async fn protected_note_input(window: WebviewWindow) {
+    window
+        .state::<Arc<ProtectedIdleLock>>()
+        .note_input(Instant::now());
 }
 
 /// The user keeps the folder as it is after a folder warning; this PC remembers it as seen.

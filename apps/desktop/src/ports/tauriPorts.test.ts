@@ -13,6 +13,7 @@ import { TauriFavouritesFile } from './TauriFavouritesFile';
 import { TauriFolderWatcher } from './TauriFolderWatcher';
 import { TauriFolders } from './TauriFolders';
 import { TauriProtectedNotes } from './TauriProtectedNotes';
+import { tauriCommands } from './tauriCommands';
 
 type CommandArguments = Record<string, unknown>;
 
@@ -406,6 +407,16 @@ describe('TauriAttachments', () => {
     expect(calls).toEqual([
       { command: 'add_picture_files', args: { request: { ...target, filterName: 'Pictures' } } },
     ]);
+  });
+});
+
+describe('tauriCommands', () => {
+  it('tells the app about input with nothing but the command', async () => {
+    const calls = mockCommands({ protected_note_input: () => null });
+
+    await tauriCommands.noteProtectedInput();
+
+    expect(calls).toEqual([{ command: 'protected_note_input', args: {} }]);
   });
 });
 

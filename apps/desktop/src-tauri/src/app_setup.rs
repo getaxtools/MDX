@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{App, AppHandle, Emitter, Manager};
 
@@ -23,6 +23,7 @@ use crate::open_requests::{
     StartupDocuments, StartupWorkspaceFile, grant_documents, markdown_paths_from_arguments,
     workspace_file_from_arguments,
 };
+use crate::protected_idle_lock::ProtectedIdleLock;
 use crate::secrets::device_secret_store;
 use crate::storage::{AppStateStore, PendingWorkspaceExport, WorkspaceDatabase};
 
@@ -66,18 +67,23 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Arc::new(NotesImports::default()));
     app.manage(Arc::new(PendingImportSource::default()));
     app.manage(Arc::new(OpenWindows::default()));
-    app.manage(Arc::new(LockRequests::default()));
-    app.manage(Arc::new(ProtectedNotes::new(
-        device_secret_store(),
-        data_folder.join(PROTECTED_SECTION_RECORDS_FILE),
-    )));
-    #[cfg(windows)]
-    app.manage(crate::protected_auto_lock::start(app.handle()));
+    manage_protected_notes(app, &data_folder);
     app.manage(StartupWorkspaceNotice::default());
     app.manage(WindowWatchSets::<String>::default());
     app.manage(WindowWatchSets::<WatchedFolder>::default());
     app.manage(WindowWatchSets::<WatchedSpecTree>::default());
     Ok(())
+}
+
+fn manage_protected_notes(app: &App, data_folder: &std::path::Path) {
+    app.manage(Arc::new(LockRequests::default()));
+    app.manage(Arc::new(ProtectedNotes::new(
+        device_secret_store(),
+        data_folder.join(PROTECTED_SECTION_RECORDS_FILE),
+    )));
+    app.manage(Arc::new(ProtectedIdleLock::new(Instant::now())));
+    #[cfg(windows)]
+    app.manage(crate::protected_auto_lock::start(app.handle()));
 }
 
 fn notes_moves(data_folder: &std::path::Path, access: &DocumentAccessList) -> Arc<NotesMoves> {

@@ -32,6 +32,7 @@ import { TauriWorkspaceStore } from './ports/TauriWorkspaceStore';
 import { WebViewPrinter } from './ports/WebViewPrinter';
 import { tauriCommands } from './ports/tauriCommands';
 import { loadThirdPartyLicenses } from './loadThirdPartyLicenses';
+import { reportInputForIdleLock } from './reportInputForIdleLock';
 
 export interface ViewerAppStart {
   readonly appState: TauriAppState;
@@ -66,6 +67,7 @@ export async function startViewerApp({
     },
   });
   saveOrAskBeforeClosing(controller);
+  reportInputForIdleLock(window, () => void tauriCommands.noteProtectedInput().catch(() => undefined));
 
   startupScreen.showStage('restoringDocuments');
   try {
