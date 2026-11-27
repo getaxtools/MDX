@@ -278,6 +278,26 @@
     color: var(--color-text-secondary);
   }
 
+  @media (forced-colors: active) {
+    li.active {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    li.active mark,
+    li.active .detail {
+      color: HighlightText;
+    }
+
+    li.active kbd {
+      border-color: HighlightText;
+      background: Highlight;
+      box-shadow: none;
+      color: HighlightText;
+    }
+  }
+
   @keyframes fade-in {
     from {
       opacity: 0;

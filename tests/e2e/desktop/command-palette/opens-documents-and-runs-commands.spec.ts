@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { DesktopApp } from '../../support/DesktopApp';
+import { DevTools, devToolsBrowserArguments, freeDevToolsPort } from '../../support/DevTools';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
@@ -67,5 +68,39 @@ describe('the command palette', () => {
 
     expect(await app.browser.$('li[role="option"][aria-selected="true"] mark').isExisting()).toBe(true);
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+  });
+
+  it('fills the chosen command with the system highlight in a contrast theme', async () => {
+    const port = await freeDevToolsPort();
+    app = await DesktopApp.launch({
+      workspace,
+      documentFileNames: ['README.md'],
+      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
+    });
+    const devTools = await DevTools.connect(port);
+    try {
+      const mainWindow = new MainWindowPage(app.browser);
+      await mainWindow.documentHeading();
+      await devTools.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'forced-colors', value: 'active' }],
+      });
+
+      await mainWindow.searchInCommandPalette('>explorer');
+      await mainWindow.waitForCommandPaletteOption('Explorer');
+
+      const fills = await app.browser.execute(() => {
+        const chosenRow = document.querySelector('li[role="option"][aria-selected="true"]');
+        if (!chosenRow) throw new Error('no command is chosen');
+        const highlightSwatch = document.createElement('div');
+        highlightSwatch.style.backgroundColor = 'Highlight';
+        document.body.append(highlightSwatch);
+        const highlight = getComputedStyle(highlightSwatch).backgroundColor;
+        highlightSwatch.remove();
+        return { chosenRow: getComputedStyle(chosenRow).backgroundColor, highlight };
+      });
+      expect(fills.chosenRow).toBe(fills.highlight);
+    } finally {
+      devTools.close();
+    }
   });
 });
