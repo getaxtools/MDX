@@ -23,6 +23,7 @@ use crate::open_requests::{
     StartupDocuments, StartupWorkspaceFile, grant_documents, markdown_paths_from_arguments,
     workspace_file_from_arguments,
 };
+use crate::protected_clipboard::{ProtectedClipboard, SystemClipboard};
 use crate::protected_idle_lock::ProtectedIdleLock;
 use crate::secrets::device_secret_store;
 use crate::storage::{AppStateStore, PendingWorkspaceExport, WorkspaceDatabase};
@@ -82,6 +83,7 @@ fn manage_protected_notes(app: &App, data_folder: &std::path::Path) {
         data_folder.join(PROTECTED_SECTION_RECORDS_FILE),
     )));
     app.manage(Arc::new(ProtectedIdleLock::new(Instant::now())));
+    app.manage(Arc::new(ProtectedClipboard::new(SystemClipboard)));
     #[cfg(windows)]
     app.manage(crate::protected_auto_lock::start(app.handle()));
 }

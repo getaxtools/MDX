@@ -23,6 +23,7 @@ use crate::documents::{
 };
 use crate::notes::{NotesRoot, create_note};
 use crate::notes_location::{NOTES_APP_FOLDER, read_marker};
+use crate::protected_clipboard::clear_clipboard_after_lock;
 use crate::protected_idle_lock::{
     ProtectedIdleLock, idle_lock_time_from_minutes, use_idle_lock_time, watch_for_idle,
 };
@@ -221,6 +222,10 @@ impl ProtectedNotes {
         self.sections.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub fn is_unlocked(&self, location_key: &str) -> bool {
+        self.sections().contains_key(location_key)
+    }
+
     /// The notes locations whose sections are unlocked now.
     pub fn unlocked_location_keys(&self) -> Vec<String> {
         self.sections().keys().cloned().collect()
@@ -274,6 +279,7 @@ pub fn broadcast_locked(
 }
 
 fn broadcast_from(app: &AppHandle, location_keys: Vec<String>) {
+    clear_clipboard_after_lock(app, &location_keys);
     let labels = app.state::<Arc<OpenWindows>>().labels();
     broadcast_locked(app, &labels, location_keys);
 }
@@ -290,7 +296,7 @@ pub async fn lock_every_section(app: &AppHandle, save_timeout: Duration) {
 /// nothing: a normal quit has closed every window, and a Windows shutdown asks none of them.
 pub fn lock_every_section_on_quit(app: &AppHandle) {
     if let Some(notes) = app.try_state::<Arc<ProtectedNotes>>() {
-        notes.lock_all();
+        clear_clipboard_after_lock(app, &notes.lock_all());
     }
 }
 

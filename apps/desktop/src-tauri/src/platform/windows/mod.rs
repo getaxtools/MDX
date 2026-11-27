@@ -5,7 +5,9 @@ use std::fs::Metadata;
 use std::os::windows::fs::MetadataExt;
 
 pub use credential_store::CredentialManagerSecrets;
-pub use mdx_native_windows::read_clipboard_text;
+pub use mdx_native_windows::{
+    ClipboardCopy, clear_clipboard_if_still, copy_text_outside_history, read_clipboard_text,
+};
 pub use recycle_bin::{move_to_recycle_bin, recycle_bin_capacity};
 
 const ERROR_SEM_TIMEOUT: i32 = 121;
