@@ -6,9 +6,9 @@ const SECTION_FOLDER = 'protected';
 
 /**
  * Windows also opens these folders under their 8.3 short names, such as `MDX-NO~1` and `PROTEC~1.RES`, or a hashed
- * form such as `MD8D0D~1` and `PR2AFC~1.REP` once several names share a start.
+ * form such as `MD8D0D~1` and `PR2AFC~1.REP` once several names share a start, one letter shorter from `~10` on.
  */
-const APP_FOLDER_SHORT_NAME = /^(mdx-no|md[0-9a-f]{4})~\d+$/;
+const APP_FOLDER_SHORT_NAME = /^(mdx-no?|md[0-9a-f]{3,4})~\d+$/;
 const SECTION_FOLDER_SHORT_NAME = /^(protec|pr[0-9a-f]{4})~\d+(\..*)?$/;
 const DRIVE_RELATIVE_START = /^([a-z]:)(?=[^\\/])/i;
 const SHARE_START = /^[\\/]{2}(?![?.][\\/])/;
@@ -72,6 +72,11 @@ export function isInsideProtectedSection(path: string): boolean {
     const parts = resolvedPathParts(path, reading);
     return parts.some((part, index) => isAppFolderName(part) && isSectionFolderName(parts[index + 1]));
   });
+}
+
+/** Whether a path is the notes app's own folder or lies inside it, in any notes location. */
+export function isInsideNotesAppFolder(path: string): boolean {
+  return EMPTY_NAMED_PART_READINGS.some((reading) => resolvedPathParts(path, reading).some(isAppFolderName));
 }
 
 /**

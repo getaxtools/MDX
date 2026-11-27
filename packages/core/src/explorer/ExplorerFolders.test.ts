@@ -34,6 +34,19 @@ describe('ExplorerFolders', () => {
     expect(namesOf(folders)).toEqual(['Notes']);
   });
 
+  it('never opens the notes app folder or a folder inside it, under any windows spelling', () => {
+    const folders = ExplorerFolders.fromFolders([
+      location('E:\\Notes\\.mdx-notes'),
+      location('E:\\Notes\\.MDX-Notes\\trash'),
+      location('E:\\Notes\\.mdx-notes.\\trash'),
+      location('E:\\Notes\\MDX-NO~1'),
+      location('E:\\Notes\\.mdx-notes-old'),
+      location('E:\\Notes'),
+    ]);
+
+    expect(namesOf(folders)).toEqual(['.mdx-notes-old', 'Notes']);
+  });
+
   it(`stops at ${String(MAX_EXPLORER_FOLDERS)} folders`, () => {
     const paths = Array.from(
       { length: MAX_EXPLORER_FOLDERS + 1 },

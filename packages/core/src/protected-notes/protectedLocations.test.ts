@@ -1,6 +1,7 @@
 import { InMemoryDocumentFiles, hasFile, protectedNoteLocation } from '@mdx/platform';
 import { describe, expect, it } from 'vitest';
 import {
+  isInsideNotesAppFolder,
   isInsideProtectedSection,
   isProtectedLocation,
   withoutProtectedLocations,
@@ -98,6 +99,36 @@ describe('protected locations', () => {
       String.raw`E:\Notes\MD1234~1\Plan.md`,
     ]) {
       expect(isProtectedLocation(InMemoryDocumentFiles.locationOf(path)), path).toBe(false);
+    }
+  });
+
+  it('the notes app folder and everything in it reads as the notes app folder, under any windows spelling', () => {
+    for (const path of [
+      String.raw`E:\Notes\.mdx-notes`,
+      String.raw`E:\Notes\.MDX-Notes\trash`,
+      String.raw`E:\Notes\.mdx-notes.\trash\kept.md`,
+      String.raw`E:\Notes\.mdx-notes::$INDEX_ALLOCATION\trash`,
+      String.raw`E:\Notes\MDX-NO~1\trash`,
+      String.raw`E:\Notes\MD8D0D~1`,
+      String.raw`E:\Notes\MDX-N~10\trash`,
+      String.raw`E:\Notes\MD8D0~10`,
+      String.raw`E:\Notes\Old\..\.mdx-notes`,
+      String.raw`E:\Notes\.mdx-notes\...\trash`,
+    ]) {
+      expect(isInsideNotesAppFolder(path), path).toBe(true);
+    }
+  });
+
+  it('a folder only named like the notes app folder is not the notes app folder', () => {
+    for (const path of [
+      String.raw`E:\Notes`,
+      String.raw`E:\Notes\mdx-notes`,
+      String.raw`E:\Notes\.mdx-notes-old\Plan.md`,
+      String.raw`E:\Notes\my.mdx-notes\Plan.md`,
+      String.raw`E:\Notes\.mdx-notes\..\Plan.md`,
+      String.raw`E:\Notes\MDX-NOTES~\Plan.md`,
+    ]) {
+      expect(isInsideNotesAppFolder(path), path).toBe(false);
     }
   });
 
