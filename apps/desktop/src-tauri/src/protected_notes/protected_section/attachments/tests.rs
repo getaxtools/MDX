@@ -63,6 +63,22 @@ fn an_attachment_reopens_after_a_lock_and_no_file_outside_the_section_holds_it()
 }
 
 #[test]
+fn debug_output_of_an_added_attachment_leaves_its_file_name_and_id_out() {
+    let (_root, _folder, mut section) = section();
+    let picture = NewAttachment {
+        stem: "Bank statement",
+        ..chart(PNG)
+    };
+
+    let added = section.add_attachment(&picture).unwrap();
+    let debug = format!("{added:?}");
+
+    assert_eq!(added.file_name, "Bank statement.png");
+    assert!(!debug.contains("Bank statement"), "{debug}");
+    assert!(!debug.contains(&added.note_id), "{debug}");
+}
+
+#[test]
 fn attachments_are_listed_under_a_free_name_in_the_attachments_folder() {
     let (_root, _folder, mut section) = section();
 

@@ -24,10 +24,18 @@ pub struct NewAttachment<'picture> {
     pub now_ms: u64,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub struct AddedAttachment {
     pub note_id: String,
     pub file_name: String,
+}
+
+impl std::fmt::Debug for AddedAttachment {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AddedAttachment")
+            .finish_non_exhaustive()
+    }
 }
 
 impl UnlockedSection {

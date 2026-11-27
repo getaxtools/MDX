@@ -27,7 +27,7 @@ pub struct ProtectedAttachmentRequest {
 }
 
 /// The attachment's id, and the file name it is listed by in the section's `Attachments` folder.
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddedAttachmentAnswer {
     note_id: String,

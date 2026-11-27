@@ -132,7 +132,6 @@ impl std::fmt::Debug for NoteSummary {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("NoteSummary")
-            .field("note_id", &self.note_id)
             .field("kind", &self.kind)
             .field("state", &self.state)
             .finish_non_exhaustive()
@@ -792,6 +791,19 @@ mod tests {
             UnlockedSection::unlock_with_password(&folder, "wrong password"),
             Err(ProtectedError::WrongKey)
         ));
+    }
+
+    #[test]
+    fn debug_output_of_a_note_summary_leaves_its_id_title_and_folder_out() {
+        let (_root, folder) = new_section();
+        let (mut section, _recovery) = folder.set_up(PASSWORD, QUICK).unwrap();
+        let note_id = section.create("Bank details", "Money matters", 1).unwrap();
+
+        let debug = format!("{:?}", section.notes());
+
+        assert!(!debug.contains(&note_id), "{debug}");
+        assert!(!debug.contains("Bank details"), "{debug}");
+        assert!(!debug.contains("Money matters"), "{debug}");
     }
 
     #[test]
