@@ -75,9 +75,7 @@ export async function startViewerApp({
   startupScreen.showStage('restoringDocuments');
   try {
     await controller.start();
-    followIdleLockTime(session, (minutes) => {
-      void tauriCommands.setProtectedIdleLockTime(minutes).catch(() => undefined);
-    });
+    followIdleLockTime(session, tauriCommands.setProtectedIdleLockTime);
   } finally {
     startupScreen.finish();
   }
