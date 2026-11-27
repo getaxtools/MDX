@@ -189,6 +189,8 @@ export const tauriCommands = {
   openNewWindow: () => invoke<null>('open_new_window'),
   closeCancelled: () => invoke<null>('close_cancelled'),
   noteProtectedInput: () => invoke<null>('protected_note_input'),
+  setProtectedIdleLockTime: (minutes: number | null) =>
+    invoke<null>('protected_set_idle_lock_time', { minutes }),
   routeDocuments: (paths: readonly string[]) => invoke<null>('route_documents', { paths }),
   reportWindowState: (state: WindowStateReport) => invoke<null>('report_window_state', { state }),
   focusWindowShowing: (workspaceId: string) => invoke<boolean>('focus_window_showing', { workspaceId }),

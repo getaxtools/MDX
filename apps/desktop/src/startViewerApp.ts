@@ -31,6 +31,7 @@ import { TauriWorkspaceFiles } from './ports/TauriWorkspaceFiles';
 import { TauriWorkspaceStore } from './ports/TauriWorkspaceStore';
 import { WebViewPrinter } from './ports/WebViewPrinter';
 import { tauriCommands } from './ports/tauriCommands';
+import { followIdleLockTime } from './followIdleLockTime';
 import { loadThirdPartyLicenses } from './loadThirdPartyLicenses';
 import { reportInputForIdleLock } from './reportInputForIdleLock';
 
@@ -53,7 +54,9 @@ export async function startViewerApp({
   const menu = new TauriAppMenu();
   if (locale !== DEFAULT_LOCALE) await menu.showLabels(messages);
   const appInfo = await tauriCommands.getAppInfo();
-  const controller = createViewerController({ appState, menu, translator, appInfo });
+  const appWindows = new TauriAppWindows();
+  const session = createViewerSession(appState, appInfo, appWindows.windowId);
+  const controller = createViewerController({ session, appWindows, menu, translator });
   mount(ViewerApp, {
     target: appElement,
     props: {
@@ -72,27 +75,29 @@ export async function startViewerApp({
   startupScreen.showStage('restoringDocuments');
   try {
     await controller.start();
+    followIdleLockTime(session, (minutes) => {
+      void tauriCommands.setProtectedIdleLockTime(minutes).catch(() => undefined);
+    });
   } finally {
     startupScreen.finish();
   }
 }
 
 interface ViewerControllerSources {
-  readonly appState: TauriAppState;
+  readonly session: ViewerSession;
+  readonly appWindows: TauriAppWindows;
   readonly menu: TauriAppMenu;
   readonly translator: Translator;
-  readonly appInfo: AppInfo;
 }
 
 function createViewerController({
-  appState,
+  session,
+  appWindows,
   menu,
   translator,
-  appInfo,
 }: ViewerControllerSources): ViewerController {
-  const appWindows = new TauriAppWindows();
   return new ViewerController({
-    session: createViewerSession(appState, appInfo, appWindows.windowId),
+    session,
     appWindows,
     requests: new TauriDocumentRequests(),
     renderer: createMarkdownRenderer({ window, alertTitles: translatedAlertTitles(translator) }),

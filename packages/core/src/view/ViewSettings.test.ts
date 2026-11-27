@@ -53,6 +53,7 @@ describe('view settings', () => {
       isShowingHiddenCharacters: false,
       automaticInjectionCheck: 'agentContext',
       ctrlWheelAction: 'moveBetweenFiles',
+      protectedIdleLockMinutes: 10,
     });
   });
 
@@ -120,6 +121,7 @@ describe('view settings', () => {
       isShowingHiddenCharacters: true,
       automaticInjectionCheck: 'off',
       ctrlWheelAction: 'zoom',
+      protectedIdleLockMinutes: 45,
     };
 
     expect(parseViewSettings(saved)).toEqual(saved);
@@ -157,6 +159,39 @@ describe('view settings', () => {
         isSidebarVisible: false,
         ctrlWheelAction: 'moveBetweenFiles',
       });
+    });
+  });
+
+  describe('protected notes idle lock', () => {
+    it('locks after ten minutes by default, also for settings saved before the setting', () => {
+      expect(DEFAULT_VIEW_SETTINGS.protectedIdleLockMinutes).toBe(10);
+      expect(parseViewSettings({ theme: 'dark' }).protectedIdleLockMinutes).toBe(10);
+    });
+
+    it('keeps whole minutes from 1 to 120 or never', () => {
+      const kept = [1, 2, 60, 119, 120, 'never'].map(
+        (protectedIdleLockMinutes) =>
+          parseViewSettings({ protectedIdleLockMinutes }).protectedIdleLockMinutes,
+      );
+
+      expect(kept).toEqual([1, 2, 60, 119, 120, 'never']);
+    });
+
+    it('a value outside 1 to 120 minutes falls back to ten minutes', () => {
+      const restored = [0, -5, 121, 1.5, Number.NaN, '10', null, true, 'Never'].map(
+        (protectedIdleLockMinutes) =>
+          parseViewSettings({ protectedIdleLockMinutes }).protectedIdleLockMinutes,
+      );
+
+      expect(restored).toEqual(Array.from({ length: 9 }, () => 10));
+    });
+
+    it('the setting survives a restart', () => {
+      const saved: unknown = JSON.parse(
+        JSON.stringify({ ...DEFAULT_VIEW_SETTINGS, protectedIdleLockMinutes: 'never' }),
+      );
+
+      expect(parseViewSettings(saved).protectedIdleLockMinutes).toBe('never');
     });
   });
 

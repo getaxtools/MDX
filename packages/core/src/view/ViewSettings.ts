@@ -18,6 +18,8 @@ export type AutomaticInjectionCheck = 'off' | 'agentContext' | 'allDocuments';
 export type WheelDock = 'bottomInlineEnd' | 'bottomInlineStart';
 /** What Ctrl with the mouse wheel does over a document: turn the file arc, or zoom as it did before. */
 export type CtrlWheelAction = 'moveBetweenFiles' | 'zoom';
+/** How long an unlocked protected section waits without input before it locks: whole minutes, or never. */
+export type ProtectedIdleLockMinutes = number | 'never';
 
 export interface ViewSettings {
   readonly theme: ThemePreference;
@@ -61,6 +63,7 @@ export interface ViewSettings {
   readonly isShowingHiddenCharacters: boolean;
   readonly automaticInjectionCheck: AutomaticInjectionCheck;
   readonly ctrlWheelAction: CtrlWheelAction;
+  readonly protectedIdleLockMinutes: ProtectedIdleLockMinutes;
 }
 
 export const THEME_PREFERENCES: readonly ThemePreference[] = [
@@ -122,6 +125,9 @@ export const ZOOM_LEVELS_PERCENT: readonly number[] = [
 ];
 /* eslint-enable @typescript-eslint/no-magic-numbers */
 export const DEFAULT_ZOOM_PERCENT = 100;
+export const MIN_PROTECTED_IDLE_LOCK_MINUTES = 1;
+export const MAX_PROTECTED_IDLE_LOCK_MINUTES = 120;
+export const DEFAULT_PROTECTED_IDLE_LOCK_MINUTES = 10;
 
 export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   theme: 'system',
@@ -152,6 +158,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   isShowingHiddenCharacters: false,
   automaticInjectionCheck: 'agentContext',
   ctrlWheelAction: 'moveBetweenFiles',
+  protectedIdleLockMinutes: DEFAULT_PROTECTED_IDLE_LOCK_MINUTES,
 };
 
 export const VIEW_SETTING_FIELDS: ReadonlySet<string> = new Set(Object.keys(DEFAULT_VIEW_SETTINGS));
@@ -293,9 +300,10 @@ type FeatureSettings = KindSwitcherSettings &
     | 'isShowingHiddenCharacters'
     | 'automaticInjectionCheck'
     | 'ctrlWheelAction'
+    | 'protectedIdleLockMinutes'
   >;
 
-/** The settings of the control wheel, editing, notes, the injection check and Ctrl with the mouse wheel. */
+/** The settings of the control wheel, editing, notes, the injection check, Ctrl with the wheel and the idle lock. */
 function parseFeatureSettings(saved: Record<string, unknown>): FeatureSettings {
   return {
     ...parseKindSwitcherSettings(saved),
@@ -303,6 +311,7 @@ function parseFeatureSettings(saved: Record<string, unknown>): FeatureSettings {
     ...parseNoteQuestionSettings(saved),
     ...parseInjectionCheckSettings(saved),
     ...parseCtrlWheelSetting(saved),
+    protectedIdleLockMinutes: parseProtectedIdleLockMinutes(saved.protectedIdleLockMinutes),
   };
 }
 
@@ -378,6 +387,16 @@ function parseEditingSettings(
     isSpellCheckedInRichText: saved.isSpellCheckedInRichText !== false,
     isSpellCheckedInSource: saved.isSpellCheckedInSource === true,
   };
+}
+
+function parseProtectedIdleLockMinutes(saved: unknown): ProtectedIdleLockMinutes {
+  if (saved === 'never') return 'never';
+  const isWholeMinutesInRange =
+    typeof saved === 'number' &&
+    Number.isInteger(saved) &&
+    saved >= MIN_PROTECTED_IDLE_LOCK_MINUTES &&
+    saved <= MAX_PROTECTED_IDLE_LOCK_MINUTES;
+  return isWholeMinutesInRange ? saved : DEFAULT_PROTECTED_IDLE_LOCK_MINUTES;
 }
 
 function oneOf<Choice>(choices: readonly Choice[], saved: unknown, fallback: Choice): Choice {

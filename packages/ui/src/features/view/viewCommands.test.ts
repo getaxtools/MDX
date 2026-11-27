@@ -39,6 +39,7 @@ describe('view commands', () => {
       isShowingHiddenCharacters: false,
       automaticInjectionCheck: 'agentContext',
       ctrlWheelAction: 'moveBetweenFiles',
+      protectedIdleLockMinutes: 10,
     });
     expect(applyViewCommand(withoutSidebar, { kind: 'resetZoom' }).zoomPercent).toBe(100);
     expect(applyViewCommand(withoutSidebar, { kind: 'zoomOut' }).zoomPercent).toBe(100);

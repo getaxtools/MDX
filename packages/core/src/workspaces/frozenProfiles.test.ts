@@ -93,6 +93,14 @@ describe.each(PROFILE_VERSIONS)('the frozen %s profile', (version) => {
     });
   });
 
+  it('gives settings the earlier version did not have their defaults', async () => {
+    const { storage } = firstStartOn(version);
+
+    const restored = await storage.restore();
+
+    expect(restored.viewSettings.protectedIdleLockMinutes).toBe(10);
+  });
+
   it('moves the earlier state into the default workspace and leaves the earlier file as it was', async () => {
     const { storage, workspaceStore, appState } = firstStartOn(version);
 

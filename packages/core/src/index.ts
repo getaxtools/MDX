@@ -96,6 +96,9 @@ export {
   ZOOM_LEVELS_PERCENT,
   WHEEL_DOCKS,
   CTRL_WHEEL_ACTIONS,
+  DEFAULT_PROTECTED_IDLE_LOCK_MINUTES,
+  MAX_PROTECTED_IDLE_LOCK_MINUTES,
+  MIN_PROTECTED_IDLE_LOCK_MINUTES,
   canZoomIn,
   canZoomOut,
   panelWidthOf,
@@ -128,6 +131,7 @@ export {
   type ViewSettings,
   type WheelDock,
   type CtrlWheelAction,
+  type ProtectedIdleLockMinutes,
 } from './view/ViewSettings';
 export {
   measureDocument,

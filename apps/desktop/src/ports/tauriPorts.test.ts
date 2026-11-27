@@ -418,6 +418,18 @@ describe('tauriCommands', () => {
 
     expect(calls).toEqual([{ command: 'protected_note_input', args: {} }]);
   });
+
+  it('sends the idle time in whole minutes, or no time for never', async () => {
+    const calls = mockCommands({ protected_set_idle_lock_time: () => null });
+
+    await tauriCommands.setProtectedIdleLockTime(25);
+    await tauriCommands.setProtectedIdleLockTime(null);
+
+    expect(calls).toEqual([
+      { command: 'protected_set_idle_lock_time', args: { minutes: 25 } },
+      { command: 'protected_set_idle_lock_time', args: { minutes: null } },
+    ]);
+  });
 });
 
 describe('TauriProtectedNotes', () => {

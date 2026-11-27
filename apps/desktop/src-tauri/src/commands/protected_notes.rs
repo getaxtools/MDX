@@ -23,7 +23,9 @@ use crate::documents::{
 };
 use crate::notes::{NotesRoot, create_note};
 use crate::notes_location::{NOTES_APP_FOLDER, read_marker};
-use crate::protected_idle_lock::{ProtectedIdleLock, watch_for_idle};
+use crate::protected_idle_lock::{
+    ProtectedIdleLock, idle_lock_time_from_minutes, use_idle_lock_time, watch_for_idle,
+};
 use crate::protected_notes::{
     FileKind, FolderWarning, KEY_BYTES, KdfParameters, NoteMovedIn, NoteState, ProtectedError,
     Reencryption, ReencryptionFinish, SectionFolder, SectionRecords, SlotKind, UnlockedSection,
@@ -1263,6 +1265,18 @@ pub async fn protected_note_input(window: WebviewWindow) {
     window
         .state::<Arc<ProtectedIdleLock>>()
         .note_input(Instant::now());
+}
+
+/// The idle time the user chose for every window: whole minutes from 1 to 120, or `None` for never.
+#[tauri::command]
+pub async fn protected_set_idle_lock_time(
+    minutes: Option<u32>,
+    window: WebviewWindow,
+) -> Answer<()> {
+    let idle_lock_time =
+        idle_lock_time_from_minutes(minutes).map_err(|_| ProtectedCommandError::InvalidRequest)?;
+    use_idle_lock_time(window.app_handle(), idle_lock_time);
+    Ok(())
 }
 
 /// The user keeps the folder as it is after a folder warning; this PC remembers it as seen.
