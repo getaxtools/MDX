@@ -53,7 +53,7 @@ impl DataKey {
 /// How a slot is opened: a key from a password, the recovery key or this PC's remembered key. A
 /// previous-key slot holds the data key a re-encryption replaces, wrapped by the new data key, so
 /// notes not yet re-encrypted still open until the re-encryption ends and the slot is removed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SlotKind {
     Password {
         parameters: KdfParameters,
@@ -62,6 +62,20 @@ pub enum SlotKind {
     Recovery,
     Device,
     PreviousKey,
+}
+
+impl std::fmt::Debug for SlotKind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Password { parameters, .. } => formatter
+                .debug_struct("Password")
+                .field("parameters", parameters)
+                .finish_non_exhaustive(),
+            Self::Recovery => formatter.write_str("Recovery"),
+            Self::Device => formatter.write_str("Device"),
+            Self::PreviousKey => formatter.write_str("PreviousKey"),
+        }
+    }
 }
 
 impl SlotKind {
@@ -75,8 +89,9 @@ impl SlotKind {
     }
 }
 
-/// The data key wrapped by one unlock method's key. Nothing in it is secret on its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The data key wrapped by one unlock method's key. Nothing in it is secret on its own; `Debug`
+/// shows only its kind and data key id.
+#[derive(Clone, PartialEq, Eq)]
 pub struct KeySlot {
     pub kind: SlotKind,
     pub slot_id: [u8; SLOT_ID_BYTES],
@@ -86,6 +101,16 @@ pub struct KeySlot {
     pub wrapped_key: Vec<u8>,
     /// A hash of the slot's key, so a slot cannot be crafted to open under more than one key.
     pub commitment: [u8; COMMITMENT_BYTES],
+}
+
+impl std::fmt::Debug for KeySlot {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("KeySlot")
+            .field("kind", &self.kind)
+            .field("data_key_id", &self.data_key_id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Wraps the data key with a slot key in a new slot of this vault.
@@ -315,6 +340,43 @@ mod tests {
         assert_ne!(first.nonce, second.nonce);
         assert_ne!(first.wrapped_key, second.wrapped_key);
         assert_eq!(first.wrapped_key.len(), KEY_BYTES + TAG_BYTES);
+    }
+
+    #[test]
+    fn debug_output_of_a_slot_shows_its_kind_and_data_key_id_only() {
+        let kinds = [
+            SlotKind::Password {
+                parameters: KdfParameters::FLOOR,
+                salt: [0xda; PASSWORD_SALT_BYTES],
+            },
+            SlotKind::Recovery,
+            SlotKind::Device,
+            SlotKind::PreviousKey,
+        ];
+
+        for kind in kinds {
+            let slot = KeySlot {
+                kind,
+                slot_id: [0xab; SLOT_ID_BYTES],
+                data_key_id: 42,
+                nonce: [0xef; NONCE_BYTES],
+                wrapped_key: vec![0x9e; KEY_BYTES + TAG_BYTES],
+                commitment: [0xbc; COMMITMENT_BYTES],
+            };
+            let debug = format!("{slot:?}");
+
+            for hidden_form in ["171", "239", "158", "188", "218"] {
+                assert!(!debug.contains(hidden_form), "{hidden_form}: {debug}");
+            }
+            assert!(debug.contains("data_key_id: 42"), "{debug}");
+            let kind_name = match slot.kind {
+                SlotKind::Password { .. } => "Password { parameters: KdfParameters { memory_kib",
+                SlotKind::Recovery => "kind: Recovery",
+                SlotKind::Device => "kind: Device",
+                SlotKind::PreviousKey => "kind: PreviousKey",
+            };
+            assert!(debug.contains(kind_name), "{debug}");
+        }
     }
 
     #[test]

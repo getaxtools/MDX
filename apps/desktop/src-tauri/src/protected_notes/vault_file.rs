@@ -27,11 +27,20 @@ const MAX_PASSWORD_SLOTS: usize = 2;
 const MAX_TOTAL_KDF_COST: u64 = 2 * 4 * (64 * 1_024) * 3;
 
 /// The vault file: which vault this is, and the slots that unwrap its data key. Nothing in it is
-/// secret on its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// secret on its own; `Debug` leaves the vault id out.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Vault {
     pub vault_id: [u8; VAULT_ID_BYTES],
     pub slots: Vec<KeySlot>,
+}
+
+impl std::fmt::Debug for Vault {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Vault")
+            .field("slots", &self.slots)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A new vault with its keys: the data key, the recovery key to show once, and the vault itself.
@@ -359,6 +368,34 @@ mod tests {
             read.unlock_with_key(SlotKind::Device, &created.recovery_key),
             Err(ProtectedError::WrongKey)
         ));
+    }
+
+    #[test]
+    fn debug_output_of_a_vault_leaves_its_ids_salt_and_wrapped_keys_out() {
+        let mut vault = Vault::create("correct horse battery", QUICK).unwrap().vault;
+        vault.vault_id = [0xcd; VAULT_ID_BYTES];
+        for slot in &mut vault.slots {
+            slot.slot_id = [0xab; SLOT_ID_BYTES];
+            slot.nonce = [0xef; NONCE_BYTES];
+            slot.wrapped_key = vec![0x9e; KEY_BYTES + TAG_BYTES];
+            slot.commitment = [0xbc; COMMITMENT_BYTES];
+            if let SlotKind::Password { salt, .. } = &mut slot.kind {
+                *salt = [0xda; PASSWORD_SALT_BYTES];
+            }
+        }
+
+        let debug = format!("{vault:?}");
+
+        for hidden_form in [
+            "171", "abab", "205", "cdcd", "239", "efef", "158", "9e9e", "188", "bcbc", "218",
+            "dada",
+        ] {
+            assert!(!debug.contains(hidden_form), "{hidden_form}: {debug}");
+        }
+        assert!(debug.contains("Password"), "{debug}");
+        assert!(debug.contains("Recovery"), "{debug}");
+        assert!(debug.contains("data_key_id: 1"), "{debug}");
+        assert!(debug.contains("memory_kib"), "{debug}");
     }
 
     #[test]

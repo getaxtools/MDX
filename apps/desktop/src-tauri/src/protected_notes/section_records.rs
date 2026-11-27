@@ -18,12 +18,21 @@ const UNREADABLE_SUFFIX: &str = "unreadable";
 
 /// What this PC last saw of a section: its manifest's revision, a hash of its password slots and the
 /// ids of all its slots. Kept in the app's own data folder, never beside the section, so putting back
-/// an older copy of the whole folder cannot put back these too.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// an older copy of the whole folder cannot put back these too. `Debug` shows only the revision.
+#[derive(Clone, PartialEq, Eq)]
 pub struct SectionRecord {
     pub manifest_revision: u64,
     pub password_slots_hash: [u8; 32],
     pub slot_ids: BTreeSet<String>,
+}
+
+impl std::fmt::Debug for SectionRecord {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SectionRecord")
+            .field("manifest_revision", &self.manifest_revision)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SectionRecord {
@@ -244,6 +253,18 @@ mod tests {
 
     fn records_in(folder: &tempfile::TempDir) -> SectionRecords {
         SectionRecords::new(folder.path().join("protected-sections.json"))
+    }
+
+    #[test]
+    fn debug_output_of_a_section_record_leaves_its_slot_ids_and_hash_out() {
+        let record = seen(5, 0xab, &["cdcdcdcd"]);
+
+        let debug = format!("{record:?}");
+
+        for hidden_form in ["171", "abab", "cdcd"] {
+            assert!(!debug.contains(hidden_form), "{hidden_form}: {debug}");
+        }
+        assert!(debug.contains("manifest_revision: 5"), "{debug}");
     }
 
     #[test]
