@@ -219,6 +219,64 @@ describe('FormattingToolbar', () => {
     expect(onReturnToEditor).toHaveBeenCalledOnce();
   });
 
+  it('Escape in a menu opened with the pointer returns to the editor once', async () => {
+    const { onReturnToEditor } = renderToolbar();
+    const editor = focusStandInEditorOnReturn(onReturnToEditor);
+    await userEvent.click(screen.getByRole('button', { name: 'Formula kind' }));
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(editor);
+    expect(onReturnToEditor).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the focus on another control it moves to from a menu opened from the keyboard', async () => {
+    const { onReturnToEditor } = renderToolbar();
+    focusStandInEditorOnReturn(onReturnToEditor);
+    const controlOutsideToolbar = document.body.appendChild(document.createElement('button'));
+    onTestFinished(() => controlOutsideToolbar.remove());
+    screen.getByRole('button', { name: 'Formula kind' }).focus();
+    await userEvent.keyboard('{ArrowDown}');
+
+    controlOutsideToolbar.focus();
+    await tick();
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(controlOutsideToolbar);
+    expect(onReturnToEditor).not.toHaveBeenCalled();
+  });
+
+  it('leaves the focus on another control it moves to from a menu opened with the pointer', async () => {
+    const { onReturnToEditor } = renderToolbar();
+    focusStandInEditorOnReturn(onReturnToEditor);
+    const controlOutsideToolbar = document.body.appendChild(document.createElement('button'));
+    onTestFinished(() => controlOutsideToolbar.remove());
+    await userEvent.click(screen.getByRole('button', { name: 'Formula kind' }));
+
+    controlOutsideToolbar.focus();
+    await tick();
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(controlOutsideToolbar);
+    expect(onReturnToEditor).not.toHaveBeenCalled();
+  });
+
+  it('returns the focus to its button when the focus leaves a menu opened from the keyboard for no control', async () => {
+    const { onReturnToEditor } = renderToolbar();
+    focusStandInEditorOnReturn(onReturnToEditor);
+    const formulaKind = screen.getByRole('button', { name: 'Formula kind' });
+    formulaKind.focus();
+    await userEvent.keyboard('{ArrowDown}');
+
+    screen.getAllByRole('menuitem')[0]?.blur();
+    await tick();
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(formulaKind);
+    expect(onReturnToEditor).not.toHaveBeenCalled();
+  });
+
   it('the Image button names Ctrl+Shift+I and runs the picture command', async () => {
     const { onRun } = renderToolbar();
     const image = screen.getByRole('button', { name: 'Image' });

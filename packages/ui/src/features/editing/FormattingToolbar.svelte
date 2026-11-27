@@ -126,8 +126,11 @@
     // The menu closes again as the focus leaves it, and after a choice it closes itself.
     if (!opened) return;
     menu = undefined;
-    if (opened.isFromKeyboard) opened.opener.focus();
-    else onReturnToEditor();
+    void tick().then(() => {
+      if (hasFocusMovedElsewhere(opened.opener.ownerDocument)) return;
+      if (opened.isFromKeyboard) opened.opener.focus();
+      else onReturnToEditor();
+    });
   }
 
   function labelOf(control: ToolboxControl): string {
@@ -184,11 +187,14 @@
       : undefined;
   }
 
+  /** A focused element that leaves the page drops the focus to the body, where no other control has taken it. */
+  function hasFocusMovedElsewhere(page: Document): boolean {
+    return page.activeElement !== page.body;
+  }
+
   /** The focus follows its removed button to the Tab stop, and the toolbar still remembers the button. */
   function keepFocusInToolbar(previouslyFocused: HTMLElement) {
-    const hasFocusMovedElsewhere =
-      previouslyFocused.ownerDocument.activeElement !== previouslyFocused.ownerDocument.body;
-    if (previouslyFocused.isConnected || hasFocusMovedElsewhere) return;
+    if (previouslyFocused.isConnected || hasFocusMovedElsewhere(previouslyFocused.ownerDocument)) return;
     const rememberedIndex = focusIndex;
     controls()[tabStopIndex]?.focus();
     focusIndex = rememberedIndex;
