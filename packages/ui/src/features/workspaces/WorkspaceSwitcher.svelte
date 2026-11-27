@@ -245,6 +245,19 @@
     color: var(--color-text-secondary);
   }
 
+  @media (forced-colors: active) {
+    .option.active {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .option.active mark,
+    .option.active .shown {
+      color: HighlightText;
+    }
+  }
+
   @keyframes fade-in {
     from {
       opacity: 0;

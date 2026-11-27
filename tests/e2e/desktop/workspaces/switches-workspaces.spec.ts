@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { DesktopApp } from '../../support/DesktopApp';
+import { DevTools, devToolsBrowserArguments, freeDevToolsPort } from '../../support/DevTools';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
@@ -113,5 +114,41 @@ describe('switching workspaces', () => {
 
     await app.browser.$('[role="option"][aria-selected="true"] mark').waitForExist();
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+  });
+
+  it('fills the chosen workspace with the system highlight in a contrast theme', async () => {
+    await app.quit();
+    const port = await freeDevToolsPort();
+    app = await DesktopApp.launch({
+      workspace,
+      documentFileNames: ['release-notes.md'],
+      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
+    });
+    const devTools = await DevTools.connect(port);
+    try {
+      mainWindow = new MainWindowPage(app.browser);
+      await mainWindow.waitForTabs(['release-notes.md']);
+      await devTools.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'forced-colors', value: 'active' }],
+      });
+
+      await mainWindow.pressShortcut('Ctrl+Alt+W');
+      await app.browser.$('input[aria-label="Filter workspaces"]').waitForDisplayed();
+      await app.browser.$('[role="option"][aria-selected="true"]').waitForExist();
+
+      const fills = await app.browser.execute(() => {
+        const chosenOption = document.querySelector('[role="option"][aria-selected="true"]');
+        if (!chosenOption) throw new Error('no workspace is chosen');
+        const highlightSwatch = document.createElement('div');
+        highlightSwatch.style.backgroundColor = 'Highlight';
+        document.body.append(highlightSwatch);
+        const highlight = getComputedStyle(highlightSwatch).backgroundColor;
+        highlightSwatch.remove();
+        return { chosenOption: getComputedStyle(chosenOption).backgroundColor, highlight };
+      });
+      expect(fills.chosenOption).toBe(fills.highlight);
+    } finally {
+      devTools.close();
+    }
   });
 });
