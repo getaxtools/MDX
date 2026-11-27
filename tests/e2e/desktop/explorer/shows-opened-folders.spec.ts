@@ -134,4 +134,40 @@ describe('the Explorer', () => {
       devTools.close();
     }
   });
+
+  it('draws the lines between sections in the system text colour in a contrast theme', async () => {
+    const port = await freeDevToolsPort();
+    app = await DesktopApp.launch({
+      workspace,
+      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
+    });
+    const { browser } = app;
+    const mainWindow = new MainWindowPage(browser);
+    const devTools = await DevTools.connect(port);
+    try {
+      await mainWindow.emptyStateText();
+      await devTools.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'forced-colors', value: 'active' }],
+      });
+
+      await mainWindow.toggleExplorerSection('favourites.sidebar.title');
+      await browser.waitUntil(
+        async () => !(await mainWindow.isExplorerSectionExpanded('favourites.sidebar.title')),
+      );
+
+      const colours = await browser.execute(() => {
+        const dividers = [...document.querySelectorAll('nav .section-divider')];
+        const textSwatch = document.createElement('div');
+        textSwatch.style.backgroundColor = 'CanvasText';
+        document.body.append(textSwatch);
+        const canvasText = getComputedStyle(textSwatch).backgroundColor;
+        textSwatch.remove();
+        return { dividers: dividers.map((divider) => getComputedStyle(divider).backgroundColor), canvasText };
+      });
+      expect(colours.dividers).not.toHaveLength(0);
+      for (const dividerColour of colours.dividers) expect(dividerColour).toBe(colours.canvasText);
+    } finally {
+      devTools.close();
+    }
+  });
 });

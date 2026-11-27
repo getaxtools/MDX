@@ -357,5 +357,9 @@
     .sidebar :global(li > [role='treeitem'].selected:focus-visible) {
       outline-color: CanvasText;
     }
+
+    .section-divider {
+      background: CanvasText;
+    }
   }
 </style>

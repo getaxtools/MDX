@@ -43,4 +43,8 @@ describe('Explorer sidebar styles', () => {
       forcedColorsDeclarationsOf(".sidebar :global(li > [role='treeitem'].selected:focus-visible)"),
     ).toMatch(/outline-color: CanvasText;/);
   });
+
+  it('in a contrast theme the line between sections uses the system text colour', () => {
+    expect(forcedColorsDeclarationsOf('.section-divider')).toMatch(/background: CanvasText;/);
+  });
 });
