@@ -615,7 +615,7 @@ describe('ViewerApp', () => {
     expect(await screen.findByRole('dialog', { name: 'Control wheel' }, LAZY_LOAD_WAIT)).toBeTruthy();
   });
 
-  it('opens the wheel with the kind choices for Choose Workspace Kinds', async () => {
+  it('the kinds that are on setting opens the wheel with the kind choices', async () => {
     const { controller } = await renderViewer();
 
     await controller.execute({ kind: 'showWorkspaceKindSettings' });

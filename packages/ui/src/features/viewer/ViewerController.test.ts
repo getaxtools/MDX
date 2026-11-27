@@ -1962,7 +1962,7 @@ describe('ViewerController', () => {
       await vi.waitFor(() => expect(snapshot().openDialog).toBe('controlWheel'));
     });
 
-    it('Choose Workspace Kinds opens the wheel with the kind choices, and the wheel shortcut closes it', async () => {
+    it('the kinds that are on setting opens the wheel with the kind choices, and the wheel shortcut closes it', async () => {
       const { controller, snapshot } = createViewer();
       await controller.start();
 
