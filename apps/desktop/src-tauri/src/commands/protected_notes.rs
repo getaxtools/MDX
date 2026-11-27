@@ -1243,7 +1243,9 @@ pub mod section_backups;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protected_notes::{HEADER_BYTES, NONCE_BYTES, PLAIN_CHUNK_BYTES, TAG_BYTES};
+    use crate::protected_notes::{
+        FORMAT_VERSION, HEADER_BYTES, NONCE_BYTES, PLAIN_CHUNK_BYTES, TAG_BYTES,
+    };
     use crate::secrets::InMemoryDeviceSecrets;
 
     const PASSWORD: &str = "correct horse battery";
@@ -1540,6 +1542,48 @@ mod tests {
 
         assert!(
             matches!(error, ProtectedCommandError::Tampered),
+            "{error:?}"
+        );
+    }
+
+    const VERSION_BYTE: usize = 4;
+
+    #[test]
+    fn one_bit_flipped_in_any_header_byte_or_the_sealed_body_stops_the_note_opening_as_tampered() {
+        let (folder, notes, place, note_id) = unlocked_section_with_a_saved_note("PIN 4821");
+        let whole = std::fs::read(note_file(&folder, &note_id)).unwrap();
+        let body_samples = [
+            HEADER_BYTES,
+            HEADER_BYTES + NONCE_BYTES,
+            whole.len() - TAG_BYTES,
+            whole.len() - 1,
+        ];
+
+        for position in (0..HEADER_BYTES).chain(body_samples) {
+            let mut changed = whole.clone();
+            changed[position] ^= 0x01;
+            std::fs::write(note_file(&folder, &note_id), changed).unwrap();
+
+            let error = notes.open(&place, &note_id).map(|_| ()).unwrap_err();
+
+            assert!(
+                matches!(error, ProtectedCommandError::Tampered),
+                "{position}: {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_note_file_from_a_later_format_version_is_refused_as_unsupported() {
+        let (folder, notes, place, note_id) = unlocked_section_with_a_saved_note("PIN 4821");
+        let mut bytes = std::fs::read(note_file(&folder, &note_id)).unwrap();
+        bytes[VERSION_BYTE] = FORMAT_VERSION + 1;
+        std::fs::write(note_file(&folder, &note_id), bytes).unwrap();
+
+        let error = notes.open(&place, &note_id).map(|_| ()).unwrap_err();
+
+        assert!(
+            matches!(error, ProtectedCommandError::UnsupportedVersion),
             "{error:?}"
         );
     }

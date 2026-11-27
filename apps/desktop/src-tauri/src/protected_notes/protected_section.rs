@@ -65,6 +65,7 @@ pub struct UnlockedSection {
 }
 
 /// The data key a file's header names: the current one, or the one a re-encryption is replacing.
+/// A key id the unlocked section does not hold is refused as damaged, not as a wrong password.
 fn key_named_by<'key>(
     bytes: &[u8],
     data_key: &'key DataKey,
@@ -76,7 +77,7 @@ fn key_named_by<'key>(
     }
     previous_key
         .filter(|previous| previous.id == header.data_key_id)
-        .ok_or(ProtectedError::WrongKey)
+        .ok_or(ProtectedError::Tampered)
 }
 
 /// A file sealed with the previous key is one of the section's notes only when it is, byte for byte,
