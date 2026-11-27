@@ -288,6 +288,7 @@
   }
 
   .location {
+    flex: 1 1 0;
     overflow: hidden;
     min-width: 0;
     text-overflow: ellipsis;
@@ -296,12 +297,15 @@
 
   .details {
     display: flex;
-    flex-shrink: 0;
-    gap: var(--space-4);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 var(--space-4);
     align-items: center;
+    min-width: 0;
   }
 
   button {
+    min-height: 1.5rem;
     padding: 0 var(--space-1);
     border: 0;
     border-radius: var(--radius-xsmall);
@@ -329,7 +333,6 @@
 
   .zoom-stepper button {
     min-width: 1.5rem;
-    min-height: 1.5rem;
   }
 
   .zoom-value {

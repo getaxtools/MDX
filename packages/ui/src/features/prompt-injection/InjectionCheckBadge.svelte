@@ -48,6 +48,7 @@
     display: inline-flex;
     gap: var(--space-1);
     align-items: center;
+    min-height: 1.5rem;
     padding: 0 var(--space-1);
     border: 0;
     border-radius: var(--radius-xsmall);
