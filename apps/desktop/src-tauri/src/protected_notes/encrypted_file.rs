@@ -25,14 +25,24 @@ const MAX_PLAIN_BYTES: usize =
     METADATA_LENGTH_BYTES + MAX_METADATA_BYTES + MAX_CONTENT_BYTES + PADDING_BLOCK_BYTES;
 pub const MAX_CHUNKS: usize = MAX_PLAIN_BYTES.div_ceil(PLAIN_CHUNK_BYTES);
 
-/// The authenticated plain header of every protected file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The authenticated plain header of every protected file, shown by `Debug` without its ids.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct FileHeader {
     pub vault_id: [u8; VAULT_ID_BYTES],
     pub data_key_id: u32,
     pub note_id: [u8; NOTE_ID_BYTES],
     /// Goes up on every save, so an older copy can be told from the newest.
     pub revision: u64,
+}
+
+impl std::fmt::Debug for FileHeader {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("FileHeader")
+            .field("data_key_id", &self.data_key_id)
+            .field("revision", &self.revision)
+            .finish_non_exhaustive()
+    }
 }
 
 impl FileHeader {
@@ -148,11 +158,20 @@ impl std::fmt::Debug for FileMetadata {
 }
 
 /// What a file must be to be opened in a place: the note its name says, and a kind that fits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ExpectedFile {
     note_id: [u8; NOTE_ID_BYTES],
     /// `None` takes any kind but the manifest.
     kind: Option<FileKind>,
+}
+
+impl std::fmt::Debug for ExpectedFile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ExpectedFile")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ExpectedFile {
@@ -807,6 +826,23 @@ pub(crate) mod tests {
                 open_file(&sealed, &key, &VAULT, &EXPECTED),
                 Err(ProtectedError::Tampered)
             ));
+        }
+    }
+
+    #[test]
+    fn debug_output_of_a_header_and_an_expected_file_leaves_the_ids_out() {
+        let key = DataKey::generate(9).unwrap();
+        let note_id = [0xab; NOTE_ID_BYTES];
+        let shown = FileHeader {
+            vault_id: [0xcd; VAULT_ID_BYTES],
+            note_id,
+            ..header(42, &key)
+        };
+
+        let debug = format!("{shown:?} {:?}", ExpectedFile::note(note_id));
+
+        for id_form in ["171", "abab", "205", "cdcd"] {
+            assert!(!debug.contains(id_form), "{id_form}: {debug}");
         }
     }
 

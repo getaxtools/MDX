@@ -837,7 +837,7 @@ pub struct ProtectedMoveIn {
     confirmed: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoveInAnswer {
     note_id: String,

@@ -41,10 +41,18 @@ impl std::fmt::Debug for ManifestEntry {
 
 /// A file a re-encryption has to seal again, as it was when the re-encryption started: the hash of
 /// its sealed bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Zeroize)]
+#[derive(Clone, PartialEq, Eq, Zeroize)]
 pub struct PreviousKeyFile {
     pub note_id: [u8; NOTE_ID_BYTES],
     pub sha256: [u8; 32],
+}
+
+impl std::fmt::Debug for PreviousKeyFile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PreviousKeyFile")
+            .finish_non_exhaustive()
+    }
 }
 
 /// The encrypted list of every note in the section, with the revision each was last saved at.
@@ -388,6 +396,27 @@ mod tests {
             doubled.reconcile(&[on_disk(1, 2)]),
             Err(ProtectedError::Tampered)
         );
+    }
+
+    #[test]
+    fn debug_output_of_a_manifest_leaves_note_ids_out() {
+        let note_id = [0xab; NOTE_ID_BYTES];
+        let mut listed = entry(1, 2);
+        listed.note_id = note_id;
+        let manifest = Manifest {
+            revision: 1,
+            entries: vec![listed],
+            previous_key_files: Some(vec![PreviousKeyFile {
+                note_id,
+                sha256: [0; 32],
+            }]),
+        };
+
+        let debug = format!("{manifest:?}");
+
+        for id_form in ["171", "abab"] {
+            assert!(!debug.contains(id_form), "{id_form}: {debug}");
+        }
     }
 
     #[test]
