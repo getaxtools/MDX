@@ -558,6 +558,41 @@ describe('ViewerApp', () => {
     );
   });
 
+  it('a formula written while the editor is still starting goes into the document', async () => {
+    const { controller } = await renderViewer([GUIDE]);
+    await screen.findByRole('heading', { name: 'Guide' });
+    const heldFrames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((frame) => heldFrames.push(frame));
+
+    await userEvent.keyboard('{Control>}e{/Control}');
+    const source = await screen.findByRole('textbox', { name: 'Source of Guide.md' });
+    const updateEditedText = vi.spyOn(controller, 'updateEditedText');
+    await userEvent.keyboard('{Alt>}={/Alt}');
+    await screen.findByRole('dialog', { name: 'Equation' });
+    await userEvent.keyboard('z');
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+
+    expect(updateEditedText).toHaveBeenLastCalledWith(GUIDE.toLowerCase(), expect.stringContaining('$z$'));
+    expect(screen.queryByRole('dialog', { name: 'Equation' })).toBeNull();
+    expect(source.contains(document.activeElement)).toBe(true);
+  });
+
+  it('a formula cancelled while the editor is still starting returns the focus to the editor', async () => {
+    await renderViewer([GUIDE]);
+    await screen.findByRole('heading', { name: 'Guide' });
+    const heldFrames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((frame) => heldFrames.push(frame));
+
+    await userEvent.keyboard('{Control>}e{/Control}');
+    const source = await screen.findByRole('textbox', { name: 'Source of Guide.md' });
+    await userEvent.keyboard('{Alt>}={/Alt}');
+    await screen.findByRole('dialog', { name: 'Equation' });
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog', { name: 'Equation' })).toBeNull();
+    expect(source.contains(document.activeElement)).toBe(true);
+  });
+
   it('hides and shows the Explorer with Ctrl+Shift+E', async () => {
     await renderViewer();
     await screen.findByRole('navigation', { name: 'Explorer' });

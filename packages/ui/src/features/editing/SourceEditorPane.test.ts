@@ -198,6 +198,30 @@ describe('SourceEditorPane', () => {
     vi.restoreAllMocks();
   });
 
+  it('reports its editor as soon as it exists, before its first frame', async () => {
+    const heldFrames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((frame) => heldFrames.push(frame));
+    const onCreated = vi.fn<(editor: SourceEditor) => void>();
+    const onReady = vi.fn();
+    render(SourceEditorPane, {
+      canonicalKey: KEY,
+      fileName: 'Guide.md',
+      text: '# Guide\n',
+      zoomPercent: 100,
+      translator: createTranslator(),
+      onChange: vi.fn(),
+      onCreated,
+      onReady,
+    });
+
+    await screen.findByRole('textbox', { name: 'Source of Guide.md' }, EDITOR_LOAD_WAIT);
+
+    expect(onCreated).toHaveBeenCalledOnce();
+    expect(onCreated.mock.calls[0]?.[0]?.text()).toBe('# Guide\n');
+    expect(onReady).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
   it('shows text reloaded from disk and reports it as the current text', async () => {
     const { props, rerender, onChange } = renderPane();
     const textBox = await screen.findByRole('textbox', { name: 'Source of Guide.md' });

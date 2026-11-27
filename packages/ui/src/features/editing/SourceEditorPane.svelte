@@ -75,6 +75,8 @@
     /** The Image button and Ctrl+Shift+I: choose picture files to copy and link. */
     onChoosePictures?: () => void;
     onScroll?: (scrollRatio: number) => void;
+    /** Called as soon as the editor exists, before its first frame, so nothing written meanwhile is lost. */
+    onCreated?: (editor: SourceEditor) => void;
     /** Called once the editor has loaded, for example to keep a preview beside it in step. */
     onReady?: (editor: SourceEditor | undefined) => void;
   }
@@ -108,6 +110,7 @@
     onChoosePictures,
     scrollRatio = 0,
     onScroll = () => undefined,
+    onCreated = () => undefined,
     onReady = () => undefined,
   }: Props = $props();
 
@@ -232,6 +235,7 @@
       if (isClosed) return;
       created = createSourceEditor(editorOptions(parent));
       editor = created;
+      onCreated(created);
       const startingEditor = created;
       globalThis.requestAnimationFrame(() => {
         if (isClosed) return;

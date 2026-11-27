@@ -236,6 +236,8 @@
       : 0,
   );
   let shownEditor: SourceEditor | undefined;
+  /** The editor from the moment it exists; the equation editor it opens may write back before its first frame. */
+  let createdEditor: SourceEditor | undefined;
   /** A heading chosen while the editor was still starting, revealed once it is ready. */
   let pendingEditorLine: number | undefined;
   /** Formatting toolbar presses made while the editor was still starting, run once it is ready. */
@@ -362,6 +364,7 @@
 
   function attachEditor(sync: ScrollSync, sourceEditor: SourceEditor | undefined) {
     shownEditor = sourceEditor;
+    createdEditor = sourceEditor;
     sync.attachEditor(sourceEditor);
     if (sourceEditor && pendingEditorLine !== undefined) sourceEditor.revealLine(pendingEditorLine);
     pendingEditorLine = undefined;
@@ -391,14 +394,14 @@
     target: FormulaTarget,
     formula: { readonly tex: string; readonly kind: FormulaKind },
   ): FormulaWriteOutcome {
-    const outcome = shownEditor?.insertFormula(target, formula) ?? 'textChanged';
+    const outcome = createdEditor?.insertFormula(target, formula) ?? 'textChanged';
     if (!isRefusalOfTheSource(outcome)) equationEditing = undefined;
     return outcome;
   }
 
   function cancelEquation() {
     equationEditing = undefined;
-    shownEditor?.focus();
+    createdEditor?.focus();
   }
 
   /** While editing the caret moves to the heading; otherwise the shown document scrolls to it. */
@@ -831,6 +834,7 @@
                     isReadOnly={snapshot?.isActiveDocumentReadOnly ?? false}
                     onSelectedTextChange={(selectedText: string) =>
                       (selectedWords = selectedText === '' ? 0 : measureDocument(selectedText).words)}
+                    onCreated={(sourceEditor: SourceEditor) => (createdEditor = sourceEditor)}
                     onReady={(sourceEditor: SourceEditor | undefined) => attachEditor(sync, sourceEditor)}
                     onScroll={(scrollRatio: number) => followEditorScroll(sync, scrollRatio)}
                     onChange={(text: string) =>
