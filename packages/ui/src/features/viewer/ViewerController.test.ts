@@ -1157,6 +1157,15 @@ describe('ViewerController', () => {
 
         expect(snapshot().notice).toBe(SOURCE_NOTICE);
       });
+
+      it('showing the preview beside the editor says it is edited in source', async () => {
+        const { controller, snapshot } = await startOnLargeGuide();
+        expect(snapshot()).not.toHaveProperty('notice');
+
+        await controller.execute({ kind: 'togglePreviewBesideEditor' });
+
+        expect(snapshot().notice).toBe(SOURCE_NOTICE);
+      });
     });
   });
 

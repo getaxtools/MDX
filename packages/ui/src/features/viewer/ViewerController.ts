@@ -1808,7 +1808,7 @@ export class ViewerController {
     const { session } = this.dependencies;
     const isShown = !session.currentState().viewSettings.isPreviewBesideEditor;
     session.updateViewSettings((viewSettings) => ({ ...viewSettings, isPreviewBesideEditor: isShown }));
-    if (isShown) this.editingActions.startEditingActiveDocument();
+    if (isShown && !this.editingActions.isActiveDocumentEditing()) this.toggleActiveDocumentEditing();
   }
 
   private toggleActiveDocumentEditing(): void {
