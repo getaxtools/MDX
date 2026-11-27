@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::documents::{
     DocumentAccessList, DocumentError, DocumentLocation, canonical_key_of, is_markdown_path,
-    locate_document,
+    locate_document, names_a_notes_app_folder,
 };
 
 const MAX_LINK_CHARACTERS: usize = 4_096;
@@ -85,11 +85,33 @@ fn linked_location(
     if !is_markdown_path(&target) {
         return Err(DocumentError::NotMarkdown);
     }
-    let location = locate_document(&target)?;
+    // Refused before the disk is asked, so the answer never tells whether such a file exists.
+    if names_a_notes_app_folder(&target) {
+        return Err(DocumentError::AccessDenied);
+    }
+    let location = locate_document(&target).map_err(|error| {
+        if lies_in_a_notes_app_folder_on_disk(&target) {
+            DocumentError::AccessDenied
+        } else {
+            error
+        }
+    })?;
+    if names_a_notes_app_folder(&location.path()) {
+        return Err(DocumentError::AccessDenied);
+    }
     if !is_markdown_path(&location.path()) {
         return Err(DocumentError::NotMarkdown);
     }
     Ok(location)
+}
+
+/// Whether the deepest folder of the path that exists is, once resolved on disk, inside a notes
+/// location's app folder, so a missing file there is refused like an existing one.
+fn lies_in_a_notes_app_folder_on_disk(path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .find_map(|folder| dunce::canonicalize(folder).ok())
+        .is_some_and(|folder| names_a_notes_app_folder(&folder))
 }
 
 fn inspected_link(
@@ -302,6 +324,106 @@ mod tests {
         );
         assert_eq!(opened, Ok(overview.display_path.clone()));
         assert!(access.is_allowed(&overview));
+    }
+
+    #[test]
+    fn refuses_a_link_into_the_notes_app_folder() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        fs::write(trash.join("old.md"), "# Old").unwrap();
+
+        for href in [
+            "../.mdx-notes/trash/old.md",
+            "../.MDX-Notes/trash/old.md",
+            "../.mdx-notes/trash/missing.md",
+        ] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+            assert_eq!(
+                linked_document(&intro, href, None, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_link_into_a_notes_app_folder_that_does_not_exist() {
+        let (_folder, intro, access) = folder_with_documents();
+
+        assert_eq!(
+            inspected_link(&intro, "../.mdx-notes/trash/missing.md", &access),
+            Err(DocumentError::AccessDenied)
+        );
+    }
+
+    #[test]
+    fn refuses_a_link_through_a_folder_link_into_the_notes_app_folder() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        fs::write(trash.join("old.md"), "# Old").unwrap();
+        crate::spec_projects::test_support::link_folder(
+            &folder.path().join("guide").join("shared"),
+            &folder.path().join(".mdx-notes"),
+        );
+
+        for href in [
+            "shared/trash/old.md",
+            "shared/trash/missing.md",
+            "shared/missing-folder/missing.md",
+        ] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_link_target_outside_the_notes_app_folder_is_not_found() {
+        let (_folder, intro, access) = folder_with_documents();
+
+        for href in ["../missing.md", "../missing-folder/missing.md"] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::NotFound),
+                "{href}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_link_into_the_notes_app_folder_under_another_windows_spelling() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        fs::write(trash.join("old.md"), "# Old").unwrap();
+
+        for href in [
+            "../.mdx-notes./trash/old.md",
+            "../.mdx-notes./trash/missing.md",
+            "../.mdx-notes::$INDEX_ALLOCATION/trash/old.md",
+            "../.mdx-notes::$INDEX_ALLOCATION/trash/missing.md",
+            "../.mdx-notes./missing-folder/missing.md",
+        ] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+            assert_eq!(
+                linked_document(&intro, href, None, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+        }
     }
 
     #[test]

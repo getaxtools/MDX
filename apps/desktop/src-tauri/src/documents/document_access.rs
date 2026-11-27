@@ -171,7 +171,12 @@ fn profile_folder() -> Option<PathBuf> {
 
 /// The app folder of a notes location holds its trash and protected section, never documents to show.
 fn is_inside_notes_app_folder(location: &DocumentLocation) -> bool {
-    location.path().components().any(|part| {
+    names_a_notes_app_folder(&location.path())
+}
+
+/// Whether any part of the path, as written, is a notes location's app folder.
+pub fn names_a_notes_app_folder(path: &Path) -> bool {
+    path.components().any(|part| {
         part.as_os_str()
             .to_string_lossy()
             .eq_ignore_ascii_case(NOTES_APP_FOLDER)
