@@ -1237,11 +1237,14 @@ pub async fn protected_save(
 }
 
 pub mod attachments;
+#[cfg(test)]
+mod leak_scan;
 mod plain_deletion;
 pub mod section_backups;
 
 #[cfg(test)]
 mod tests {
+    use super::leak_scan::{assert_no_file_name_or_content_has, files_under};
     use super::*;
     use crate::protected_notes::{
         FORMAT_VERSION, HEADER_BYTES, NONCE_BYTES, PLAIN_CHUNK_BYTES, TAG_BYTES,
@@ -1586,53 +1589,6 @@ mod tests {
             matches!(error, ProtectedCommandError::UnsupportedVersion),
             "{error:?}"
         );
-    }
-
-    pub(super) fn files_under(folder: &Path) -> Vec<PathBuf> {
-        let mut files = Vec::new();
-        let mut folders = vec![folder.to_path_buf()];
-        while let Some(next) = folders.pop() {
-            for entry in std::fs::read_dir(next).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    folders.push(path);
-                } else {
-                    files.push(path);
-                }
-            }
-        }
-        files
-    }
-
-    fn utf16_bytes(text: &str) -> Vec<u8> {
-        text.encode_utf16().flat_map(u16::to_le_bytes).collect()
-    }
-
-    fn name_forms(secret: &str) -> Vec<String> {
-        let lower = secret.to_lowercase();
-        vec![lower.replace(' ', "-"), lower.replace(' ', "_"), lower]
-    }
-
-    pub(super) fn assert_no_file_name_or_content_has(folder: &Path, secrets: &[&str]) {
-        for file in files_under(folder) {
-            let name = file
-                .strip_prefix(folder)
-                .unwrap()
-                .to_string_lossy()
-                .to_lowercase();
-            let bytes = std::fs::read(&file).unwrap();
-            for secret in secrets {
-                for form in name_forms(secret) {
-                    assert!(!name.contains(&form), "{name} names {secret}");
-                }
-                for form in [secret.as_bytes().to_vec(), utf16_bytes(secret)] {
-                    assert!(
-                        !bytes.windows(form.len()).any(|window| window == form),
-                        "{name} holds {secret}"
-                    );
-                }
-            }
-        }
     }
 
     #[test]

@@ -4,7 +4,9 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 use super::*;
-use crate::commands::protected_notes::tests::{assert_no_file_name_or_content_has, files_under};
+use crate::commands::protected_notes::leak_scan::{
+    assert_no_file_name_or_content_has, files_under,
+};
 use crate::commands::protected_notes::{RecoveryUnlock, section_place_of};
 use crate::protected_notes::KdfParameters;
 use crate::secrets::InMemoryDeviceSecrets;
