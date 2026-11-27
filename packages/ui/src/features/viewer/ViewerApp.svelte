@@ -1182,6 +1182,7 @@
   .app-shell {
     display: grid;
     grid-template-rows: 1fr auto;
+    grid-template-columns: minmax(0, 1fr);
     height: 100vh;
     font-family: var(--font-ui);
     color: var(--color-text);
