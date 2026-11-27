@@ -321,4 +321,16 @@
     background: var(--color-surface-hover);
     color: var(--color-text);
   }
+
+  @media (forced-colors: active) {
+    .note[aria-current='page'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .note[aria-current='page']:focus-visible {
+      outline-color: CanvasText;
+    }
+  }
 </style>

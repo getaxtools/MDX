@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { ProtectedNotesPage } from '../../pages/ProtectedNotesPage';
 import { DesktopApp } from '../../support/DesktopApp';
+import { DevTools, devToolsBrowserArguments, freeDevToolsPort } from '../../support/DevTools';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
@@ -73,5 +74,45 @@ describe('unlocking a protected section', () => {
     expect(await protectedNotes.headingName()).toBe('Protected notes Locked');
     expect(await protectedNotes.noteTitles()).toEqual([]);
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+  });
+
+  it('fills the open note with the system highlight in a contrast theme', async () => {
+    await app.quit();
+    const port = await freeDevToolsPort();
+    app = await DesktopApp.launch({
+      workspace,
+      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
+    });
+    mainWindow = new MainWindowPage(app.browser);
+    protectedNotes = new ProtectedNotesPage(app.browser, mainWindow);
+    const devTools = await DevTools.connect(port);
+    try {
+      await protectedNotes.waitForState('protectedNotes.section.locked');
+      await devTools.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'forced-colors', value: 'active' }],
+      });
+
+      await protectedNotes.unlock(PASSWORD);
+      await protectedNotes.openNote('Bank details');
+      await app.browser
+        .$('ul[aria-labelledby="protected-notes-heading"] button[aria-current="page"]')
+        .waitForExist();
+
+      const fills = await app.browser.execute(() => {
+        const openNote = document.querySelector(
+          'ul[aria-labelledby="protected-notes-heading"] button[aria-current="page"]',
+        );
+        if (!openNote) throw new Error('no protected note is open');
+        const highlightSwatch = document.createElement('div');
+        highlightSwatch.style.backgroundColor = 'Highlight';
+        document.body.append(highlightSwatch);
+        const highlight = getComputedStyle(highlightSwatch).backgroundColor;
+        highlightSwatch.remove();
+        return { openNote: getComputedStyle(openNote).backgroundColor, highlight };
+      });
+      expect(fills.openNote).toBe(fills.highlight);
+    } finally {
+      devTools.close();
+    }
   });
 });
