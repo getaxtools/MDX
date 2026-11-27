@@ -13,19 +13,34 @@ const CORPUS_FILE = join(
 
 const corpus = JSON.parse(readFileSync(CORPUS_FILE, 'utf8')) as {
   readonly opensTheSection: readonly string[];
+  readonly opensASetAsideCopy: readonly string[];
+  readonly opensWithoutNormalizing: readonly string[];
 };
+
+function pathsMissedByTheChecks(root: string, spellings: readonly string[]): readonly string[] {
+  return spellings
+    .map((spelling) => root + spelling)
+    .filter((path) => !isInsideProtectedSection(path) || !isInsideNotesAppFolder(path));
+}
 
 describe('protected location corpus', () => {
   it('holds spellings to check', () => {
     expect(corpus.opensTheSection.length).toBeGreaterThan(0);
+    expect(corpus.opensASetAsideCopy.length).toBeGreaterThan(0);
+    expect(corpus.opensWithoutNormalizing.length).toBeGreaterThan(0);
   });
 
   describe.each(['E:\\notes\\', '\\\\.\\E:\\notes\\'])('under %s', (root) => {
     it('every spelling windows opened as the section is inside the section and the notes app folder', () => {
-      const paths = corpus.opensTheSection.map((spelling) => root + spelling);
-
-      expect(paths.filter((path) => !isInsideProtectedSection(path))).toEqual([]);
-      expect(paths.filter((path) => !isInsideNotesAppFolder(path))).toEqual([]);
+      expect(pathsMissedByTheChecks(root, corpus.opensTheSection)).toEqual([]);
     });
+
+    it('every spelling windows opened as a set-aside copy of the section is inside the section and the notes app folder', () => {
+      expect(pathsMissedByTheChecks(root, corpus.opensASetAsideCopy)).toEqual([]);
+    });
+  });
+
+  it('every spelling windows opened under \\\\?\\ is inside the section and the notes app folder', () => {
+    expect(pathsMissedByTheChecks('\\\\?\\E:\\notes\\', corpus.opensWithoutNormalizing)).toEqual([]);
   });
 });

@@ -1,9 +1,13 @@
 # Protected location corpus
 
-`section-spellings.json` holds path spellings that Windows opened as a protected section or as a file inside it. Each one starts at a notes location, so `tests/security/protected-locations-corpus.test.ts` puts a drive folder or the same folder under `\\.\` in front.
+`section-spellings.json` holds path spellings that Windows opened as a protected section, as a copy of it set aside during a restore, or as a file inside either. Each one starts at a notes location, and `tests/security/protected-locations-corpus.test.ts` puts a root in front.
 
-Every spelling was checked on NTFS with 8.3 names turned on, against a notes location whose `.mdx-notes\protected` folder held `notes\a.mdxp`. Windows opened each one, after a plain drive folder, as that folder or that file, and gave it the same full path under `\\.\`. Some locations had sibling folders sharing the start of both names, so Windows gave them hashed short names such as `MD5917~1` and `PRCF0D~1` instead of `MDX-NO~1` and `PROTEC~1`.
+Every spelling was checked on NTFS with 8.3 names turned on, against a notes location whose `.mdx-notes` folder held `protected`, `protected.replaced-1` and `protected.restoring-1`, each with `notes\a.mdxp`. Some locations had sibling folders sharing the start of these names, so Windows gave them hashed short names such as `MD5917~1`, `PRCF0D~1`, `PRF28C~1.REP` and `PR9364~1.RES` instead of `MDX-NO~1`, `PROTEC~1`, `PROTEC~1.REP` and `PROTEC~1.RES`.
 
-The spellings mix `.`, `..` after a plain folder or one named only with dots and spaces, trailing dots and spaces, short names and a `::$INDEX_ALLOCATION` stream suffix.
+- `opensTheSection` - spellings that open the section after a plain drive folder, with the same full path under `\\.\`.
+- `opensASetAsideCopy` - the same for `protected.replaced-1` and `protected.restoring-1`.
+- `opensWithoutNormalizing` - spellings of either that also open under `\\?\`, where Windows leaves the path as written: only `\`, no `.` or `..` parts and no trailing dots or spaces.
+
+The spellings mix letter case, `\` and `/`, `.`, `..` after a plain folder or one named only with dots and spaces, trailing dots and spaces, short names and a `::$INDEX_ALLOCATION` stream suffix.
 
 Add a spelling whenever a new way into the section is found, after checking it opens the section on disk.
