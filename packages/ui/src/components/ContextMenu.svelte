@@ -182,6 +182,10 @@
     button:is(:hover, :focus):not(:disabled) .shortcut {
       color: HighlightText;
     }
+
+    .separator {
+      background: CanvasText;
+    }
   }
 
   @keyframes fade-in {

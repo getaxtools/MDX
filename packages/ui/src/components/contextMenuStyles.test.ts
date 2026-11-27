@@ -25,4 +25,8 @@ describe('Context menu styles', () => {
       /color: HighlightText;/,
     );
   });
+
+  it('in a contrast theme the menu separator uses the system text colour', () => {
+    expect(forcedColorsDeclarationsOf('.separator')).toMatch(/background: CanvasText;/);
+  });
 });

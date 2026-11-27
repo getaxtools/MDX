@@ -146,6 +146,47 @@ describe('managing favourites and recent files', () => {
     }
   });
 
+  it('draws the menu separators in the system text colour in a contrast theme', async () => {
+    const port = await freeDevToolsPort();
+    app = await DesktopApp.launch({
+      workspace,
+      documentFileNames: ['getting-started.md'],
+      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
+    });
+    const devTools = await DevTools.connect(port);
+    try {
+      mainWindow = new MainWindowPage(app.browser);
+      await mainWindow.waitForTabs(['getting-started.md']);
+      await devTools.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'forced-colors', value: 'active' }],
+      });
+
+      await mainWindow.openContextMenuOn(
+        await mainWindow.treeItem('recentFiles.title', 'getting-started.md'),
+      );
+      await app.browser.waitUntil(async () =>
+        app.browser.execute(() => document.activeElement?.getAttribute('role') === 'menuitem'),
+      );
+
+      const colours = await app.browser.execute(() => {
+        const separators = [...document.querySelectorAll('[role="menu"] [role="separator"]')];
+        const textSwatch = document.createElement('div');
+        textSwatch.style.backgroundColor = 'CanvasText';
+        document.body.append(textSwatch);
+        const canvasText = getComputedStyle(textSwatch).backgroundColor;
+        textSwatch.remove();
+        return {
+          separators: separators.map((separator) => getComputedStyle(separator).backgroundColor),
+          canvasText,
+        };
+      });
+      expect(colours.separators).not.toHaveLength(0);
+      for (const separatorColour of colours.separators) expect(separatorColour).toBe(colours.canvasText);
+    } finally {
+      devTools.close();
+    }
+  });
+
   it('adds a folder opened in the Explorer to the favourites', async () => {
     workspace.saveDocumentsFolder({ inExplorer: true });
     app = await DesktopApp.launch({ workspace });
