@@ -386,7 +386,7 @@
       return;
     }
     pendingFormulaEdit = formula;
-    void controller.execute({ kind: 'toggleEditing' });
+    if (!editedDocument) void controller.execute({ kind: 'toggleEditing' });
   }
 
   /** The equation editor stays open on a source the editor refused, so the user can correct it. */

@@ -470,6 +470,29 @@ describe('ViewerApp', () => {
       expect(screen.getByRole('textbox', { name: 'Source of Area.md' })).toBeTruthy();
     });
 
+    it('edit formula in the preview while the editor is still starting keeps editing', async () => {
+      const AREA = 'C:\\Docs\\Area.md';
+      const { controller } = await renderViewer([AREA], { [AREA]: 'Area $a$ and $x^2$ here.' });
+      await screen.findByRole('tab', { name: 'Area.md', selected: true });
+      const heldFrames: FrameRequestCallback[] = [];
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((frame) => heldFrames.push(frame));
+      await controller.execute({ kind: 'togglePreviewBesideEditor' });
+      await screen.findByRole('textbox', { name: 'Source of Area.md' }, EDITOR_WAIT);
+      const formula = await vi.waitFor(() => {
+        const shown = [...document.querySelectorAll('.preview-side .mdx-math-inline')].at(1);
+        return shown ?? Promise.reject(new Error('The preview has no formula yet'));
+      });
+
+      await fireEvent.contextMenu(formula);
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit Formula' }));
+      vi.restoreAllMocks();
+      for (const frame of heldFrames.splice(0)) frame(performance.now());
+
+      const dialog = await screen.findByRole('dialog', { name: 'Equation' }, EDITOR_WAIT);
+      expect(within(dialog).getByRole('textbox', { name: 'TeX source' }).textContent).toBe('x^2');
+      expect(screen.getByRole('textbox', { name: 'Source of Area.md' })).toBeTruthy();
+    });
+
     it('click on a rendered formula edits it', async () => {
       const AREA = 'C:\\Docs\\Area.md';
       const { controller } = await renderViewer([AREA], { [AREA]: 'Area $x^2$ here.' });
