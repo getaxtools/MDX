@@ -1,6 +1,12 @@
 import { ViewerSession, WorkspaceKindsState, type WorkspaceKind } from '@mdx/core';
 import { createTranslator } from '@mdx/i18n';
-import { InMemoryAppState, InMemoryDocumentFiles, InMemoryDocumentRequests } from '@mdx/platform';
+import {
+  InMemoryAppState,
+  InMemoryDocumentFiles,
+  InMemoryDocumentRequests,
+  InMemoryNotesLocations,
+  InMemoryWorkspaceStore,
+} from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
@@ -67,6 +73,48 @@ async function renderViewerOnTheStartPage() {
     appInfo: { version: '1.0.0', dataFolder: 'C:\\Data' },
   });
   await screen.findByRole('main', { name: 'Welcome' });
+  return { controller };
+}
+
+/** Shows the notes workspace Journal, with Guide open in the Default workspace. */
+async function renderViewerInJournal() {
+  let nextId = 0;
+  const session = new ViewerSession({
+    documentFiles: new InMemoryDocumentFiles({ [GUIDE]: '# Guide\n\nWelcome.' }),
+    appState: new InMemoryAppState(),
+    workspaceStore: new InMemoryWorkspaceStore(),
+    kindRegistry: NOTES_BUILT,
+    now: () => 0,
+    createId: () => `workspace-${String((nextId += 1))}`,
+  });
+  const translator = createTranslator();
+  const controller = new ViewerController({
+    session,
+    requests: new InMemoryDocumentRequests([GUIDE]),
+    renderer: createMarkdownRenderer({ window }),
+    translator,
+    notesLocations: new InMemoryNotesLocations(),
+  });
+  await controller.start();
+  session.updateWorkspaceKinds(() =>
+    WorkspaceKindsState.fromSaved(
+      { enabledKindIds: ['markdownViewer', 'notes'], activeKindId: 'markdownViewer' },
+      NOTES_BUILT,
+    ),
+  );
+  await controller.execute({
+    kind: 'createWorkspace',
+    name: 'Journal',
+    kindId: 'notes',
+    notesLocationPath: 'C:\\Notes',
+  });
+  render(ViewerApp, {
+    controller,
+    translator,
+    platform: 'windows',
+    appInfo: { version: '1.0.0', dataFolder: 'C:\\Data' },
+  });
+  await tick();
   return { controller };
 }
 
@@ -209,6 +257,21 @@ describe('ViewerApp workspace kinds page', () => {
     await tick();
 
     expect(screen.getByRole('button', { name: /Show control wheel/ }).textContent).toContain('Ctrl+Shift+J');
+  });
+
+  it('opening another kind from the page puts the focus in its reading area', async () => {
+    const { controller } = await renderViewerInJournal();
+    await controller.execute({ kind: 'showWorkspaceKindsPage' });
+    await tick();
+
+    await userEvent.click(onKindsPage().getByRole('button', { name: 'Open Markdown viewer' }));
+
+    await screen.findByRole('heading', { name: 'Guide' });
+    await waitFor(() => {
+      const focused = globalThis.document.activeElement;
+      expect(focused?.isConnected).toBe(true);
+      expect(focused?.closest('.reading-area')).not.toBeNull();
+    });
   });
 
   it('a kind chosen on the page is announced by the page only', async () => {

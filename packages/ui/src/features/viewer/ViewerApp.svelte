@@ -298,10 +298,19 @@
     else focusDocument();
   }
 
-  /** The page announces what is done on it, so its kind commands do not show the app's notice. */
-  function runKindsPageCommand(command: ViewerCommand) {
-    if (isWorkspaceKindCommand(command)) void controller.runWorkspaceKindsPageCommand(command);
-    else void controller.execute(command);
+  /**
+   * The page announces what is done on it, so its kind commands do not show the app's notice.
+   * Open on a card leaves the page before another workspace renders, so the focus goes in after it.
+   */
+  async function runKindsPageCommand(command: ViewerCommand) {
+    if (!isWorkspaceKindCommand(command)) {
+      void controller.execute(command);
+      return;
+    }
+    await controller.runWorkspaceKindsPageCommand(command);
+    if (snapshot?.isWorkspaceKindsPageShown) return;
+    await tick();
+    focusDocument();
   }
 
   /** Esc leaves the kinds page from anywhere, unless a dialog, a menu or the palette takes it first. */
