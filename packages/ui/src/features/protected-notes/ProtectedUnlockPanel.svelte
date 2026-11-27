@@ -232,6 +232,14 @@
     color: var(--color-accent-text);
   }
 
+  button.primary:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+  }
+
+  button.primary:active:not(:disabled) {
+    background: var(--color-accent-pressed);
+  }
+
   button.link {
     min-height: 24px;
     padding: 0;
