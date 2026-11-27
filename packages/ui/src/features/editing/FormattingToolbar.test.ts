@@ -424,4 +424,42 @@ describe('FormattingToolbar', () => {
       .filter((button) => button.tabIndex === 0);
     expect(tabStops).toEqual([screen.getByRole('button', { name: 'Formula kind' })]);
   });
+
+  it('moves the focus to More formatting when the focused button moves into it', async () => {
+    const toolbarLayout = layOutToolbarAt(4000);
+    renderToolbar(PLAIN);
+    screen.getByRole('button', { name: 'Formula kind' }).focus();
+
+    toolbarLayout.resizeTo(300);
+    await tick();
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More formatting' }));
+  });
+
+  it('gives the focus back to the button when the toolbar widens under More formatting', async () => {
+    const toolbarLayout = layOutToolbarAt(4000);
+    renderToolbar(PLAIN);
+    screen.getByRole('button', { name: 'Formula kind' }).focus();
+    toolbarLayout.resizeTo(300);
+    await tick();
+
+    toolbarLayout.resizeTo(4000);
+    await tick();
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Formula kind' }));
+  });
+
+  it('leaves the focus where it went when another control takes it during the layout change', async () => {
+    const toolbarLayout = layOutToolbarAt(4000);
+    renderToolbar(PLAIN);
+    const controlOutsideToolbar = document.body.appendChild(document.createElement('button'));
+    onTestFinished(() => controlOutsideToolbar.remove());
+    screen.getByRole('button', { name: 'Formula kind' }).focus();
+
+    toolbarLayout.resizeTo(300);
+    controlOutsideToolbar.focus();
+    await tick();
+
+    expect(document.activeElement).toBe(controlOutsideToolbar);
+  });
 });

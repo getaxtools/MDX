@@ -2,6 +2,7 @@
   import type { EditingModeSetting } from '@mdx/core';
   import type { FormattingState, ToolboxAction } from '@mdx/editor';
   import type { Translator } from '@mdx/i18n';
+  import { tick } from 'svelte';
   import ContextMenu from '../../components/ContextMenu.svelte';
   import type { ContextMenuItem, ContextMenuRequest } from '../../components/ContextMenuItem';
   import { groupsThatFit, toolbarFocusAfter } from '../../components/toolbarKeyboard';
@@ -164,10 +165,33 @@
     const moreWidth =
       element.querySelector('[data-toolbox-more]')?.getBoundingClientRect().width ?? MORE_ISLAND_WIDTH_PX;
     const fittingGroupCount = groupsThatFit(groupWidths, element.clientWidth - paddingPx, moreWidth);
-    if (fittingGroupCount !== shownGroupCount && menu && !isOpenerShownIn(menu.opener, fittingGroupCount)) {
-      closeMenuForNewLayout();
-    }
-    shownGroupCount = fittingGroupCount;
+    if (fittingGroupCount !== shownGroupCount) applyGroupCount(element, fittingGroupCount);
+  }
+
+  function applyGroupCount(element: HTMLElement, groupCount: number) {
+    if (menu && !isOpenerShownIn(menu.opener, groupCount)) closeMenuForNewLayout();
+    const focusedControl = focusedControlIn(element);
+    shownGroupCount = groupCount;
+    if (focusedControl) void tick().then(() => keepFocusInToolbar(focusedControl));
+  }
+
+  function focusedControlIn(element: HTMLElement): HTMLElement | undefined {
+    const focused = element.ownerDocument.activeElement;
+    return focused instanceof HTMLElement &&
+      element.contains(focused) &&
+      focused.matches('[data-toolbox-control]')
+      ? focused
+      : undefined;
+  }
+
+  /** The focus follows its removed button to the Tab stop, and the toolbar still remembers the button. */
+  function keepFocusInToolbar(previouslyFocused: HTMLElement) {
+    const hasFocusMovedElsewhere =
+      previouslyFocused.ownerDocument.activeElement !== previouslyFocused.ownerDocument.body;
+    if (previouslyFocused.isConnected || hasFocusMovedElsewhere) return;
+    const rememberedIndex = focusIndex;
+    controls()[tabStopIndex]?.focus();
+    focusIndex = rememberedIndex;
   }
 
   /** More formatting counts as gone: the items under the focus change with the layout. */
