@@ -1,5 +1,6 @@
 import {
   FavouritesList,
+  MAX_RICH_TEXT_DOCUMENT_BYTES,
   parseFavouritesFile,
   toFavouritesFile,
   ViewerSession,
@@ -1129,6 +1130,33 @@ describe('ViewerController', () => {
       await controller.execute({ kind: 'showDocumentMode', mode: 'split' });
 
       expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(false);
+    });
+
+    describe('on a document too large for rich text', () => {
+      const SOURCE_NOTICE = 'Guide.md is larger than 1 MB, so it is edited in Source mode.';
+
+      async function startOnLargeGuide() {
+        const viewer = createViewer({ startupPaths: [GUIDE] });
+        viewer.documentFiles.write(GUIDE, 'a'.repeat(MAX_RICH_TEXT_DOCUMENT_BYTES + 1));
+        await viewer.controller.start();
+        return viewer;
+      }
+
+      it('opening the editor says it is edited in source', async () => {
+        const { controller, snapshot } = await startOnLargeGuide();
+
+        await controller.execute({ kind: 'toggleEditing' });
+
+        expect(snapshot().notice).toBe(SOURCE_NOTICE);
+      });
+
+      it.each(['edit', 'split'] as const)('choosing %s says it is edited in source', async (mode) => {
+        const { controller, snapshot } = await startOnLargeGuide();
+
+        await controller.execute({ kind: 'showDocumentMode', mode });
+
+        expect(snapshot().notice).toBe(SOURCE_NOTICE);
+      });
     });
   });
 
