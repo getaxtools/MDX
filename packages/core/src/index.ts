@@ -438,3 +438,4 @@ export {
   protectedAttachmentMediaType,
   protectedAttachmentPath,
 } from './protected-notes/protectedAttachments';
+export { searchProtectedNotes } from './protected-notes/searchProtectedNotes';
