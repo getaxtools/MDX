@@ -114,6 +114,23 @@ describe('workspace file', () => {
     expect(reading.workspace.favourites).toEqual([]);
   });
 
+  it('reads no protected location spelled the long way round', () => {
+    const text = JSON.stringify({
+      format: 'mdx-workspace',
+      formatVersion: 1,
+      name: 'Shared',
+      kind: 'markdownViewer',
+      roots: ['docs', 'E:/Notes/.mdx-notes/./protected', '.mdx-notes./protected', 'MDX-NO~1/PROTEC~1.REP'],
+      favourites: [{ path: 'E:/Notes/.mdx-notes/x/../protected', kind: 'folder' }],
+    });
+
+    const reading = readWorkspaceFile(text, READ_OPTIONS);
+
+    if (reading.outcome !== 'read') throw new Error('the file was not read');
+    expect(reading.workspace.roots.map((root) => root.displayPath)).toEqual(['D:\\team\\docs']);
+    expect(reading.workspace.favourites).toEqual([]);
+  });
+
   it('relative paths resolve against the file folder, so a written file reads back the same', () => {
     const { text } = writeWorkspaceFile(HANDBOOK, 'D:\\team');
 
