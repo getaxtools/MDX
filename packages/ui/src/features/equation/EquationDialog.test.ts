@@ -106,6 +106,40 @@ describe('EquationDialog', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
+  it('the name stays Equation, with a purpose line and a Close button beside the title', () => {
+    const { dialog } = renderDialog();
+    const title = within(dialog).getByRole('heading', { level: 2 });
+    const header = title.closest('header');
+    if (!header) throw new Error('The title must sit in a header');
+
+    expect(title.textContent).toBe('Equation');
+    expect(document.getElementById(dialog.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      'Write a formula in TeX or build it visually, then insert it at the cursor.',
+    );
+    expect(within(header).getByRole('button', { name: 'Close' }).title).toBe('Close (Esc)');
+  });
+
+  it('the footer shows the Ctrl+Enter hint before a quiet Cancel and the Insert button', () => {
+    const { dialog } = renderDialog({ ...NEW_INLINE, source: 'x' });
+    const footer = within(dialog).getByText('Ctrl+Enter to insert').parentElement;
+    if (!footer) throw new Error('The hint must sit in the footer');
+
+    expect(
+      within(footer)
+        .getAllByRole('button')
+        .map((button) => button.textContent.trim()),
+    ).toEqual(['Cancel', 'Insert']);
+  });
+
+  it('Close beside the title cancels like Escape', async () => {
+    const { onCancel, onInsert } = renderDialog({ ...NEW_INLINE, source: 'x' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(onInsert).not.toHaveBeenCalled();
+  });
+
   it('Escape leaves the document and returns focus', async () => {
     const { onCancel, onInsert } = renderDialog({ ...NEW_INLINE, source: 'x' });
 
@@ -159,11 +193,11 @@ describe('EquationDialog', () => {
 
   it('Tab stays inside the dialog', async () => {
     renderDialog({ ...NEW_INLINE, source: 'x' });
-    screen.getByRole('button', { name: 'Cancel' }).focus();
+    screen.getByRole('button', { name: 'Insert' }).focus();
 
     await userEvent.tab();
 
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'TeX' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
   });
 
   it('TeX / Visual and Inline / Display are segmented controls in one row above the fields', () => {
@@ -254,6 +288,6 @@ describe('EquationDialog', () => {
     await userEvent.tab();
 
     expect(tiles.filter((tile) => tile.tabIndex === 0)).toHaveLength(1);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Insert' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
   });
 });

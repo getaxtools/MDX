@@ -61,6 +61,7 @@
   const TITLE_ID = 'equation-dialog-title';
   const PROBLEM_ID = 'equation-dialog-problem';
   const HINT_ID = 'equation-dialog-hint';
+  const PURPOSE_ID = 'equation-dialog-purpose';
   const SOURCE_TABS = ['tex', 'visual'] as const;
   type SourceTab = (typeof SOURCE_TABS)[number];
 
@@ -236,13 +237,29 @@
   role="dialog"
   aria-modal="true"
   aria-labelledby={TITLE_ID}
+  aria-describedby={PURPOSE_ID}
   tabindex="-1"
   style:top="{placement.top}px"
   style:left="{placement.left}px"
   style:max-height={placement.maxHeight === undefined ? undefined : `${String(placement.maxHeight)}px`}
   onkeydown={handleKeydown}
 >
-  <h2 id={TITLE_ID}>{translator.translate('equation.title')}</h2>
+  <header>
+    <div class="heading">
+      <h2 id={TITLE_ID}>{translator.translate('equation.title')}</h2>
+      <p class="purpose" id={PURPOSE_ID}>{translator.translate('equation.purpose')}</p>
+    </div>
+    <button
+      class="close"
+      aria-label={translator.translate('dialog.close.label')}
+      title={translator.translate('dialog.close.tooltip')}
+      onclick={onCancel}
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M4 4l8 8M12 4l-8 8" />
+      </svg>
+    </button>
+  </header>
   <div class="choices">
     <div class="segments" role="group" aria-label={translator.translate('equation.sourceTabs')}>
       {#each SOURCE_TABS as tab (tab)}
@@ -318,15 +335,16 @@
     {previewFormula}
     onChoose={chooseTemplate}
   />
-  <p class="announcement" role="status">{announcement}</p>
-  <p class="hint" id={HINT_ID}>
+  <p class="visually-hidden" role="status">{announcement}</p>
+  <p class="visually-hidden" id={HINT_ID}>
     {translator.translate(kind === 'inline' ? 'equation.keysHintInline' : 'equation.keysHintDisplay')}
   </p>
   <div class="actions">
+    <p class="hint">{translator.translate('equation.footerHint')}</p>
+    <button class="quiet" onclick={onCancel}>{translator.translate('equation.cancel')}</button>
     <button class="primary" disabled={tex.trim() === ''} onclick={insert}>
       {translator.translate('equation.insert')}
     </button>
-    <button onclick={onCancel}>{translator.translate('equation.cancel')}</button>
   </div>
 </div>
 
@@ -344,17 +362,35 @@
     container-type: inline-size;
     padding: var(--space-4);
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-large);
+    border-radius: var(--radius-xlarge);
     background: var(--color-surface-raised);
     box-shadow: var(--shadow-medium);
     color: var(--color-text);
     font-size: var(--text-size-body);
   }
 
+  header {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
+
+  .heading {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   h2 {
     margin: 0;
     font-size: 1rem;
     font-weight: 600;
+  }
+
+  .purpose {
+    margin: var(--space-1) 0 0;
+    color: var(--color-text-secondary);
+    font-size: var(--text-size-small);
   }
 
   .tools {
@@ -442,12 +478,12 @@
   }
 
   .hint {
-    margin: 0;
+    margin: 0 auto 0 0;
     color: var(--color-text-secondary);
     font-size: var(--text-size-small);
   }
 
-  .announcement {
+  .visually-hidden {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -458,8 +494,14 @@
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
     gap: var(--space-2);
+  }
+
+  .actions button {
+    font-weight: 500;
   }
 
   button {
@@ -476,6 +518,26 @@
     border-color: var(--color-accent);
     background: var(--color-accent);
     color: var(--color-accent-text);
+  }
+
+  button.quiet,
+  button.close {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  button.close {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    padding: 0;
+  }
+
+  button.close path {
+    fill: none;
+    stroke: currentcolor;
+    stroke-linecap: round;
+    stroke-width: 1.5;
   }
 
   button:hover:not(:disabled) {

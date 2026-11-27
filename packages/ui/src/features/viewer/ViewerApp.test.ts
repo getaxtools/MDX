@@ -492,6 +492,31 @@ describe('ViewerApp', () => {
       expect(updateEditedText).toHaveBeenLastCalledWith(AREA.toLowerCase(), 'Area $x^3$ here.');
       expect(textBox.contains(document.activeElement)).toBe(true);
     });
+
+    it('ctrl+enter inserts and esc returns focus to the editor', async () => {
+      const AREA = 'C:\\Docs\\Area.md';
+      const { controller } = await renderViewer([AREA], { [AREA]: 'Area $x^2$ and $y$ here.' });
+      await screen.findByRole('tab', { name: 'Area.md', selected: true });
+      const textBox = await editedTextBox('Area.md');
+      const updateEditedText = vi.spyOn(controller, 'updateEditedText');
+      const formulaNamed = (name: string) =>
+        vi.waitFor(() => within(textBox).getByRole('img', { name }), EDITOR_WAIT);
+
+      await fireEvent.mouseDown(await formulaNamed('Formula x^2'), { button: 0 });
+      const first = await screen.findByRole('dialog', { name: 'Equation' }, EDITOR_WAIT);
+      const source = within(first).getByRole('textbox', { name: 'TeX source' });
+      await userEvent.keyboard('{Backspace}3');
+      await vi.waitFor(() => expect(source.textContent).toBe('x^3'));
+      await userEvent.keyboard('{Control>}{Enter}{/Control}');
+      expect(updateEditedText).toHaveBeenLastCalledWith(AREA.toLowerCase(), 'Area $x^3$ and $y$ here.');
+      expect(screen.queryByRole('dialog', { name: 'Equation' })).toBeNull();
+      await fireEvent.mouseDown(await formulaNamed('Formula y'), { button: 0 });
+      await screen.findByRole('dialog', { name: 'Equation' }, EDITOR_WAIT);
+      await userEvent.keyboard('{Escape}');
+
+      expect(screen.queryByRole('dialog', { name: 'Equation' })).toBeNull();
+      expect(textBox.contains(document.activeElement)).toBe(true);
+    });
   });
 
   it('moves the editor caret to a heading chosen while the editor is still starting', async () => {
