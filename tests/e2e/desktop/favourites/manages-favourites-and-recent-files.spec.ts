@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { DesktopApp } from '../../support/DesktopApp';
+import { DevTools, devToolsBrowserArguments, freeDevToolsPort } from '../../support/DevTools';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
@@ -105,6 +106,44 @@ describe('managing favourites and recent files', () => {
 
     await app.browser.waitUntil(async () => (await mainWindow.recentFileNames()).length === 1);
     expect(await mainWindow.recentFileNames()).toEqual(['getting-started.md 📌']);
+  });
+
+  it('fills the focused menu item with the system highlight in a contrast theme', async () => {
+    const port = await freeDevToolsPort();
+    app = await DesktopApp.launch({
+      workspace,
+      documentFileNames: ['getting-started.md'],
+      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
+    });
+    const devTools = await DevTools.connect(port);
+    try {
+      mainWindow = new MainWindowPage(app.browser);
+      await mainWindow.waitForTabs(['getting-started.md']);
+      await devTools.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'forced-colors', value: 'active' }],
+      });
+
+      await mainWindow.openContextMenuOn(
+        await mainWindow.treeItem('recentFiles.title', 'getting-started.md'),
+      );
+      await app.browser.waitUntil(async () =>
+        app.browser.execute(() => document.activeElement?.getAttribute('role') === 'menuitem'),
+      );
+
+      const fills = await app.browser.execute(() => {
+        const focusedItem = document.activeElement;
+        if (!focusedItem) throw new Error('no menu item is focused');
+        const highlightSwatch = document.createElement('div');
+        highlightSwatch.style.backgroundColor = 'Highlight';
+        document.body.append(highlightSwatch);
+        const highlight = getComputedStyle(highlightSwatch).backgroundColor;
+        highlightSwatch.remove();
+        return { focusedItem: getComputedStyle(focusedItem).backgroundColor, highlight };
+      });
+      expect(fills.focusedItem).toBe(fills.highlight);
+    } finally {
+      devTools.close();
+    }
   });
 
   it('adds a folder opened in the Explorer to the favourites', async () => {

@@ -172,6 +172,18 @@
     background: var(--color-border);
   }
 
+  @media (forced-colors: active) {
+    button:is(:hover, :focus):not(:disabled) {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    button:is(:hover, :focus):not(:disabled) .shortcut {
+      color: HighlightText;
+    }
+  }
+
   @keyframes fade-in {
     from {
       opacity: 0;
