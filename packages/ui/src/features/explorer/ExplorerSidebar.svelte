@@ -334,4 +334,28 @@
     font-size: var(--text-size-small);
     color: var(--color-text-secondary);
   }
+
+  @media (forced-colors: active) {
+    .sidebar :global(li > [role='treeitem'].selected) {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .sidebar :global(li > [role='treeitem'].selected *) {
+      color: inherit;
+    }
+
+    .sidebar :global(li > [role='treeitem'].selected .severity-icon .mark) {
+      stroke: Highlight;
+    }
+
+    .sidebar :global(li > [role='treeitem'].selected.drop-target) {
+      outline-color: HighlightText;
+    }
+
+    .sidebar :global(li > [role='treeitem'].selected:focus-visible) {
+      outline-color: CanvasText;
+    }
+  }
 </style>
