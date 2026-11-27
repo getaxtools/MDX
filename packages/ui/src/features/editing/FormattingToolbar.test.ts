@@ -507,6 +507,70 @@ describe('FormattingToolbar', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Formula kind' }));
   });
 
+  it('gives the focus back to the button when the toolbar widens enough for it while More formatting stays', async () => {
+    const toolbarLayout = layOutToolbarAt(4000);
+    const { toolbar } = renderToolbar(PLAIN);
+    screen.getByRole('button', { name: 'Task list' }).focus();
+    toolbarLayout.resizeTo(300);
+    await tick();
+
+    toolbarLayout.resizeTo(400);
+    await tick();
+
+    const taskList = screen.getByRole('button', { name: 'Task list' });
+    const tabStops = within(toolbar)
+      .getAllByRole('button')
+      .filter((button) => button.tabIndex === 0);
+    expect(screen.getByRole('button', { name: 'More formatting' })).toBeTruthy();
+    expect(document.activeElement).toBe(taskList);
+    expect(tabStops).toEqual([taskList]);
+  });
+
+  it('keeps the focus and the Tab stop on More formatting when the toolbar widens and it stays', async () => {
+    const toolbarLayout = layOutToolbarAt(300);
+    const { toolbar } = renderToolbar(PLAIN);
+    const moreButton = screen.getByRole('button', { name: 'More formatting' });
+    moreButton.focus();
+
+    toolbarLayout.resizeTo(400);
+    await tick();
+
+    const tabStops = within(toolbar)
+      .getAllByRole('button')
+      .filter((button) => button.tabIndex === 0);
+    expect(screen.getByRole('button', { name: 'Task list' })).toBeTruthy();
+    expect(document.activeElement).toBe(moreButton);
+    expect(tabStops).toEqual([moreButton]);
+  });
+
+  it('keeps the Tab stop on More formatting after the focus leaves it and the toolbar widens', async () => {
+    const toolbarLayout = layOutToolbarAt(300);
+    const { toolbar } = renderToolbar(PLAIN);
+    const moreButton = screen.getByRole('button', { name: 'More formatting' });
+    moreButton.focus();
+    moreButton.blur();
+
+    toolbarLayout.resizeTo(400);
+    await tick();
+
+    const tabStops = within(toolbar)
+      .getAllByRole('button')
+      .filter((button) => button.tabIndex === 0);
+    expect(tabStops).toEqual([moreButton]);
+  });
+
+  it('moves the focus to the last control when the toolbar widens under a focused More formatting', async () => {
+    const toolbarLayout = layOutToolbarAt(300);
+    renderToolbar(PLAIN);
+    screen.getByRole('button', { name: 'More formatting' }).focus();
+
+    toolbarLayout.resizeTo(4000);
+    await tick();
+
+    expect(screen.queryByRole('button', { name: 'More formatting' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Rich text' }));
+  });
+
   it('leaves the focus where it went when another control takes it during the layout change', async () => {
     const toolbarLayout = layOutToolbarAt(4000);
     renderToolbar(PLAIN);

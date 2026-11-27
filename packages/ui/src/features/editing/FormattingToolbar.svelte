@@ -25,6 +25,8 @@
 
   /** Room kept for the More formatting island before it has been drawn and can be measured. */
   const MORE_ISLAND_WIDTH_PX = 42;
+  /** More formatting stays the remembered control however many buttons the layout shows before it. */
+  const MORE_FORMATTING_FOCUS_INDEX = Number.POSITIVE_INFINITY;
 
   interface Props {
     formatting: FormattingState | undefined;
@@ -56,8 +58,10 @@
   const shownGroups = $derived(TOOLBOX_GROUPS.slice(0, shownGroupCount));
   const hiddenGroups = $derived(TOOLBOX_GROUPS.slice(shownGroupCount));
   const shownControlCount = $derived(shownGroups.flat().length);
+  /** More formatting is the last control while any group is hidden. */
+  const lastControlIndex = $derived(hiddenGroups.length > 0 ? shownControlCount : shownControlCount - 1);
   /** A button that moved into More formatting hands its Tab stop to More formatting. */
-  const tabStopIndex = $derived(Math.min(focusIndex, shownControlCount));
+  const tabStopIndex = $derived(Math.min(focusIndex, lastControlIndex));
 
   function controls(): HTMLElement[] {
     return toolbar ? [...toolbar.querySelectorAll<HTMLElement>('[data-toolbox-control]')] : [];
@@ -192,12 +196,20 @@
     return page.activeElement !== page.body;
   }
 
-  /** The focus follows its removed button to the Tab stop, and the toolbar still remembers the button. */
+  /** The focus follows the Tab stop as buttons move in and out of More formatting, and the toolbar still remembers the button. */
   function keepFocusInToolbar(previouslyFocused: HTMLElement) {
-    if (previouslyFocused.isConnected || hasFocusMovedElsewhere(previouslyFocused.ownerDocument)) return;
+    const tabStop = controls()[tabStopIndex];
+    if (!tabStop || tabStop === previouslyFocused || !isFocusStillOn(previouslyFocused)) return;
     const rememberedIndex = focusIndex;
-    controls()[tabStopIndex]?.focus();
+    tabStop.focus();
     focusIndex = rememberedIndex;
+  }
+
+  function isFocusStillOn(previouslyFocused: HTMLElement): boolean {
+    const page = previouslyFocused.ownerDocument;
+    return previouslyFocused.isConnected
+      ? page.activeElement === previouslyFocused
+      : !hasFocusMovedElsewhere(page);
   }
 
   /** More formatting counts as gone: the items under the focus change with the layout. */
@@ -297,7 +309,7 @@
         aria-haspopup="menu"
         aria-expanded={menu?.source === 'more'}
         onmousedown={keepEditorFocus}
-        onfocus={() => (focusIndex = shownControlCount)}
+        onfocus={() => (focusIndex = MORE_FORMATTING_FOCUS_INDEX)}
         onclick={(event: MouseEvent) => openMenu(event, 'more')}
         onkeydown={(event: KeyboardEvent) => openMenuWithDown(event, 'more')}
       >
