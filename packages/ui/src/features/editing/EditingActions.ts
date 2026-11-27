@@ -9,6 +9,8 @@ export interface EditingCallbacks {
   readonly onChange: () => void;
   /** A document with unsaved changes was changed on disk by another program. */
   readonly onConflict: (location: DocumentLocation) => void;
+  /** A document opened in the editor, by any command. */
+  readonly onEditingStarted: (location: DocumentLocation) => void;
 }
 
 /** Switching documents between preview and editing, and keeping edits and files in step. */
@@ -43,7 +45,7 @@ export class EditingActions {
   startEditingActiveDocument(): void {
     const location = this.activeLocation();
     if (!location || this.editing.isEditing(location.canonicalKey)) return;
-    this.editing.toggleEditing(location.canonicalKey);
+    this.startEditing(location);
     this.callbacks.onChange();
   }
 
@@ -61,9 +63,14 @@ export class EditingActions {
       });
     } else {
       this.session.updateTabs((tabStrip) => tabStrip.updateScrollRatio(canonicalKey, 0));
-      this.editing.toggleEditing(canonicalKey);
+      this.startEditing(location);
     }
     this.callbacks.onChange();
+  }
+
+  private startEditing(location: DocumentLocation): void {
+    this.editing.toggleEditing(location.canonicalKey);
+    this.callbacks.onEditingStarted(location);
   }
 
   /** Shows a document's current text in its open editor, after it was changed outside the editor. */
@@ -74,7 +81,8 @@ export class EditingActions {
   toggleActiveDocument(): void {
     const location = this.activeLocation();
     if (!location) return;
-    this.editing.toggleEditing(location.canonicalKey);
+    if (this.editing.isEditing(location.canonicalKey)) this.editing.toggleEditing(location.canonicalKey);
+    else this.startEditing(location);
     this.callbacks.onChange();
   }
 
@@ -115,7 +123,7 @@ export class EditingActions {
       const id = this.nextRequestId();
       this.requests.set(canonicalKey, { id, canonicalKey, kind: 'changeSection', line, action });
     } else {
-      this.editing.toggleEditing(canonicalKey);
+      this.startEditing(location);
       this.editing.updateText(canonicalKey, change.text, savedText);
     }
     this.callbacks.onChange();
@@ -127,7 +135,7 @@ export class EditingActions {
     const location = this.activeLocation();
     if (!location) return;
     const { canonicalKey } = location;
-    if (!this.editing.isEditing(canonicalKey)) this.editing.toggleEditing(canonicalKey);
+    if (!this.editing.isEditing(canonicalKey)) this.startEditing(location);
     this.requests.set(canonicalKey, { id: this.nextRequestId(), canonicalKey, kind: 'insertSnippet', body });
     this.callbacks.onChange();
   }

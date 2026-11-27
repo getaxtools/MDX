@@ -1166,6 +1166,35 @@ describe('ViewerController', () => {
 
         expect(snapshot().notice).toBe(SOURCE_NOTICE);
       });
+
+      it('editing its properties says it is edited in source', async () => {
+        const { controller, snapshot } = await startOnLargeGuide();
+
+        await controller.execute({ kind: 'editPropertiesInNote' });
+
+        expect(snapshot().notice).toBe(SOURCE_NOTICE);
+      });
+
+      it('inserting a snippet says it is edited in source', async () => {
+        const { controller, snapshot } = await startOnLargeGuide();
+        const snippet = { id: 'user.1', name: 'Sign-off', trigger: 'sig', body: 'Best' };
+        await controller.execute({ kind: 'saveSnippet', snippet });
+
+        await controller.execute({ kind: 'insertSnippet', snippetId: 'user.1' });
+
+        expect(snapshot().notice).toBe(SOURCE_NOTICE);
+      });
+
+      it('moving an outline section says it is edited in source', async () => {
+        const viewer = createViewer({ startupPaths: [GUIDE] });
+        const padding = 'a'.repeat(MAX_RICH_TEXT_DOCUMENT_BYTES + 1);
+        viewer.documentFiles.write(GUIDE, `# One\n\n${padding}\n\n# Two\n`);
+        await viewer.controller.start();
+
+        await viewer.controller.execute({ kind: 'changeOutlineSection', line: 0, action: 'moveDown' });
+
+        expect(viewer.snapshot().notice).toBe(SOURCE_NOTICE);
+      });
     });
   });
 

@@ -534,6 +534,7 @@ export class ViewerController {
         void this.refreshActiveDocument();
       },
       onConflict: (location) => this.showChangedOnDiskNotice(location, 'editing.conflict.message'),
+      onEditingStarted: (location) => this.editingModes.explainSourceFor(location),
     });
   }
 
@@ -1813,8 +1814,6 @@ export class ViewerController {
 
   private toggleActiveDocumentEditing(): void {
     this.editingActions.toggleActiveDocument();
-    const location = this.editedLocation();
-    if (location) this.editingModes.explainSourceFor(location);
   }
 
   private showDocumentMode(mode: DocumentMode): void {
