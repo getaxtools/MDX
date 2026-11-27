@@ -28,7 +28,7 @@ describe('locking a protected section', () => {
     workspace.remove();
   });
 
-  it('lock closes protected tabs', async () => {
+  it('lock from the command palette closes both protected tabs', async () => {
     await protectedNotes.createNote('Bank details');
     await protectedNotes.createNote('Passport');
     await mainWindow.waitForTabs(['Bank details', 'Passport']);

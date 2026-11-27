@@ -860,35 +860,64 @@ mod tests {
     }
 
     #[test]
-    fn a_remembered_pc_unlocks_without_the_password_until_it_is_forgotten() {
+    fn unlock_without_password_after_remembering() {
         let (_root, folder) = new_section();
         let store = InMemoryDeviceSecrets::default();
         let (mut section, _recovery) = folder.set_up(PASSWORD, QUICK).unwrap();
-
         assert!(matches!(
             unlock_on_this_pc(&folder, &store),
             Err(ProtectedError::NotRemembered)
         ));
+
         section.remember_on_this_pc(&store).unwrap();
+        drop(section);
+
         assert!(has_any_device_slot(&folder));
-        let mut remembered = unlock_on_this_pc(&folder, &store).unwrap();
+        assert!(unlock_on_this_pc(&folder, &store).is_ok());
+    }
+
+    #[test]
+    fn stored_secret_differs_from_the_password() {
+        let (_root, folder) = new_section();
+        let store = InMemoryDeviceSecrets::default();
+        let (mut section, _recovery) = folder.set_up(PASSWORD, QUICK).unwrap();
+
+        section.remember_on_this_pc(&store).unwrap();
         let stored = store
-            .load(&SecretName::for_vault(&remembered.vault_id()))
+            .load(&SecretName::for_vault(&section.vault_id()))
             .unwrap()
             .unwrap();
+
         assert!(
             !stored
                 .windows(PASSWORD.len())
                 .any(|window| window == PASSWORD.as_bytes())
         );
+    }
 
-        remembered.forget_this_pc(&store).unwrap();
+    #[test]
+    fn forget_removes_remembered_unlock() {
+        let (_root, folder) = new_section();
+        let store = InMemoryDeviceSecrets::default();
+        let (mut section, _recovery) = folder.set_up(PASSWORD, QUICK).unwrap();
+        section.remember_on_this_pc(&store).unwrap();
+        let vault_id = section.vault_id();
+
+        section.forget_this_pc(&store).unwrap();
+        drop(section);
 
         assert!(!has_any_device_slot(&folder));
+        assert!(
+            store
+                .load(&SecretName::for_vault(&vault_id))
+                .unwrap()
+                .is_none()
+        );
         assert!(matches!(
             unlock_on_this_pc(&folder, &store),
             Err(ProtectedError::NotRemembered)
         ));
+        assert!(UnlockedSection::unlock_with_password(&folder, PASSWORD).is_ok());
     }
 
     #[test]

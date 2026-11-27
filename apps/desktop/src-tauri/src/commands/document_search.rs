@@ -163,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn finds_nothing_of_a_protected_section_in_a_notes_folder() {
+    fn find_in_the_notes_folder_lists_no_protected_file() {
         let (folder, access) = granted_folder();
         let section = folder
             .path()

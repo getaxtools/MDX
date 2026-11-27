@@ -31,7 +31,7 @@ describe('starting the app with a protected section', () => {
     workspace.remove();
   });
 
-  it('restart keeps the section locked', async () => {
+  it('restart keeps it locked', async () => {
     await protectedNotes.setUp(PASSWORD);
     await protectedNotes.lockFromHeader();
     await protectedNotes.unlock(PASSWORD, { shouldRemember: true });
