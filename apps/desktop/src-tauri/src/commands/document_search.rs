@@ -10,6 +10,7 @@ use crate::documents::{
     DocumentAccessList, DocumentError, DocumentLocation, is_markdown_path, locate_document,
     location_of_resolved_path,
 };
+use crate::notes_location::NOTES_APP_FOLDER;
 
 const MAX_SEARCHED_FOLDERS: usize = 100;
 const MAX_FOUND_DOCUMENTS: usize = 5_000;
@@ -65,7 +66,7 @@ pub fn documents_in_folders(
         let Ok(location) = locate_document(Path::new(folder)) else {
             continue;
         };
-        if access.is_folder_allowed(&location) {
+        if access.is_folder_allowed(&location) && !is_inside_notes_app_folder(&location.path()) {
             collect_documents_below(&location.path(), &mut budget);
         }
         if budget.is_spent() {
@@ -73,6 +74,15 @@ pub fn documents_in_folders(
         }
     }
     budget.found
+}
+
+/// The app folder of a notes location holds the protected section and the trash, never notes to find.
+fn is_inside_notes_app_folder(folder: &Path) -> bool {
+    folder.components().any(|part| {
+        part.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(NOTES_APP_FOLDER)
+    })
 }
 
 /// Walks a folder depth first in name order, skipping hidden folders and never following links.
@@ -180,6 +190,31 @@ mod tests {
         fs::write(folder.path().join("Plan.md"), "#").unwrap();
 
         let documents = documents_in_folders(&[display_path_of(&folder)], &access);
+
+        assert_eq!(names_of(&documents), vec!["Plan.md"]);
+    }
+
+    #[test]
+    fn find_in_a_folder_inside_the_notes_app_folder_lists_nothing_from_it() {
+        let (folder, access) = granted_folder();
+        let app_folder = folder.path().join(".mdx-notes");
+        let section = app_folder.join("protected").join("notes");
+        let trash_entry = app_folder.join("trash").join("entry-1");
+        fs::create_dir_all(&section).unwrap();
+        fs::create_dir_all(&trash_entry).unwrap();
+        fs::write(section.join("Bank details.md"), "4821").unwrap();
+        fs::write(trash_entry.join("Deleted plan.md"), "#").unwrap();
+        fs::write(folder.path().join("Plan.md"), "#").unwrap();
+        let chosen_folders = [
+            folder.path().to_path_buf(),
+            app_folder,
+            section.join(".."),
+            section,
+            trash_entry,
+        ]
+        .map(|path| path.to_string_lossy().into_owned());
+
+        let documents = documents_in_folders(&chosen_folders, &access);
 
         assert_eq!(names_of(&documents), vec!["Plan.md"]);
     }
