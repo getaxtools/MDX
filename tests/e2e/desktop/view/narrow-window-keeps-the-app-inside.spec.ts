@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTranslator } from '@mdx/i18n';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { PromptInjectionPanelPage } from '../../pages/PromptInjectionPanelPage';
 import { DesktopApp } from '../../support/DesktopApp';
@@ -10,15 +11,24 @@ const NARROWER_WINDOW_WIDTH_PX = 600;
 const WINDOW_HEIGHT_PX = 800;
 const WINDOW_SIZE_TOLERANCE_PX = 2;
 const MINIMUM_TARGET_SIZE_PX = 24;
+const STATUS_BAR = `footer[aria-label="${createTranslator().translate('statusBar.label')}"]`;
 
 function widthBeyondTheWindowPx(): number {
   const root = document.documentElement;
   return root.scrollWidth - root.clientWidth;
 }
 
-function shortestStatusBarButtonPx(): number {
-  const buttons = [...document.querySelectorAll('footer button')];
+function shortestStatusBarButtonPx(statusBarSelector: string): number {
+  const buttons = [...document.querySelectorAll(`${statusBarSelector} button`)];
+  if (buttons.length === 0) return 0;
   return Math.min(...buttons.map((button) => button.getBoundingClientRect().height));
+}
+
+function isLastStatusBarButtonOnALowerRow(statusBarSelector: string): boolean {
+  const buttons = [...document.querySelectorAll(`${statusBarSelector} button`)];
+  const first = buttons.at(0)?.getBoundingClientRect();
+  const last = buttons.at(-1)?.getBoundingClientRect();
+  return first !== undefined && last !== undefined && last.top >= first.bottom;
 }
 
 describe('a narrow window', () => {
@@ -61,7 +71,8 @@ describe('a narrow window', () => {
     await mainWindow.openEditor();
 
     expect(await app.browser.execute(widthBeyondTheWindowPx)).toBe(0);
-    expect(await app.browser.execute(shortestStatusBarButtonPx)).toBeGreaterThanOrEqual(
+    expect(await app.browser.execute(isLastStatusBarButtonOnALowerRow, STATUS_BAR)).toBe(true);
+    expect(await app.browser.execute(shortestStatusBarButtonPx, STATUS_BAR)).toBeGreaterThanOrEqual(
       MINIMUM_TARGET_SIZE_PX,
     );
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);
