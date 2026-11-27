@@ -38,14 +38,10 @@ describe('EquationEditorHost', () => {
         onCancel: vi.fn(),
       };
       const { rerender } = render(EquationEditorHost, props);
-      const firstKind = await screen.findByRole<HTMLInputElement>(
-        'radio',
-        { name: 'Inline' },
-        LAZY_LOAD_WAIT,
-      );
-      const wasInlineFirst = firstKind.checked;
+      const firstKind = await screen.findByRole('button', { name: 'Inline' }, LAZY_LOAD_WAIT);
+      const wasInlineFirst = firstKind.getAttribute('aria-pressed') === 'true';
 
-      await userEvent.click(screen.getByRole('radio', { name: 'Display' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Display' }));
       await userEvent.click(screen.getByRole('button', { name: 'Insert' }));
       await rerender({ ...props, request: undefined });
       await rerender({ ...props, request: newFormulaRequest() });
@@ -53,8 +49,8 @@ describe('EquationEditorHost', () => {
       expect(wasInlineFirst).toBe(true);
       expect(onInsert).toHaveBeenCalledWith({ from: 0, to: 0, original: '' }, { tex: 'x', kind: 'display' });
       expect(
-        (await screen.findByRole<HTMLInputElement>('radio', { name: 'Display' }, LAZY_LOAD_WAIT)).checked,
-      ).toBe(true);
+        (await screen.findByRole('button', { name: 'Display' }, LAZY_LOAD_WAIT)).getAttribute('aria-pressed'),
+      ).toBe('true');
     },
     LAZY_LOAD_TEST_TIMEOUT_MS,
   );

@@ -44,7 +44,7 @@ describe('the Visual tab', () => {
     await mainWindow.pressShortcut('Alt+=');
     await app.browser.$(EQUATION_DIALOG).waitForDisplayed();
     await mainWindow.typeInFocusedField('x^2');
-    await mainWindow.pressWithPointer(app.browser.$('[role="tab"][aria-controls="equation-panel-visual"]'));
+    await mainWindow.pressWithPointer(app.browser.$('button[aria-controls="equation-panel-visual"]'));
     await app.browser.$('#equation-panel-visual math-field').waitForDisplayed();
     await app.browser.waitUntil(async () =>
       app.browser.execute(() => document.activeElement?.localName === 'math-field'),

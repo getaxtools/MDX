@@ -149,23 +149,6 @@
     else if (visualState === 'notLoaded' && visualParent) await openVisualEditor(visualParent);
   }
 
-  /** The arrow keys, Home and End move between the source tabs, as in any tab list. */
-  function moveBetweenTabs(event: KeyboardEvent) {
-    const index = SOURCE_TABS.indexOf(activeTab);
-    const moves: Record<string, number> = {
-      ArrowLeft: index - 1,
-      ArrowRight: index + 1,
-      Home: 0,
-      End: SOURCE_TABS.length - 1,
-    };
-    const target = moves[event.key];
-    if (target === undefined) return;
-    event.preventDefault();
-    const tab = SOURCE_TABS[(target + SOURCE_TABS.length) % SOURCE_TABS.length] ?? 'tex';
-    dialogElement?.querySelector<HTMLElement>(`#equation-tab-${tab}`)?.focus();
-    void showTab(tab);
-  }
-
   function chooseKind(chosen: FormulaKind) {
     kind = chosen;
     refusal = undefined;
@@ -261,38 +244,35 @@
   onkeydown={handleKeydown}
 >
   <h2 id={TITLE_ID}>{translator.translate('equation.title')}</h2>
-  <div class="kinds" role="radiogroup" aria-label={translator.translate('equation.kind')}>
-    {#each ['inline', 'display'] as const as choice (choice)}
-      <label>
-        <input
-          type="radio"
-          name="equation-kind"
-          checked={kind === choice}
+  <div class="choices">
+    <div class="segments" role="group" aria-label={translator.translate('equation.sourceTabs')}>
+      {#each SOURCE_TABS as tab (tab)}
+        <button
+          id="equation-tab-{tab}"
+          aria-pressed={activeTab === tab}
+          aria-controls="equation-panel-{tab}"
+          onclick={() => void showTab(tab)}
+        >
+          {translator.translate(tab === 'tex' ? 'equation.tab.tex' : 'equation.tab.visual')}
+        </button>
+      {/each}
+    </div>
+    <div class="segments" role="group" aria-label={translator.translate('equation.kind')}>
+      {#each ['inline', 'display'] as const as choice (choice)}
+        <button
+          aria-pressed={kind === choice}
           disabled={request.isExisting}
-          onchange={() => chooseKind(choice)}
-        />
-        {translator.translate(choice === 'inline' ? 'equation.inline' : 'equation.display')}
-      </label>
-    {/each}
-  </div>
-  <div class="tabs" role="tablist" aria-label={translator.translate('equation.sourceTabs')}>
-    {#each SOURCE_TABS as tab (tab)}
-      <button
-        id="equation-tab-{tab}"
-        role="tab"
-        aria-selected={activeTab === tab}
-        aria-controls="equation-panel-{tab}"
-        tabindex={activeTab === tab ? 0 : -1}
-        onclick={() => void showTab(tab)}
-        onkeydown={moveBetweenTabs}
-      >
-        {translator.translate(tab === 'tex' ? 'equation.tab.tex' : 'equation.tab.visual')}
-      </button>
-    {/each}
+          onclick={() => chooseKind(choice)}
+        >
+          {translator.translate(choice === 'inline' ? 'equation.inline' : 'equation.display')}
+        </button>
+      {/each}
+    </div>
   </div>
   <div
     id="equation-panel-tex"
-    role="tabpanel"
+    class="panel"
+    role="group"
     aria-labelledby="equation-tab-tex"
     hidden={activeTab !== 'tex'}
   >
@@ -300,7 +280,8 @@
   </div>
   <div
     id="equation-panel-visual"
-    role="tabpanel"
+    class="panel"
+    role="group"
     aria-labelledby="equation-tab-visual"
     aria-busy={visualState === 'loading'}
     hidden={activeTab !== 'visual'}
@@ -382,43 +363,37 @@
     font-weight: 600;
   }
 
-  .kinds,
   .tools {
     display: flex;
     align-items: center;
     gap: var(--space-4);
   }
 
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+  }
+
+  .segments {
+    display: flex;
+    gap: 2px;
+    padding: var(--island-padding);
+    border: 1px solid var(--color-border);
+    border-radius: var(--island-radius);
+  }
+
   .tools button {
     margin-inline-start: auto;
   }
 
-  .tabs {
-    display: flex;
-    gap: var(--space-1);
-    border-bottom: 1px solid var(--color-border);
-  }
-
-  .tabs button {
-    height: 28px;
-    border: none;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .tabs button[aria-selected='true'] {
-    border-bottom-color: var(--color-accent);
-    font-weight: 600;
-  }
-
-  [role='tabpanel'] {
+  .panel {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
   }
 
-  [role='tabpanel'][hidden] {
+  .panel[hidden] {
     display: none;
   }
 
@@ -516,9 +491,54 @@
     outline: 2px solid var(--color-focus);
   }
 
+  .segments button {
+    height: var(--island-button-size);
+    padding: 0 var(--space-3);
+    border-color: transparent;
+    border-radius: var(--island-button-radius);
+    background: none;
+    color: var(--color-text-secondary);
+  }
+
+  .segments button:hover:not(:disabled, [aria-pressed='true']) {
+    color: var(--color-text);
+  }
+
+  .segments button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .segments button[aria-pressed='true'] {
+    border-color: var(--color-accent);
+    background: var(--color-surface-selected);
+    color: var(--color-accent);
+  }
+
+  .segments button:disabled {
+    color: var(--color-text-tertiary);
+  }
+
   @media (forced-colors: active) {
     .problem {
       color: CanvasText;
+    }
+
+    .segments button[aria-pressed='true'],
+    .segments button[aria-pressed='true']:hover:not(:disabled) {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .segments button[aria-pressed='true']:focus-visible {
+      outline-color: HighlightText;
+    }
+
+    .segments button[aria-pressed='true']:disabled {
+      border-color: GrayText;
+      background: Canvas;
+      color: GrayText;
     }
   }
 </style>

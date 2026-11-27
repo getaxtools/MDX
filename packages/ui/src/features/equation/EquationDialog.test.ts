@@ -87,7 +87,7 @@ describe('EquationDialog', () => {
     });
     await vi.waitFor(() => expect(status.textContent).not.toBe(''));
 
-    await userEvent.click(screen.getByRole('radio', { name: 'Display' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Display' }));
     await new Promise((resolve) => setTimeout(resolve, 100));
 
     expect(screen.getByText(/^Error at character 9:/)).toBeTruthy();
@@ -119,7 +119,7 @@ describe('EquationDialog', () => {
     const { onInsert } = renderDialog({ ...NEW_INLINE, source: '\\pi r^2' });
 
     await userEvent.keyboard('{Enter}');
-    await userEvent.click(screen.getByRole('radio', { name: 'Display' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Display' }));
     screen.getByRole('textbox', { name: 'TeX source' }).focus();
     await userEvent.keyboard('{Control>}{Enter}{/Control}');
 
@@ -132,8 +132,8 @@ describe('EquationDialog', () => {
   it('a formula already in the text keeps its kind', () => {
     renderDialog({ ...NEW_INLINE, source: 'x', kind: 'display', isExisting: true });
 
-    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Display' }).checked).toBe(true);
-    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Inline' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Display' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Inline' }).disabled).toBe(true);
   });
 
   it('the dialog does not cover the edited line', () => {
@@ -150,7 +150,39 @@ describe('EquationDialog', () => {
 
     await userEvent.tab();
 
-    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Inline' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'TeX' }));
+  });
+
+  it('TeX / Visual and Inline / Display are segmented controls in one row above the fields', () => {
+    const { source } = renderDialog();
+    const sourceChoice = screen.getByRole('group', { name: 'Formula source' });
+    const kindChoice = screen.getByRole('group', { name: 'Formula kind' });
+    const pressedStates = (group: HTMLElement) =>
+      [...group.querySelectorAll('button')].map((button) => [
+        button.textContent.trim(),
+        button.getAttribute('aria-pressed'),
+      ]);
+
+    expect(pressedStates(sourceChoice)).toEqual([
+      ['TeX', 'true'],
+      ['Visual', 'false'],
+    ]);
+    expect(pressedStates(kindChoice)).toEqual([
+      ['Inline', 'true'],
+      ['Display', 'false'],
+    ]);
+    expect(sourceChoice.parentElement).toBe(kindChoice.parentElement);
+    expect(sourceChoice.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('choosing Display presses it and releases Inline', async () => {
+    const { onKindChange } = renderDialog();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Display' }));
+
+    expect(screen.getByRole('button', { name: 'Display' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Inline' }).getAttribute('aria-pressed')).toBe('false');
+    expect(onKindChange).toHaveBeenCalledWith('display');
   });
 
   it('a suggestion has a name and a preview', async () => {

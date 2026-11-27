@@ -74,21 +74,21 @@ describe('the Visual tab', () => {
   it('the visual chunk is not loaded until the tab opens', async () => {
     const visual = fakeVisualEditor();
     renderDialog(visual.load);
-    await userEvent.click(screen.getByRole('tab', { name: 'TeX' }));
+    await userEvent.click(screen.getByRole('button', { name: 'TeX' }));
     const loadsBeforeOpening = visual.load.mock.calls.length;
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Visual' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Visual' }));
 
     expect(loadsBeforeOpening).toBe(0);
     await vi.waitFor(() => expect(visual.shown.focus).toHaveBeenCalledOnce());
     expect(visual.load).toHaveBeenCalledOnce();
-    expect(screen.getByRole('tab', { name: 'Visual' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Visual' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('an edit in either field updates the other once', async () => {
     const visual = fakeVisualEditor();
     const { source } = renderDialog(visual.load);
-    await userEvent.click(screen.getByRole('tab', { name: 'Visual' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Visual' }));
     await vi.waitFor(() => expect(visual.shown.focus).toHaveBeenCalled());
     visual.shown.setTex.mockClear();
 
@@ -111,7 +111,7 @@ describe('the Visual tab', () => {
   it('on-screen keyboard stays hidden until asked', async () => {
     const visual = fakeVisualEditor();
     renderDialog(visual.load);
-    await userEvent.click(screen.getByRole('tab', { name: 'Visual' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Visual' }));
     await vi.waitFor(() => expect(visual.shown.focus).toHaveBeenCalled());
     const isShownBeforeAsking = visual.shown.showKeyboard.mock.calls.length > 0;
 
@@ -121,24 +121,24 @@ describe('the Visual tab', () => {
     expect(visual.shown.showKeyboard).toHaveBeenCalledOnce();
   });
 
-  it('the arrow keys move between the tabs', async () => {
+  it('TeX and Visual are each a Tab stop', async () => {
     const visual = fakeVisualEditor();
     renderDialog(visual.load);
-    screen.getByRole('tab', { name: 'TeX' }).focus();
+    screen.getByRole('button', { name: 'TeX' }).focus();
 
-    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.tab();
 
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Visual' }));
-    expect(screen.getByRole('tab', { name: 'Visual' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Visual' }));
+    expect(visual.load).not.toHaveBeenCalled();
   });
 
   it('a visual editor that cannot load says so and the TeX field still works', async () => {
     renderDialog(() => Promise.reject(new Error('The chunk did not load')));
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Visual' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Visual' }));
 
     await vi.waitFor(() => expect(screen.getByText('The visual editor could not be loaded.')).toBeTruthy());
-    await userEvent.click(screen.getByRole('tab', { name: 'TeX' }));
+    await userEvent.click(screen.getByRole('button', { name: 'TeX' }));
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'TeX source' }));
   });
 });
