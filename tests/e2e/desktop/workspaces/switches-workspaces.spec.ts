@@ -99,4 +99,19 @@ describe('switching workspaces', () => {
     await runFromPalette('Workspace: Default');
     await mainWindow.waitForTabs(['release-notes.md']);
   });
+
+  it('keeps the matched letters of the chosen workspace readable in the dark theme', async () => {
+    await runFromPalette('Theme: Dark');
+    await app.browser.waitUntil(async () =>
+      app.browser.execute(() => document.documentElement.dataset.theme === 'dark'),
+    );
+
+    await mainWindow.pressShortcut('Ctrl+Alt+W');
+    const filter = app.browser.$('input[aria-label="Filter workspaces"]');
+    await filter.waitForDisplayed();
+    await filter.setValue('def');
+
+    await app.browser.$('[role="option"][aria-selected="true"] mark').waitForExist();
+    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+  });
 });
