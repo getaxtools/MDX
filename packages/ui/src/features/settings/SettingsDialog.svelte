@@ -14,6 +14,7 @@
   import {
     DEFAULT_NOTES_SETTINGS,
     EMPTY_SNIPPET_LIBRARY,
+    matchesQuery,
     type NotesSettings,
     type SnippetLibrary,
   } from '@mdx/core';
@@ -21,7 +22,6 @@
   import {
     SETTING_SECTIONS,
     descriptionKeyOf,
-    matchesQuery,
     matchingSettings,
     type ChoiceSetting,
     type SettingDefinition,

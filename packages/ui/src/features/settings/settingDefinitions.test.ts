@@ -5,7 +5,6 @@ import { applyViewCommand, isViewCommand } from '../view/viewCommands';
 import {
   SETTING_DEFINITIONS,
   descriptionKeyOf,
-  matchesQuery,
   matchingSettings,
   type SettingDefinition,
 } from './settingDefinitions';
@@ -131,11 +130,6 @@ describe('matchingSettings', () => {
   it('needs every word of the query to match', () => {
     expect(idsFor('reading width')).toEqual(['readingWidth']);
     expect(idsFor('reading banana')).toEqual([]);
-  });
-
-  it('matches any text against every word of a query', () => {
-    expect(matchesQuery('clear data', 'Privacy: Clear All Data')).toBe(true);
-    expect(matchesQuery('clear cache', 'Privacy: Clear All Data')).toBe(false);
   });
 
   it('finds the workspace kind settings and the wheel keys by searching for control wheel', () => {

@@ -3,6 +3,7 @@ import {
   CTRL_WHEEL_ACTIONS,
   isSidebarViewShown,
   KIND_SWITCHERS,
+  matchesQuery,
   READING_WIDTHS,
   THEME_PREFERENCES,
   TYPOGRAPHIES,
@@ -452,13 +453,6 @@ export function matchingSettings(query: string, translator: Translator): Setting
   return SETTING_DEFINITIONS.filter((setting) => matchesQuery(query, searchableTextOf(setting, translator)));
 }
 
-/** True when the text contains every word of the query, ignoring case and accents. */
-export function matchesQuery(query: string, text: string): boolean {
-  const words = foldForSearch(query).split(/\s+/u).filter(Boolean);
-  const searchable = foldForSearch(text);
-  return words.every((word) => searchable.includes(word));
-}
-
 /** The description shown now, which may follow another setting. */
 export function descriptionKeyOf(setting: SettingDefinition, settings: ViewSettings): MessageKey {
   return setting.descriptionKeyIn?.(settings) ?? setting.descriptionKey;
@@ -477,10 +471,4 @@ function extraSearchableTextOf(setting: SettingDefinition, translator: Translato
   if (setting.kind === 'choice') return setting.choices(translator).map((choice) => choice.label);
   if (setting.kind === 'action') return [translator.translate(setting.buttonLabelKey)];
   return [];
-}
-
-const COMBINING_MARKS = /\p{M}/gu;
-
-function foldForSearch(text: string): string {
-  return text.normalize('NFD').replace(COMBINING_MARKS, '').toLocaleLowerCase();
 }

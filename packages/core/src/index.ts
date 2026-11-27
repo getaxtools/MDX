@@ -138,6 +138,7 @@ export { withDocumentLineBreaks, withUnixLineBreaks } from './documents/lineEndi
 export { parseSpreadsheetCells } from './tables/parseSpreadsheetCells';
 export { toMarkdownTable, type MarkdownTableOptions } from './tables/toMarkdownTable';
 export { fuzzyMatch, rankByFuzzyMatch, type FuzzyMatch } from './search/fuzzyMatch';
+export { matchesQuery } from './search/matchesQuery';
 export {
   MAX_NAVIGATION_ENTRIES,
   NavigationHistory,
