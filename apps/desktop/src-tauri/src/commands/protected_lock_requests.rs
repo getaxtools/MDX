@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::app_windows::OpenWindows;
 use crate::commands::documents::run_blocking;
@@ -96,22 +96,19 @@ impl LockRequests {
 }
 
 /// Asks every window to save its unsaved edits of these sections' notes and waits for the answers.
-pub async fn save_everywhere_before_lock(
-    window: &WebviewWindow,
-    location_keys: Vec<String>,
-) -> bool {
+pub async fn save_everywhere_before_lock(app: &AppHandle, location_keys: Vec<String>) -> bool {
     if location_keys.is_empty() {
         return true;
     }
-    let labels = window.state::<Arc<OpenWindows>>().labels();
-    let requests = Arc::clone(&window.state::<Arc<LockRequests>>());
+    let labels = app.state::<Arc<OpenWindows>>().labels();
+    let requests = Arc::clone(&app.state::<Arc<LockRequests>>());
     let (request_id, all_answered) = requests.begin(labels.clone());
     let request = LockRequest {
         request_id,
         location_keys,
     };
     for label in &labels {
-        let _ = window.emit_to(
+        let _ = app.emit_to(
             label.as_str(),
             PROTECTED_NOTES_LOCK_REQUESTED_EVENT,
             request.clone(),
@@ -130,7 +127,8 @@ pub async fn protected_save_before_lock(
     window: WebviewWindow,
 ) -> Answer<LockReadiness> {
     let location_key = location_key_of_shown_section(&window, &location)?;
-    let is_everything_saved = save_everywhere_before_lock(&window, vec![location_key]).await;
+    let is_everything_saved =
+        save_everywhere_before_lock(window.app_handle(), vec![location_key]).await;
     Ok(LockReadiness {
         is_everything_saved,
     })

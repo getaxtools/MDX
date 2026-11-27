@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, Rw
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use zeroize::Zeroizing;
 
 use crate::app_windows::OpenWindows;
@@ -204,7 +204,7 @@ pub trait WindowEmitter {
     fn emit_to_window(&self, label: &str, locked: &LockedSections);
 }
 
-impl WindowEmitter for WebviewWindow {
+impl WindowEmitter for AppHandle {
     fn emit_to_window(&self, label: &str, locked: &LockedSections) {
         let _ = self.emit_to(label, PROTECTED_NOTES_LOCKED_EVENT, locked.clone());
     }
@@ -225,9 +225,17 @@ pub fn broadcast_locked(
     }
 }
 
-fn broadcast_from(window: &WebviewWindow, location_keys: Vec<String>) {
-    let labels = window.state::<Arc<OpenWindows>>().labels();
-    broadcast_locked(window, &labels, location_keys);
+fn broadcast_from(app: &AppHandle, location_keys: Vec<String>) {
+    let labels = app.state::<Arc<OpenWindows>>().labels();
+    broadcast_locked(app, &labels, location_keys);
+}
+
+/// Locks every section once every window has saved what it could of their notes; edits a window
+/// could not save are lost and that window says so.
+pub async fn lock_every_section(app: &AppHandle) {
+    let notes = Arc::clone(&app.state::<Arc<ProtectedNotes>>());
+    save_everywhere_before_lock(app, notes.unlocked_location_keys()).await;
+    broadcast_from(app, notes.lock_all());
 }
 
 /// Why a protected section command failed, as a code only: never a key, a title or any note text.
@@ -1144,14 +1152,10 @@ pub async fn protected_new_recovery_key(
     run_blocking(move || state.new_recovery_key(&place, &password)).await?
 }
 
-/// Locks every section, as on sleep, a Windows session lock or quit, once every window has saved
-/// what it could of their notes; edits a window could not save are lost and that window says so.
+/// Locks every section, as on sleep, a Windows session lock or quit.
 #[tauri::command]
 pub async fn protected_lock_all(window: WebviewWindow) -> Answer<()> {
-    let unlocked = state_of(&window).unlocked_location_keys();
-    save_everywhere_before_lock(&window, unlocked).await;
-    let locked = state_of(&window).lock_all();
-    broadcast_from(&window, locked);
+    lock_every_section(window.app_handle()).await;
     Ok(())
 }
 
@@ -1187,7 +1191,7 @@ pub async fn protected_forget_this_pc(location: String, window: WebviewWindow) -
 pub async fn protected_lock(location: String, window: WebviewWindow) -> Answer<()> {
     let place = section_place(&window, &location)?;
     if state_of(&window).lock(&place) {
-        broadcast_from(&window, vec![place.location_key]);
+        broadcast_from(window.app_handle(), vec![place.location_key]);
     }
     Ok(())
 }
