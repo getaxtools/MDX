@@ -681,7 +681,7 @@
               {translator}
               onRun={runToolboxAction}
               onToggleEditingMode={() => void controller.execute({ kind: 'toggleEditingMode' })}
-              onReturnToEditor={() => shownEditor?.focus()}
+              onReturnToEditor={() => createdEditor?.focus()}
             />
           {/if}
         {/if}

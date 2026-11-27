@@ -616,6 +616,21 @@ describe('ViewerApp', () => {
     expect(source.contains(document.activeElement)).toBe(true);
   });
 
+  it('a toolbar menu choice while the editor is still starting returns the focus to the editor', async () => {
+    await renderViewer([GUIDE]);
+    await screen.findByRole('heading', { name: 'Guide' });
+    const heldFrames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((frame) => heldFrames.push(frame));
+
+    await userEvent.keyboard('{Control>}e{/Control}');
+    const source = await screen.findByRole('textbox', { name: 'Source of Guide.md' });
+    await userEvent.click(screen.getByRole('button', { name: /^Text style/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Heading 3/ }));
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(source.contains(document.activeElement)).toBe(true);
+  });
+
   it('hides and shows the Explorer with Ctrl+Shift+E', async () => {
     await renderViewer();
     await screen.findByRole('navigation', { name: 'Explorer' });
