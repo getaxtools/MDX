@@ -224,9 +224,11 @@
     margin-inline: var(--space-2);
   }
 
+  /* The accent on its own tint falls below 4.5:1 in the dark theme, so the label keeps the text colour. */
   .hidden-characters[aria-pressed='true'] {
+    border-color: var(--color-accent);
     background: var(--color-surface-selected);
-    color: var(--color-accent);
+    color: var(--color-text);
   }
 
   button:focus-visible,

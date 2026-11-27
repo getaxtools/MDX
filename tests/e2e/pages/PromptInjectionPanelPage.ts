@@ -51,6 +51,11 @@ export class PromptInjectionPanelPage {
     await this.mainWindow.pressShortcut('Enter');
   }
 
+  async isHiddenCharactersTogglePressed(): Promise<boolean> {
+    const name = translator.translate('promptInjection.hiddenCharacters.panelToggle');
+    return (await this.panel().$(`button=${name}`).getAttribute('aria-pressed')) === 'true';
+  }
+
   /** The accessible names of the hidden character markers in the rendered document. */
   async previewMarkerNames(): Promise<string[]> {
     return this.browser.execute(() =>

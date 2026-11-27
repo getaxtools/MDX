@@ -29,6 +29,26 @@ describe('Show hidden characters', () => {
     workspace.remove();
   });
 
+  it('keeps the pressed toggle in the panel readable in the dark theme', async () => {
+    app = await DesktopApp.launch({ workspace, documentFileNames: [DOCUMENT] });
+    const mainWindow = new MainWindowPage(app.browser);
+    const panel = new PromptInjectionPanelPage(app.browser);
+    await mainWindow.waitForDocumentHeading('Joined letters');
+    await mainWindow.searchInCommandPalette('>theme dark');
+    await mainWindow.waitForCommandPaletteOption('Theme: Dark');
+    await mainWindow.pressShortcut('Enter');
+    await app.browser.waitUntil(async () =>
+      app.browser.execute(() => document.documentElement.dataset.theme === 'dark'),
+    );
+
+    await panel.runCheckFromCommandPalette();
+    await panel.toggleHiddenCharactersFromCommandPalette();
+
+    await app.browser.waitUntil(async () => (await panel.previewMarkerNames()).length > 0);
+    await app.browser.waitUntil(async () => panel.isHiddenCharactersTogglePressed());
+    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+  });
+
   it('draws markers in the preview and the editor, and stays on after a restart', async () => {
     app = await DesktopApp.launch({ workspace, documentFileNames: [DOCUMENT] });
     let mainWindow = new MainWindowPage(app.browser);
