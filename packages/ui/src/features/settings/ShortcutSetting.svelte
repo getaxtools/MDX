@@ -195,4 +195,17 @@
     font-size: var(--text-size-small);
     white-space: nowrap;
   }
+
+  @media (forced-colors: active) {
+    button[aria-pressed='true'] {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    button[aria-pressed='true']:focus-visible {
+      outline-color: CanvasText;
+    }
+  }
 </style>
