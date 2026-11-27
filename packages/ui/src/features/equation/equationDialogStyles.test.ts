@@ -36,11 +36,12 @@ describe('Equation dialog styles', () => {
     expect(declarationsOf('.equation-dialog')).toMatch(/box-sizing: border-box;/);
   });
 
-  it('a pressed choice shows by fill and accent border', () => {
+  it('a pressed choice shows by fill and accent border, its label in the text colour', () => {
     const pressed = declarationsOf(".segments button[aria-pressed='true']");
 
     expect(pressed).toMatch(/background: var\(--color-surface-selected\);/);
     expect(pressed).toMatch(/border-color: var\(--color-accent\);/);
+    expect(pressed).toMatch(/\n\s*color: var\(--color-text\);/);
   });
 
   it('a pressed choice keeps its fill under the pointer', () => {
@@ -51,7 +52,7 @@ describe('Equation dialog styles', () => {
     expect(pressedAt).toBeGreaterThan(hoveredAt);
   });
 
-  it('a pressed choice keeps its accent text under the pointer', () => {
+  it('a pressed choice keeps its label colour under the pointer', () => {
     const hoveredChoice = declarationsOf(".segments button:hover:not(:disabled, [aria-pressed='true'])");
 
     expect(hoveredChoice).toMatch(/color: var\(--color-text\);/);

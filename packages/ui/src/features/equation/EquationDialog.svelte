@@ -573,10 +573,11 @@
     outline-offset: -2px;
   }
 
+  /* The accent on its own tint falls below 4.5:1 in the dark themes, so the label keeps the text colour. */
   .segments button[aria-pressed='true'] {
     border-color: var(--color-accent);
     background: var(--color-surface-selected);
-    color: var(--color-accent);
+    color: var(--color-text);
   }
 
   .segments button:disabled {
