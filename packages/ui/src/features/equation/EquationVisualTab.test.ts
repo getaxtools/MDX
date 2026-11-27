@@ -95,7 +95,6 @@ describe('the Visual tab', () => {
     visual.editVisually('x^3');
     const callsAfterTheVisualEdit = visual.shown.setTex.mock.calls.length;
     const sourceAfterTheVisualEdit = source.textContent;
-    await userEvent.click(screen.getByRole('button', { name: 'Templates' }));
     const quadratic = await screen.findByRole('gridcell', { name: 'Quadratic formula' });
     quadratic.focus();
     await userEvent.keyboard('{Enter}');

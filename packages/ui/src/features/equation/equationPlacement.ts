@@ -8,12 +8,16 @@ export interface BoxSize {
 export interface DialogPlacement {
   readonly top: number;
   readonly left: number;
+  /** Set when the dialog is taller than the room beside the edited lines, so it scrolls inside. */
+  readonly maxHeight?: number;
 }
 
 /** Room between the edited lines and the dialog, and between the dialog and the window's edges. */
 const GAP_PX = 8;
 /** Without edited lines to avoid, the dialog sits a third of the way down. */
 const TOP_FRACTION_WITHOUT_LINES = 3;
+/** Shorter than this, a dialog scrolling inside shows too little to work in, so it covers the lines instead. */
+const SMALLEST_SHORTENED_HEIGHT_PX = 240;
 
 function clamp(value: number, smallest: number, largest: number): number {
   return Math.min(Math.max(value, smallest), Math.max(smallest, largest));
@@ -21,7 +25,8 @@ function clamp(value: number, smallest: number, largest: number): number {
 
 /**
  * Below the edited lines when the dialog fits there, else above them; when it fits on neither side,
- * on the side with more room, kept inside the window.
+ * on the side with more room, shortened to that room so it never covers the lines. When neither side
+ * leaves a usable room, it stays inside the window and covers the lines.
  */
 export function equationDialogPlacement(
   lines: EditedLinesBox | undefined,
@@ -41,6 +46,12 @@ export function equationDialogPlacement(
   const above = lines.top - GAP_PX - dialog.height;
   if (below <= lowestTop) return { top: below, left };
   if (above >= GAP_PX) return { top: above, left };
-  const isMoreRoomBelow = window.height - lines.bottom > lines.top;
-  return { top: clamp(isMoreRoomBelow ? below : above, GAP_PX, lowestTop), left };
+  const roomBelow = window.height - lines.bottom - 2 * GAP_PX;
+  const roomAbove = lines.top - 2 * GAP_PX;
+  const isMoreRoomBelow = roomBelow > roomAbove;
+  if (Math.max(roomBelow, roomAbove) < SMALLEST_SHORTENED_HEIGHT_PX) {
+    return { top: clamp(isMoreRoomBelow ? below : above, GAP_PX, lowestTop), left };
+  }
+  if (isMoreRoomBelow) return { top: below, left, maxHeight: roomBelow };
+  return { top: GAP_PX, left, maxHeight: roomAbove };
 }

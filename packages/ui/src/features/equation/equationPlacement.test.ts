@@ -23,12 +23,41 @@ describe('equation dialog placement', () => {
     expect(placement.left).toBe(WINDOW.width - DIALOG.width - 8);
   });
 
-  it('takes the side with more room when it fits on neither', () => {
+  it('takes the side with more room when it fits on neither, shortened to that room', () => {
     const tall = { width: 400, height: 500 };
 
     const placement = equationDialogPlacement({ top: 300, bottom: 340, left: 0 }, tall, WINDOW);
 
-    expect(placement.top).toBe(WINDOW.height - tall.height - 8);
+    expect(placement).toEqual({ top: 348, left: 8, maxHeight: 444 });
+  });
+
+  it('never covers the edited lines when it is taller than the room on either side', () => {
+    const tall = { width: 400, height: 500 };
+    const lines = { top: 480, bottom: 504, left: 0 };
+
+    const placement = equationDialogPlacement(lines, tall, WINDOW);
+    const bottom = placement.top + (placement.maxHeight ?? tall.height);
+
+    expect(placement.top).toBe(8);
+    expect(bottom).toBeLessThanOrEqual(lines.top - 8);
+  });
+
+  it('covers the edited lines rather than shrink to a sliver when neither side has usable room', () => {
+    const window = { width: 1000, height: 740 };
+    const tall = { width: 400, height: 510 };
+
+    const placement = equationDialogPlacement({ top: 40, bottom: 700, left: 0 }, tall, window);
+
+    expect(placement).toEqual({ top: 8, left: 8 });
+  });
+
+  it('stays inside the window when the edited lines run past both of its edges', () => {
+    const window = { width: 1000, height: 740 };
+    const tall = { width: 400, height: 510 };
+
+    const placement = equationDialogPlacement({ top: -50, bottom: 760, left: 0 }, tall, window);
+
+    expect(placement).toEqual({ top: window.height - tall.height - 8, left: 8 });
   });
 
   it('sits a third of the way down without edited lines', () => {

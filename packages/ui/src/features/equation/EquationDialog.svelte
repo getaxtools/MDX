@@ -9,7 +9,7 @@
   import type { Translator } from '@mdx/i18n';
   import { tick, untrack } from 'svelte';
   import { editorPhrases } from '../editing/editorPhrases';
-  import { equationDialogPlacement } from './equationPlacement';
+  import { equationDialogPlacement, type DialogPlacement } from './equationPlacement';
   import { EQUATION_TEMPLATE_GROUPS, type EquationTemplate } from './equationTemplates';
   import { FormulaPreviewer, type PreviewFormula, type ShownFormulaPreview } from './FormulaPreviewer';
   import {
@@ -61,18 +61,16 @@
   const TITLE_ID = 'equation-dialog-title';
   const PROBLEM_ID = 'equation-dialog-problem';
   const HINT_ID = 'equation-dialog-hint';
-  const GALLERY_ID = 'equation-dialog-templates';
   const SOURCE_TABS = ['tex', 'visual'] as const;
   type SourceTab = (typeof SOURCE_TABS)[number];
 
   let kind: FormulaKind = $state(untrack(() => request.kind ?? lastKind));
   let tex = $state(untrack(() => request.source));
   let shown: ShownFormulaPreview = $state({ html: undefined, problem: undefined });
-  let placement = $state({ top: 0, left: 0 });
+  let placement: DialogPlacement = $state({ top: 0, left: 0 });
   let dialogElement: HTMLElement | undefined = $state();
   let fieldParent: HTMLElement | undefined = $state();
   let field: FormulaField | undefined;
-  let isGalleryShown = $state(false);
   let isFractionOn = $state(untrack(() => isAutomaticFractionOn));
   let activeTab: SourceTab = $state('tex');
   let visualParent: HTMLElement | undefined = $state();
@@ -241,6 +239,7 @@
   tabindex="-1"
   style:top="{placement.top}px"
   style:left="{placement.left}px"
+  style:max-height={placement.maxHeight === undefined ? undefined : `${String(placement.maxHeight)}px`}
   onkeydown={handleKeydown}
 >
   <h2 id={TITLE_ID}>{translator.translate('equation.title')}</h2>
@@ -269,37 +268,40 @@
       {/each}
     </div>
   </div>
-  <div
-    id="equation-panel-tex"
-    class="panel"
-    role="group"
-    aria-labelledby="equation-tab-tex"
-    hidden={activeTab !== 'tex'}
-  >
-    <div class="source" bind:this={fieldParent}></div>
+  <div class="fields">
+    <div
+      id="equation-panel-tex"
+      class="panel"
+      role="group"
+      aria-labelledby="equation-tab-tex"
+      hidden={activeTab !== 'tex'}
+    >
+      <div class="source" bind:this={fieldParent}></div>
+    </div>
+    <div
+      id="equation-panel-visual"
+      class="panel"
+      role="group"
+      aria-labelledby="equation-tab-visual"
+      aria-busy={visualState === 'loading'}
+      hidden={activeTab !== 'visual'}
+    >
+      <div class="visual" bind:this={visualParent}></div>
+      {#if visualState === 'unavailable'}
+        <p class="problem">{translator.translate('equation.visual.unavailable')}</p>
+      {/if}
+      <button class="keyboard" disabled={!visual} onclick={() => visual?.showKeyboard()}>
+        {translator.translate('equation.visual.keyboard')}
+      </button>
+    </div>
+    <div class="preview" role="group" aria-label={translator.translate('equation.preview')}>
+      {#if shown.html}
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- the renderer typeset and sanitized it -->
+        {@html shown.html}
+      {/if}
+    </div>
   </div>
-  <div
-    id="equation-panel-visual"
-    class="panel"
-    role="group"
-    aria-labelledby="equation-tab-visual"
-    aria-busy={visualState === 'loading'}
-    hidden={activeTab !== 'visual'}
-  >
-    <div class="visual" bind:this={visualParent}></div>
-    {#if visualState === 'unavailable'}
-      <p class="problem">{translator.translate('equation.visual.unavailable')}</p>
-    {/if}
-    <button class="keyboard" disabled={!visual} onclick={() => visual?.showKeyboard()}>
-      {translator.translate('equation.visual.keyboard')}
-    </button>
-  </div>
-  <div class="preview" role="group" aria-label={translator.translate('equation.preview')}>
-    {#if shown.html}
-      <!-- eslint-disable-next-line svelte/no-at-html-tags -- the renderer typeset and sanitized it -->
-      {@html shown.html}
-    {/if}
-  </div>
+  <p class="problem" id={PROBLEM_ID}>{problemText}</p>
   <div class="tools">
     <label>
       <input
@@ -309,25 +311,13 @@
       />
       {translator.translate('equation.automaticFractions')}
     </label>
-    <button
-      aria-expanded={isGalleryShown}
-      aria-controls={GALLERY_ID}
-      onclick={() => (isGalleryShown = !isGalleryShown)}
-    >
-      {translator.translate('equation.templates')}
-    </button>
   </div>
-  {#if isGalleryShown}
-    <div id={GALLERY_ID}>
-      <TemplateGallery
-        groups={EQUATION_TEMPLATE_GROUPS}
-        {translator}
-        {previewFormula}
-        onChoose={chooseTemplate}
-      />
-    </div>
-  {/if}
-  <p class="problem" id={PROBLEM_ID}>{problemText}</p>
+  <TemplateGallery
+    groups={EQUATION_TEMPLATE_GROUPS}
+    {translator}
+    {previewFormula}
+    onChoose={chooseTemplate}
+  />
   <p class="announcement" role="status">{announcement}</p>
   <p class="hint" id={HINT_ID}>
     {translator.translate(kind === 'inline' ? 'equation.keysHintInline' : 'equation.keysHintDisplay')}
@@ -347,7 +337,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    width: min(32rem, calc(100vw - 2 * var(--space-2)));
+    box-sizing: border-box;
+    width: min(48rem, calc(100vw - 2 * var(--space-2)));
+    max-height: calc(100vh - 2 * var(--space-2));
+    overflow-y: auto;
+    container-type: inline-size;
     padding: var(--space-4);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-large);
@@ -383,8 +377,17 @@
     border-radius: var(--island-radius);
   }
 
-  .tools button {
-    margin-inline-start: auto;
+  .fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  /* A 640 px wide dialog, less its padding and border, since a container query measures the content box. */
+  @container (min-width: 606px) {
+    .fields {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
   }
 
   .panel {

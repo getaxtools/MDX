@@ -33,7 +33,6 @@ describe('the equation template gallery', () => {
     await mainWindow.pressShortcut('Ctrl+Shift+M');
     const equation = app.browser.$(EQUATION_DIALOG);
     await equation.waitForDisplayed();
-    await mainWindow.pressWithPointer(equation.$('button=Templates'));
     const firstTemplate = app.browser.$('[role="grid"] [role="gridcell"][title="Fraction"]');
     await firstTemplate.waitForDisplayed();
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);

@@ -1,7 +1,7 @@
 import type { FormulaEditRequest } from '@mdx/editor';
 import { createTranslator } from '@mdx/i18n';
 import type { FormulaPreview } from '@mdx/renderer';
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import EquationDialog from './EquationDialog.svelte';
@@ -144,6 +144,19 @@ describe('EquationDialog', () => {
     expect(Number.parseFloat(dialog.style.top)).toBeGreaterThanOrEqual(124);
   });
 
+  it('a dialog taller than the room beside the edited line is shortened instead of covering it', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 400, globalThis.innerHeight),
+    );
+
+    const { dialog } = renderDialog();
+
+    expect(Number.parseFloat(dialog.style.top)).toBeGreaterThanOrEqual(124);
+    expect(
+      Number.parseFloat(dialog.style.top) + Number.parseFloat(dialog.style.maxHeight),
+    ).toBeLessThanOrEqual(globalThis.innerHeight);
+  });
+
   it('Tab stays inside the dialog', async () => {
     renderDialog({ ...NEW_INLINE, source: 'x' });
     screen.getByRole('button', { name: 'Cancel' }).focus();
@@ -209,7 +222,6 @@ describe('EquationDialog', () => {
 
   it('choosing the quadratic formula puts its source in the field and the focus back there', async () => {
     renderDialog();
-    await userEvent.click(screen.getByRole('button', { name: 'Templates' }));
     const quadratic = await screen.findByRole('gridcell', { name: 'Quadratic formula' });
 
     quadratic.focus();
@@ -218,5 +230,30 @@ describe('EquationDialog', () => {
     const source = screen.getByRole('textbox', { name: 'TeX source' });
     expect(source.textContent).toBe(String.raw`x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}`);
     expect(source.contains(document.activeElement) || document.activeElement === source).toBe(true);
+  });
+
+  it('template tiles keep the keyboard model', async () => {
+    const { source } = renderDialog();
+    const tiles = within(screen.getByRole('grid', { name: 'Formula templates' })).getAllByRole('gridcell');
+    source.focus();
+
+    await userEvent.tab();
+    await userEvent.tab();
+    const reachedByTab = document.activeElement;
+    await userEvent.keyboard('{ArrowRight}');
+
+    expect(reachedByTab).toBe(tiles[0]);
+    expect(document.activeElement).toBe(tiles[1]);
+  });
+
+  it('the template tiles are one Tab stop', async () => {
+    renderDialog({ ...NEW_INLINE, source: 'x' });
+    const tiles = within(screen.getByRole('grid', { name: 'Formula templates' })).getAllByRole('gridcell');
+    tiles[0]?.focus();
+
+    await userEvent.tab();
+
+    expect(tiles.filter((tile) => tile.tabIndex === 0)).toHaveLength(1);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Insert' }));
   });
 });

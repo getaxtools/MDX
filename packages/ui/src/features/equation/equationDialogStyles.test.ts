@@ -14,6 +14,28 @@ function forcedColorsStyles(): string {
 }
 
 describe('Equation dialog styles', () => {
+  it('the source and the preview sit side by side at 640 px and stacked below it', () => {
+    const fields = declarationsOf('.fields');
+    const sideBySide =
+      /@container \(min-width: 606px\) \{\s*\.fields \{([^}]*)\}/.exec(DIALOG_STYLES)?.[1] ?? '';
+
+    expect(declarationsOf('.equation-dialog')).toMatch(/container-type: inline-size;/);
+    expect(fields).toMatch(/display: grid;/);
+    expect(fields).toMatch(/grid-template-columns: minmax\(0, 1fr\);/);
+    expect(sideBySide).toMatch(/grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/);
+  });
+
+  it('a dialog taller than the window scrolls inside it', () => {
+    const dialog = declarationsOf('.equation-dialog');
+
+    expect(dialog).toMatch(/max-height: calc\(100vh - 2 \* var\(--space-2\)\);/);
+    expect(dialog).toMatch(/overflow-y: auto;/);
+  });
+
+  it('its size includes the padding and border, as its placement measures the outer box', () => {
+    expect(declarationsOf('.equation-dialog')).toMatch(/box-sizing: border-box;/);
+  });
+
   it('a pressed choice shows by fill and accent border', () => {
     const pressed = declarationsOf(".segments button[aria-pressed='true']");
 
