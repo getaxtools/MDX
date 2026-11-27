@@ -61,6 +61,7 @@ function savedStateHolding(locations: readonly DocumentLocation[]): Record<strin
     },
     recentFiles: locations.map((location) => ({ location, isPinned: false, lastOpenedAtMs: 1_000 })),
     favourites: locations.map((location) => ({ location, kind: 'file' })),
+    explorerFolders: locations,
   };
 }
 
@@ -95,6 +96,15 @@ const FEATURES: Readonly<Record<string, (location: DocumentLocation) => readonly
       (entry) => entry.location.canonicalKey,
     );
   },
+  'explorer folders': (location) =>
+    ExplorerFolders.empty()
+      .add(location)
+      .folders()
+      .map((folder) => folder.canonicalKey),
+  'reading saved explorer folders': (location) =>
+    restoreAppState(savedStateHolding([PLAN, location]))
+      .explorerFolders.folders()
+      .map((folder) => folder.canonicalKey),
   'favourites read from a file': (location) =>
     parseFavourites(
       [

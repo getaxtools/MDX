@@ -24,6 +24,16 @@ describe('ExplorerFolders', () => {
     expect(namesOf(folders.remove(location('C:\\Specs').canonicalKey))).toEqual(['Notes']);
   });
 
+  it('never opens a protected section folder or a folder inside one', () => {
+    const folders = ExplorerFolders.fromFolders([
+      location('E:\\Notes\\.mdx-notes\\protected'),
+      location('E:\\Notes\\.MDX-NOTES\\Protected\\notes'),
+      location('E:\\Notes'),
+    ]);
+
+    expect(namesOf(folders)).toEqual(['Notes']);
+  });
+
   it(`stops at ${String(MAX_EXPLORER_FOLDERS)} folders`, () => {
     const paths = Array.from(
       { length: MAX_EXPLORER_FOLDERS + 1 },
