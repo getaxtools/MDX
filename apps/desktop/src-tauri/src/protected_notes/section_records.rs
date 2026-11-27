@@ -80,7 +80,7 @@ struct SavedRecords {
     this_pc_device_slots: BTreeMap<String, String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SavedRecord {
     manifest_revision: u64,
@@ -132,7 +132,8 @@ impl SectionRecords {
         }
     }
 
-    /// Notes what this PC has now seen of the section; a failure to write leaves the old record.
+    /// Notes what this PC has now seen of the section, writing only when that changed; a failure to
+    /// write leaves the old record.
     pub fn remember(&self, vault_id: &[u8; VAULT_ID_BYTES], seen: &SectionRecord) {
         let _one_at_a_time = self
             .one_at_a_time
@@ -142,14 +143,16 @@ impl SectionRecords {
             LoadedRecords::Readable(records) => records,
             LoadedRecords::SetAside => SavedRecords::default(),
         };
-        records.sections.insert(
-            hex_of(vault_id),
-            SavedRecord {
-                manifest_revision: seen.manifest_revision,
-                password_slots_hash: hex_of(&seen.password_slots_hash),
-                slot_ids: seen.slot_ids.clone(),
-            },
-        );
+        let vault = hex_of(vault_id);
+        let record = SavedRecord {
+            manifest_revision: seen.manifest_revision,
+            password_slots_hash: hex_of(&seen.password_slots_hash),
+            slot_ids: seen.slot_ids.clone(),
+        };
+        if records.sections.get(&vault) == Some(&record) {
+            return;
+        }
+        records.sections.insert(vault, record);
         self.save(&records);
     }
 
@@ -282,6 +285,52 @@ mod tests {
         assert_eq!(
             records.warning_for(&VAULT, &seen(5, 1, &["password"])),
             None
+        );
+    }
+
+    #[test]
+    fn remembering_what_this_pc_already_saw_leaves_the_records_file_untouched() {
+        let folder = tempfile::tempdir().unwrap();
+        let records = records_in(&folder);
+        let path = folder.path().join("protected-sections.json");
+        records.remember(&VAULT, &seen(5, 1, &["a"]));
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        // A rewrite is pretty-printed, so compact bytes left in place show none happened.
+        let compact = serde_json::to_vec(&saved).unwrap();
+        fs::write(&path, &compact).unwrap();
+
+        records.remember(&VAULT, &seen(5, 1, &["a"]));
+
+        assert_eq!(fs::read(&path).unwrap(), compact);
+    }
+
+    #[test]
+    fn a_changed_record_replaces_the_one_this_pc_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let records = records_in(&folder);
+        records.remember(&VAULT, &seen(5, 1, &["a"]));
+
+        records.remember(&VAULT, &seen(7, 1, &["a"]));
+
+        assert_eq!(
+            records.warning_for(&VAULT, &seen(6, 1, &["a"])),
+            Some(FolderWarning::OlderNotes)
+        );
+    }
+
+    #[test]
+    fn remembering_after_an_unreadable_records_file_was_set_aside_writes_a_new_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let records = records_in(&folder);
+        let path = folder.path().join("protected-sections.json");
+        fs::write(&path, b"not json").unwrap();
+
+        records.remember(&VAULT, &seen(5, 1, &["a"]));
+
+        assert!(path.exists());
+        assert_eq!(
+            records.warning_for(&VAULT, &seen(4, 1, &["a"])),
+            Some(FolderWarning::OlderNotes)
         );
     }
 
