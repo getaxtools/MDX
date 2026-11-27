@@ -5,11 +5,15 @@
   import ContextMenu from '../../components/ContextMenu.svelte';
   import type { ContextMenuRequest } from '../../components/ContextMenuItem';
   import { groupsThatFit, toolbarFocusAfter } from '../../components/toolbarKeyboard';
-  import { shortcutLabelFor, tooltipWithShortcut } from '../shortcuts/commandShortcuts';
+  import { tooltipWithShortcut } from '../shortcuts/commandShortcuts';
   import type { ViewerCommand } from '../viewer/viewerCommands';
   import {
     DOCUMENT_BUTTON_COMMANDS,
+    DOCUMENT_MODE_LABEL_KEYS,
+    DOCUMENT_MODES,
     DOCUMENT_TOOLBAR_ISLANDS,
+    documentButtonShortcut,
+    documentModeOf,
     isDocumentButton,
     moreOptionsItems,
     type DocumentToolbarActionId,
@@ -37,17 +41,11 @@
     | { readonly kind: 'moreOptions'; readonly position: ContextMenuRequest }
     | { readonly kind: 'viewOption'; readonly id: ViewOptionMenuId; readonly position: ContextMenuRequest };
 
-  const {
-    open: openCommand,
-    favourite: favouriteCommand,
-    editing: editingCommand,
-    previewBeside: previewBesideCommand,
-  } = DOCUMENT_BUTTON_COMMANDS;
+  const { open: openCommand, favourite: favouriteCommand } = DOCUMENT_BUTTON_COMMANDS;
 
   const openLabel = $derived(translator.translate('toolbar.open'));
   const favouriteLabel = $derived(translator.translate('favourites.toggle'));
-  const editingLabel = $derived(translator.translate(isEditing ? 'toolbar.preview' : 'toolbar.edit'));
-  const previewBesideLabel = $derived(translator.translate('toolbar.previewBeside'));
+  const shownMode = $derived(documentModeOf(isEditing, viewSettings.isPreviewBesideEditor));
   const moreLabel = $derived(translator.translate('toolbar.more'));
 
   let toolbar: HTMLElement | undefined = $state();
@@ -199,7 +197,7 @@
     <div class="island" data-toolbar-island="0">
       <button
         aria-label={openLabel}
-        title={tooltipWithShortcut(openLabel, shortcutLabelFor(openCommand, translator))}
+        title={tooltipWithShortcut(openLabel, documentButtonShortcut('open', translator))}
         onclick={() => onCommand(openCommand)}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -211,7 +209,7 @@
         class="favourite"
         aria-label={favouriteLabel}
         aria-pressed={isFavourite}
-        title={tooltipWithShortcut(favouriteLabel, shortcutLabelFor(favouriteCommand, translator))}
+        title={tooltipWithShortcut(favouriteLabel, documentButtonShortcut('favourite', translator))}
         disabled={!canBeFavourite}
         onclick={() => onCommand(favouriteCommand)}
       >
@@ -223,37 +221,40 @@
   {/if}
   {#if isIslandShown(1)}
     <div class="island" data-toolbar-island="1">
-      <button
-        class="labelled"
-        aria-label={editingLabel}
-        aria-pressed={isEditing}
-        title={tooltipWithShortcut(editingLabel, shortcutLabelFor(editingCommand, translator))}
-        disabled={!hasDocument}
-        onclick={() => onCommand(editingCommand)}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          {#if isEditing}
-            <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
-            <circle cx="12" cy="12" r="2.75" />
-          {:else}
-            <path d="M4.5 19.5h3.8L19 8.8 15.2 5 4.5 15.7z" />
-            <path d="M13.2 7l3.8 3.8" />
-          {/if}
-        </svg>
-        <span aria-hidden="true">{editingLabel}</span>
-      </button>
-      <button
-        aria-label={previewBesideLabel}
-        aria-pressed={viewSettings.isPreviewBesideEditor}
-        title={tooltipWithShortcut(previewBesideLabel, shortcutLabelFor(previewBesideCommand, translator))}
-        disabled={!hasDocument}
-        onclick={() => onCommand(previewBesideCommand)}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3.5" y="5" width="17" height="14" rx="2" />
-          <path d="M12 5v14" />
-        </svg>
-      </button>
+      <div class="modes" role="group" aria-label={translator.translate('toolbar.documentMode')}>
+        {#if hasDocument}
+          <span
+            class="mode-thumb"
+            aria-hidden="true"
+            data-testid="document-mode-thumb"
+            style:--pressed-mode-index={String(DOCUMENT_MODES.indexOf(shownMode))}
+          ></span>
+        {/if}
+        {#each DOCUMENT_MODES as mode (mode)}
+          {@const label = translator.translate(DOCUMENT_MODE_LABEL_KEYS[mode])}
+          <button
+            class="mode"
+            aria-label={label}
+            aria-pressed={mode === shownMode}
+            title={tooltipWithShortcut(label, documentButtonShortcut(mode, translator))}
+            disabled={!hasDocument}
+            onclick={() => onCommand(DOCUMENT_BUTTON_COMMANDS[mode])}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {#if mode === 'preview'}
+                <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+                <circle cx="12" cy="12" r="2.75" />
+              {:else if mode === 'edit'}
+                <path d="M4.5 19.5h3.8L19 8.8 15.2 5 4.5 15.7z" />
+                <path d="M13.2 7l3.8 3.8" />
+              {:else}
+                <rect x="3.5" y="5" width="17" height="14" rx="2" />
+                <path d="M12 5v14" />
+              {/if}
+            </svg>
+          </button>
+        {/each}
+      </div>
     </div>
   {/if}
   {#if isIslandShown(2)}
@@ -342,10 +343,6 @@
       color var(--motion-fast) ease-out;
   }
 
-  button.labelled {
-    padding-inline-end: var(--space-2);
-  }
-
   button:hover:not(:disabled) {
     background: var(--color-surface-hover);
     color: var(--color-text);
@@ -380,6 +377,37 @@
     fill: currentcolor;
   }
 
+  .modes {
+    position: relative;
+    display: flex;
+    gap: 2px;
+  }
+
+  .mode-thumb {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--pressed-mode-index) * (var(--island-button-size) + 2px));
+    inline-size: var(--island-button-size);
+    border: 1px solid var(--color-accent);
+    border-radius: var(--island-button-radius);
+    background: var(--color-surface-selected);
+  }
+
+  .mode {
+    position: relative;
+  }
+
+  .mode[aria-pressed='true'] {
+    border-color: transparent;
+    background: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .mode-thumb {
+      transition: inset-inline-start var(--motion-medium) var(--easing-standard);
+    }
+  }
+
   svg {
     flex: none;
     width: 18px;
@@ -410,9 +438,14 @@
       color: GrayText;
     }
 
-    .favourite[aria-pressed='true']:not(:disabled) {
+    .favourite[aria-pressed='true']:not(:disabled),
+    .mode[aria-pressed='true']:not(:disabled) {
       border-color: Highlight;
       background: Highlight;
+    }
+
+    .mode-thumb {
+      display: none;
     }
 
     button[aria-expanded='true'] {

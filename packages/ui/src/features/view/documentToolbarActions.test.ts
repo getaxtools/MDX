@@ -23,7 +23,7 @@ describe('moreOptionsItems', () => {
     const items = moreOptionsItems(DOCUMENT_TOOLBAR_ISLANDS, state, translator);
 
     const separated = items.filter((item) => item.hasSeparatorBefore).map((item) => item.id);
-    expect(separated).toEqual(['editing', 'theme']);
+    expect(separated).toEqual(['preview', 'theme']);
   });
 
   it('gives a button its shortcut and whether it is on', () => {
@@ -33,6 +33,12 @@ describe('moreOptionsItems', () => {
     expect(favourite?.isChecked).toBe(true);
   });
 
+  it('gives each hidden mode the shortcut that reaches it', () => {
+    const modes = moreOptionsItems(DOCUMENT_TOOLBAR_ISLANDS.slice(1, 2), state, translator);
+
+    expect(modes.map((mode) => mode.shortcut)).toEqual(['Ctrl+E', 'Ctrl+E', 'Ctrl+\\']);
+  });
+
   it('lists nothing while every island is shown', () => {
     expect(moreOptionsItems([], state, translator)).toEqual([]);
   });
@@ -40,7 +46,7 @@ describe('moreOptionsItems', () => {
 
 describe('isDocumentButton', () => {
   it('tells the toolbar buttons from the view option menus', () => {
-    expect(isDocumentButton('editing')).toBe(true);
+    expect(isDocumentButton('edit')).toBe(true);
     expect(isDocumentButton('theme')).toBe(false);
   });
 });

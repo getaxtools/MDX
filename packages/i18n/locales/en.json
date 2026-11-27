@@ -319,6 +319,7 @@
   "toolbar.edit": "Edit",
   "toolbar.previewBeside": "Side by Side",
   "toolbar.preview": "Preview",
+  "toolbar.documentMode": "Document mode",
   "tabs.status.unsavedHint": "(unsaved changes)",
   "statusBar.mode.editing": "Editing",
   "statusBar.unsaved": "Unsaved changes",

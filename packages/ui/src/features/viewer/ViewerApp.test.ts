@@ -277,7 +277,7 @@ describe('ViewerApp', () => {
     controller.updateEditedText(GUIDE.toLowerCase(), '# Guide\n\nEdited.');
 
     expect(await screen.findByRole('tab', { name: 'Guide.md (unsaved changes)' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Preview' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Edit' }).getAttribute('aria-pressed')).toBe('true');
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText('Edited.')).toBeTruthy();
   });

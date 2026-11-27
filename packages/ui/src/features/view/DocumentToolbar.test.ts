@@ -89,6 +89,17 @@ function menuItemLabels(menuName: string): string[] {
   );
 }
 
+function pressedModes(): (string | null)[] {
+  return within(screen.getByRole('group', { name: 'Document mode' }))
+    .getAllByRole('button')
+    .filter((button) => button.getAttribute('aria-pressed') === 'true')
+    .map((button) => button.getAttribute('aria-label'));
+}
+
+function thumbIndex(): string {
+  return screen.getByTestId('document-mode-thumb').style.getPropertyValue('--pressed-mode-index');
+}
+
 function focusedElement(): Element | null {
   return globalThis.document.activeElement;
 }
@@ -109,23 +120,36 @@ describe('DocumentToolbar', () => {
     expect(screen.getByRole('button', { name: 'Side by Side' })).toBeTruthy();
   });
 
-  it('opens documents, stars the document, switches to editing and shows the preview beside', async () => {
+  it('names the shortcut that reaches each mode in its tooltip', () => {
+    renderToolbar();
+
+    const modes = within(screen.getByRole('group', { name: 'Document mode' })).getAllByRole('button');
+    expect(modes.map((mode) => mode.title)).toEqual([
+      'Preview (Ctrl+E)',
+      'Edit (Ctrl+E)',
+      'Side by Side (Ctrl+\\)',
+    ]);
+  });
+
+  it('opens documents, stars the document and chooses each document mode', async () => {
     const { onCommand } = renderToolbar();
 
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
     await userEvent.click(screen.getByRole('button', { name: 'Favourite' }));
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
     await userEvent.click(screen.getByRole('button', { name: 'Side by Side' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     expect(onCommand.mock.calls.map((call: unknown[]) => call[0])).toEqual([
       { kind: 'openDocuments' },
       { kind: 'toggleFavourite' },
-      { kind: 'toggleEditing' },
-      { kind: 'togglePreviewBesideEditor' },
+      { kind: 'showDocumentMode', mode: 'edit' },
+      { kind: 'showDocumentMode', mode: 'split' },
+      { kind: 'showDocumentMode', mode: 'preview' },
     ]);
   });
 
-  it('shows which modes are on', () => {
+  it('shows the favourite and the shown mode as pressed', () => {
     renderToolbar({
       isFavourite: true,
       isEditing: true,
@@ -133,8 +157,55 @@ describe('DocumentToolbar', () => {
     });
 
     expect(screen.getByRole('button', { name: 'Favourite' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Preview' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Side by Side' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('change mode: pressing a mode asks for it and the shown mode moves the thumb', async () => {
+    const { onCommand, rerender } = renderToolbar();
+    expect(pressedModes()).toEqual(['Preview']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Side by Side' }));
+    await rerender({
+      isEditing: true,
+      viewSettings: { ...DEFAULT_VIEW_SETTINGS, isPreviewBesideEditor: true },
+    });
+
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'showDocumentMode', mode: 'split' });
+    expect(pressedModes()).toEqual(['Side by Side']);
+    expect(thumbIndex()).toBe('2');
+  });
+
+  it('exactly one mode is pressed and the thumb follows it', async () => {
+    const { rerender } = renderToolbar();
+    const shown = [{ modes: pressedModes(), thumb: thumbIndex() }];
+
+    await rerender({ isEditing: true });
+    shown.push({ modes: pressedModes(), thumb: thumbIndex() });
+    await rerender({
+      isEditing: true,
+      viewSettings: { ...DEFAULT_VIEW_SETTINGS, isPreviewBesideEditor: true },
+    });
+    shown.push({ modes: pressedModes(), thumb: thumbIndex() });
+    await rerender({
+      isEditing: false,
+      viewSettings: { ...DEFAULT_VIEW_SETTINGS, isPreviewBesideEditor: true },
+    });
+    shown.push({ modes: pressedModes(), thumb: thumbIndex() });
+
+    expect(shown).toEqual([
+      { modes: ['Preview'], thumb: '0' },
+      { modes: ['Edit'], thumb: '1' },
+      { modes: ['Side by Side'], thumb: '2' },
+      { modes: ['Preview'], thumb: '0' },
+    ]);
+  });
+
+  it('groups the modes under one name and hides the thumb while no document is shown', () => {
+    renderToolbar({ hasDocument: false, canBeFavourite: false });
+
+    const modes = within(screen.getByRole('group', { name: 'Document mode' })).getAllByRole('button');
+    expect(modes.map((mode) => mode.getAttribute('aria-label'))).toEqual(['Preview', 'Edit', 'Side by Side']);
+    expect(screen.queryByTestId('document-mode-thumb')).toBeNull();
   });
 
   it('the favourite name stays the same and pressed follows the state', async () => {
@@ -153,6 +224,7 @@ describe('DocumentToolbar', () => {
 
     expect(screen.getByRole('button', { name: 'Open' }).hasAttribute('disabled')).toBe(false);
     expect(screen.getByRole('button', { name: 'Favourite' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Preview' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Side by Side' }).hasAttribute('disabled')).toBe(true);
   });
@@ -244,7 +316,7 @@ describe('DocumentToolbar', () => {
     await userEvent.keyboard('{ArrowRight}{ArrowRight}');
 
     const tabStops = toolbarButtons().filter((button) => button.tabIndex === 0);
-    expect(tabStops).toEqual([screen.getByRole('button', { name: 'Edit' })]);
+    expect(tabStops).toEqual([screen.getByRole('button', { name: 'Preview' })]);
   });
 
   it('moves the tab stop to the first usable button when the remembered one is disabled', async () => {
@@ -303,11 +375,11 @@ describe('DocumentToolbar', () => {
     expect(screen.getByRole('group', { name: 'View options' })).toBeTruthy();
   });
 
-  it('asks for the width of all seven buttons even while some are under more options', () => {
+  it('asks for the width of all eight buttons even while some are under more options', () => {
     layOutToolbarAt(120);
     renderToolbar();
 
-    expect(screen.getByRole('toolbar').style.flexBasis).toBe('224px');
+    expect(screen.getByRole('toolbar').style.flexBasis).toBe('256px');
   });
 
   it('measures an island again when only its own width changes', async () => {
@@ -318,7 +390,7 @@ describe('DocumentToolbar', () => {
 
     if (editIsland) await widenElement(editIsland, 100);
 
-    expect(screen.getByRole('toolbar').style.flexBasis).toBe('324px');
+    expect(screen.getByRole('toolbar').style.flexBasis).toBe('356px');
   });
 
   it('closes more options when the islands under it change', async () => {
@@ -326,7 +398,7 @@ describe('DocumentToolbar', () => {
     renderToolbar();
     await userEvent.click(screen.getByRole('button', { name: 'More options' }));
 
-    await resizeToolbarTo(180);
+    await resizeToolbarTo(200);
 
     expect(screen.queryByRole('menu')).toBeNull();
   });
@@ -365,6 +437,7 @@ describe('DocumentToolbar', () => {
     expect(screen.getByRole('button', { name: 'Open' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(menuItemLabels('More options')).toEqual([
+      'Preview',
       'Edit',
       'Side by Side',
       'Theme',
@@ -374,7 +447,7 @@ describe('DocumentToolbar', () => {
   });
 
   it('narrow window: the view options are listed under more options and the rest stay in the toolbar', async () => {
-    layOutToolbarAt(180);
+    layOutToolbarAt(200);
     renderToolbar();
 
     await userEvent.click(screen.getByRole('button', { name: 'More options' }));
@@ -397,9 +470,9 @@ describe('DocumentToolbar', () => {
     const moreButton = screen.getByRole('button', { name: 'More options' });
 
     await userEvent.click(moreButton);
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Edit' }));
 
-    expect(onCommand).toHaveBeenCalledWith({ kind: 'toggleEditing' });
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'showDocumentMode', mode: 'edit' });
     expect(screen.queryByRole('menu')).toBeNull();
     expect(focusedElement()).toBe(moreButton);
   });
@@ -413,8 +486,10 @@ describe('DocumentToolbar', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'More options' }));
 
+    const preview = screen.getByRole('menuitemcheckbox', { name: 'Preview' });
     const sideBySide = screen.getByRole('menuitemcheckbox', { name: 'Side by Side' });
-    expect(sideBySide.getAttribute('aria-checked')).toBe('true');
+    expect(preview.getAttribute('aria-checked')).toBe('true');
+    expect(sideBySide.getAttribute('aria-checked')).toBe('false');
     expect(sideBySide.hasAttribute('disabled')).toBe(true);
   });
 

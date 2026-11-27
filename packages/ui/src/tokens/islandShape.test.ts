@@ -36,6 +36,12 @@ function forcedColorsStyles(): string {
   return /@media \(forced-colors: active\) \{([\s\S]*?)\n {2}\}/.exec(TOOLBAR_STYLES)?.[1] ?? '';
 }
 
+function motionAllowedStyles(): string {
+  return (
+    /@media \(prefers-reduced-motion: no-preference\) \{([\s\S]*?)\n {2}\}/.exec(TOOLBAR_STYLES)?.[1] ?? ''
+  );
+}
+
 describe('island shape', () => {
   it('nested corner follows the island: an island with radius 12 and padding 4 draws its buttons with radius 8', () => {
     expect(pixelsOf('--island-radius')).toBe(12);
@@ -94,5 +100,32 @@ describe('island shape', () => {
     expect(disabled).toMatch(/border-color: GrayText;/);
     expect(disabled).toMatch(/background: Canvas;/);
     expect(disabled).toMatch(/color: GrayText;/);
+  });
+
+  it('the mode thumb sits under the pressed mode and slides there only when motion is allowed', () => {
+    const thumb = declarationsOf('.mode-thumb');
+    const slidingThumb = declarationsOf('.mode-thumb', motionAllowedStyles(), '    ');
+
+    expect(declarationsOf('.modes')).toMatch(/gap: 2px;/);
+    expect(thumb).toMatch(
+      /inset-inline-start: calc\(var\(--pressed-mode-index\) \* \(var\(--island-button-size\) \+ 2px\)\);/,
+    );
+    expect(thumb).toMatch(/inline-size: var\(--island-button-size\);/);
+    expect(thumb).not.toMatch(/transition/);
+    expect(declarationsOf(".mode[aria-pressed='true']")).toMatch(/background: none;/);
+    expect(slidingThumb).toMatch(
+      /transition: inset-inline-start var\(--motion-medium\) var\(--easing-standard\);/,
+    );
+  });
+
+  it('in a contrast theme the pressed mode is highlighted itself and the thumb is not drawn', () => {
+    const pressedMode = declarationsOf(
+      ".favourite[aria-pressed='true']:not(:disabled),\n    .mode[aria-pressed='true']:not(:disabled)",
+      forcedColorsStyles(),
+      '    ',
+    );
+
+    expect(pressedMode).toMatch(/background: Highlight;/);
+    expect(declarationsOf('.mode-thumb', forcedColorsStyles(), '    ')).toMatch(/display: none;/);
   });
 });
