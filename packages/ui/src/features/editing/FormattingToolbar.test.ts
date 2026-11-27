@@ -394,4 +394,34 @@ describe('FormattingToolbar', () => {
     expect(screen.getByRole('button', { name: 'More formatting' })).toBeTruthy();
     expect(onReturnToEditor).not.toHaveBeenCalled();
   });
+
+  it('moves the Tab stop to More formatting when the last focused button moves into it', async () => {
+    const toolbarLayout = layOutToolbarAt(4000);
+    const { toolbar } = renderToolbar(PLAIN);
+    screen.getByRole('button', { name: 'Formula kind' }).focus();
+
+    toolbarLayout.resizeTo(300);
+    await tick();
+
+    const tabStops = within(toolbar)
+      .getAllByRole('button')
+      .filter((button) => button.tabIndex === 0);
+    expect(tabStops).toEqual([screen.getByRole('button', { name: 'More formatting' })]);
+  });
+
+  it('gives the Tab stop back to the button when the toolbar widens again', async () => {
+    const toolbarLayout = layOutToolbarAt(4000);
+    const { toolbar } = renderToolbar(PLAIN);
+    screen.getByRole('button', { name: 'Formula kind' }).focus();
+    toolbarLayout.resizeTo(300);
+    await tick();
+
+    toolbarLayout.resizeTo(4000);
+    await tick();
+
+    const tabStops = within(toolbar)
+      .getAllByRole('button')
+      .filter((button) => button.tabIndex === 0);
+    expect(tabStops).toEqual([screen.getByRole('button', { name: 'Formula kind' })]);
+  });
 });

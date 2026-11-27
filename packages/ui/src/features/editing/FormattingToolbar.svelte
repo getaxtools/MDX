@@ -54,6 +54,9 @@
 
   const shownGroups = $derived(TOOLBOX_GROUPS.slice(0, shownGroupCount));
   const hiddenGroups = $derived(TOOLBOX_GROUPS.slice(shownGroupCount));
+  const shownControlCount = $derived(shownGroups.flat().length);
+  /** A button that moved into More formatting hands its Tab stop to More formatting. */
+  const tabStopIndex = $derived(Math.min(focusIndex, shownControlCount));
 
   function controls(): HTMLElement[] {
     return toolbar ? [...toolbar.querySelectorAll<HTMLElement>('[data-toolbox-control]')] : [];
@@ -203,7 +206,7 @@
         {#if control.kind === 'button'}
           <button
             data-toolbox-control
-            tabindex={index === focusIndex ? 0 : -1}
+            tabindex={index === tabStopIndex ? 0 : -1}
             aria-label={labelOf(control)}
             title={tooltipOf(control.action, translator, control.labelKey)}
             aria-keyshortcuts={ariaShortcutOf(control.action)}
@@ -219,7 +222,7 @@
         {:else if control.kind === 'richText'}
           <button
             data-toolbox-control
-            tabindex={index === focusIndex ? 0 : -1}
+            tabindex={index === tabStopIndex ? 0 : -1}
             aria-label={labelOf(control)}
             title={labelOf(control)}
             aria-pressed={editingMode === 'richText'}
@@ -235,7 +238,7 @@
           <button
             data-toolbox-control
             data-toolbox-split={control.kind === 'mathMenu' ? '' : undefined}
-            tabindex={index === focusIndex ? 0 : -1}
+            tabindex={index === tabStopIndex ? 0 : -1}
             aria-label={labelOf(control)}
             title={labelOf(control)}
             aria-haspopup="menu"
@@ -258,13 +261,13 @@
     <div class="island" data-toolbox-more>
       <button
         data-toolbox-control
-        tabindex={shownGroups.flat().length === focusIndex ? 0 : -1}
+        tabindex={shownControlCount === tabStopIndex ? 0 : -1}
         aria-label={moreLabel}
         title={moreLabel}
         aria-haspopup="menu"
         aria-expanded={menu?.source === 'more'}
         onmousedown={keepEditorFocus}
-        onfocus={() => (focusIndex = shownGroups.flat().length)}
+        onfocus={() => (focusIndex = shownControlCount)}
         onclick={(event: MouseEvent) => openMenu(event, 'more')}
         onkeydown={(event: KeyboardEvent) => openMenuWithDown(event, 'more')}
       >
