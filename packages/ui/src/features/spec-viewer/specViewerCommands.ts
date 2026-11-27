@@ -87,6 +87,7 @@ export function isSpecViewerCommand(command: { readonly kind: string }): command
 const EDITING_COMMAND_KINDS: ReadonlySet<string> = new Set([
   'toggleEditing',
   'togglePreviewBesideEditor',
+  'showDocumentMode',
   'newDocument',
   'runEditorCommand',
   'insertSnippet',

@@ -1068,6 +1068,70 @@ describe('ViewerController', () => {
     });
   });
 
+  describe('document mode', () => {
+    async function startOnGuide() {
+      const viewer = createViewer({ startupPaths: [GUIDE] });
+      await viewer.controller.start();
+      return viewer;
+    }
+
+    it('split opens the editor with the preview beside it', async () => {
+      const { controller, snapshot } = await startOnGuide();
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'split' });
+
+      expect(snapshot().isActiveDocumentEditing).toBe(true);
+      expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(true);
+    });
+
+    it('edit keeps the editor open and hides the preview beside it', async () => {
+      const { controller, snapshot } = await startOnGuide();
+      await controller.execute({ kind: 'showDocumentMode', mode: 'split' });
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'edit' });
+
+      expect(snapshot().isActiveDocumentEditing).toBe(true);
+      expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(false);
+    });
+
+    it('preview closes the editor and keeps the side by side choice for the next edit', async () => {
+      const { controller, snapshot } = await startOnGuide();
+      await controller.execute({ kind: 'showDocumentMode', mode: 'split' });
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'preview' });
+
+      expect(snapshot().isActiveDocumentEditing).toBeUndefined();
+      expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(true);
+    });
+
+    it('choosing edit while editing keeps the editor open', async () => {
+      const { controller, snapshot } = await startOnGuide();
+      await controller.execute({ kind: 'showDocumentMode', mode: 'edit' });
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'edit' });
+
+      expect(snapshot().isActiveDocumentEditing).toBe(true);
+      expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(false);
+    });
+
+    it('choosing preview while previewing keeps the editor closed', async () => {
+      const { controller, snapshot } = await startOnGuide();
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'preview' });
+
+      expect(snapshot().isActiveDocumentEditing).toBeUndefined();
+    });
+
+    it('leaves the side by side choice alone while no document is shown', async () => {
+      const { controller, snapshot } = createViewer();
+      await controller.start();
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'split' });
+
+      expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(false);
+    });
+  });
+
   describe('back and forward', () => {
     it('returns to the documents shown before and after', async () => {
       const { controller, snapshot } = createViewer({ startupPaths: [GUIDE, NOTES] });

@@ -88,7 +88,7 @@ import { DocumentEditing } from '../editing/DocumentEditing';
 import type { FindQuery } from '../find/findTextRanges';
 import { EditingActions } from '../editing/EditingActions';
 import { EditingModeActions, type EditingModeAnnouncement } from '../editing/EditingModeActions';
-import type { EditorRequest } from '../editing/editingCommands';
+import type { DocumentMode, EditorRequest } from '../editing/editingCommands';
 import { ExplorerFolderActions } from '../explorer/ExplorerFolderActions';
 import { FolderRefresh } from '../folder-tree/FolderRefresh';
 import { DocumentNavigation } from '../navigation/DocumentNavigation';
@@ -1477,14 +1477,11 @@ export class ViewerController {
       this.folderRefresh.refreshShownFolders();
       void this.specViewerActions?.refresh();
     },
-    toggleEditing: () => {
-      this.editingActions.toggleActiveDocument();
-      const location = this.editedLocation();
-      if (location) this.editingModes.explainSourceFor(location);
-    },
+    toggleEditing: () => this.toggleActiveDocumentEditing(),
     toggleEditingMode: () => this.editingModes.toggleMode(),
     setEditingMode: ({ editingMode }) => this.editingModes.changeMode(editingMode),
     togglePreviewBesideEditor: () => this.togglePreviewBesideEditor(),
+    showDocumentMode: ({ mode }) => this.showDocumentMode(mode),
     newDocument: () => this.openNewDocument(),
     goBack: () => this.navigation.goBack(),
     goForward: () => this.navigation.goForward(),
@@ -1812,6 +1809,23 @@ export class ViewerController {
     const isShown = !session.currentState().viewSettings.isPreviewBesideEditor;
     session.updateViewSettings((viewSettings) => ({ ...viewSettings, isPreviewBesideEditor: isShown }));
     if (isShown) this.editingActions.startEditingActiveDocument();
+  }
+
+  private toggleActiveDocumentEditing(): void {
+    this.editingActions.toggleActiveDocument();
+    const location = this.editedLocation();
+    if (location) this.editingModes.explainSourceFor(location);
+  }
+
+  private showDocumentMode(mode: DocumentMode): void {
+    const { session } = this.dependencies;
+    if (!session.currentState().tabStrip.activeTab()) return;
+    const shouldEdit = mode !== 'preview';
+    const isPreviewBesideEditor = mode === 'split';
+    if (shouldEdit && session.currentState().viewSettings.isPreviewBesideEditor !== isPreviewBesideEditor) {
+      session.updateViewSettings((viewSettings) => ({ ...viewSettings, isPreviewBesideEditor }));
+    }
+    if (this.editingActions.isActiveDocumentEditing() !== shouldEdit) this.toggleActiveDocumentEditing();
   }
 
   /** Reads the active document from disk again; unsaved edits are dropped only once the user agrees. */

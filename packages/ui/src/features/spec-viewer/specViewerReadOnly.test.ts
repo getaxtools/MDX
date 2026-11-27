@@ -63,17 +63,18 @@ describe('a Spec viewer workspace is read-only', () => {
     expect(documentFiles.savedDocuments).toEqual([]);
   });
 
-  it.each([{ kind: 'newDocument' as const }, { kind: 'togglePreviewBesideEditor' as const }])(
-    'refuses $kind',
-    async (command) => {
-      const { controller, snapshot } = await startIn('specViewer');
+  it.each([
+    { kind: 'newDocument' as const },
+    { kind: 'togglePreviewBesideEditor' as const },
+    { kind: 'showDocumentMode' as const, mode: 'edit' as const },
+  ])('refuses $kind', async (command) => {
+    const { controller, snapshot } = await startIn('specViewer');
 
-      await controller.execute(command);
+    await controller.execute(command);
 
-      expect(snapshot().notice).toBe(READ_ONLY_NOTICE);
-      expect(snapshot().viewer.tabStrip.tabs()).toHaveLength(1);
-    },
-  );
+    expect(snapshot().notice).toBe(READ_ONLY_NOTICE);
+    expect(snapshot().viewer.tabStrip.tabs()).toHaveLength(1);
+  });
 
   it('still lets a Markdown viewer workspace edit', async () => {
     const { controller, snapshot } = await startIn('markdownViewer');

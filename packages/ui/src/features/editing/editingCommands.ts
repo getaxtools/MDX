@@ -1,11 +1,15 @@
 import type { EditingModeSetting } from '@mdx/core';
 import type { EditorMenuCommand, EditorTextRange, SectionAction } from '@mdx/editor';
 
+/** How the active document is shown: read, in the editor, or in the editor with the preview beside it. */
+export type DocumentMode = 'preview' | 'edit' | 'split';
+
 export type EditingCommand =
   | { readonly kind: 'toggleEditing' }
   | { readonly kind: 'toggleEditingMode' }
   | { readonly kind: 'setEditingMode'; readonly editingMode: EditingModeSetting }
   | { readonly kind: 'togglePreviewBesideEditor' }
+  | { readonly kind: 'showDocumentMode'; readonly mode: DocumentMode }
   | { readonly kind: 'newDocument' }
   | { readonly kind: 'runEditorCommand'; readonly command: EditorMenuCommand }
   | { readonly kind: 'pastePlainText' }
