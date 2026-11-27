@@ -19,6 +19,7 @@ import { EMPTY_SNIPPET_LIBRARY } from '../snippets/snippetLibrary';
 import { InjectionIgnoreList } from '../prompt-injection/InjectionIgnoreList';
 
 const PLAN = InMemoryDocumentFiles.locationOf(String.raw`E:\Notes\Plan.md`);
+const DRAFT = InMemoryDocumentFiles.locationOf(String.raw`E:\Notes\Draft.md`);
 const PROTECTED_NOTE = protectedNoteLocation(
   String.raw`e:\notes`,
   '4f1c0a2e9b7d4c3a8e6f5d4c3b2a1f0e',
@@ -78,6 +79,13 @@ const FEATURES: Readonly<Record<string, (location: DocumentLocation) => readonly
   favourites: (location) =>
     FavouritesList.empty()
       .add(location, 'file')
+      .favourites()
+      .map((favourite) => favourite.location.canonicalKey),
+  'favourites, after a file moves': (location) =>
+    FavouritesList.empty()
+      .add(PLAN, 'file')
+      .add(DRAFT, 'file')
+      .relocate(DRAFT.canonicalKey, location)
       .favourites()
       .map((favourite) => favourite.location.canonicalKey),
   'session restore, tabs': (location) =>

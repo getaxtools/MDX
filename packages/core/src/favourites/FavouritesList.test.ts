@@ -124,6 +124,17 @@ describe('relocating favourites', () => {
     expect(namesOf(relocated)).toEqual(['a.md']);
     expect(relocated.favourites()[0]?.location.displayPath).toBe('new/a.md');
   });
+
+  it('forgets a favourite relocated into a protected section', () => {
+    const favourites = FavouritesList.empty().add(location('a.md'), 'file').add(location('b.md'), 'file');
+
+    const relocated = favourites.relocate(
+      location('a.md').canonicalKey,
+      location('Notes/.MDX-Notes/Protected/notes/a.md'),
+    );
+
+    expect(namesOf(relocated)).toEqual(['b.md']);
+  });
 });
 
 describe('favourite groups', () => {

@@ -95,9 +95,13 @@ export class FavouritesList {
     );
   }
 
-  /** Points a favourite at the file's new place, keeping its label, group and position. */
+  /**
+   * Points a favourite at the file's new place, keeping its label, group and position; a favourite moved
+   * into a protected section is forgotten.
+   */
   relocate(canonicalKey: string, location: DocumentLocation): FavouritesList {
     if (canonicalKey === location.canonicalKey || !this.isFavourite(canonicalKey)) return this;
+    if (isProtectedLocation(location)) return this.remove(canonicalKey);
     if (this.isFavourite(location.canonicalKey)) return this.remove(canonicalKey);
     return this.updateFavourite(canonicalKey, (favourite) => ({ ...favourite, location }));
   }
