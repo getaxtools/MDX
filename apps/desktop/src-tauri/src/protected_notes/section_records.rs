@@ -330,4 +330,32 @@ mod tests {
         assert_eq!(fs::read(kept[0].path()).unwrap(), b"not json");
         assert!(!path.exists());
     }
+
+    #[test]
+    fn a_records_file_larger_than_any_mdx_writes_is_set_aside_unread() {
+        let folder = tempfile::tempdir().unwrap();
+        let records = records_in(&folder);
+        records.remember(&VAULT, &seen(5, 1, &["a"]));
+        let path = folder.path().join("protected-sections.json");
+        let mut padded = fs::read(&path).unwrap();
+        padded.resize(usize::try_from(MAX_RECORDS_FILE_BYTES).unwrap() + 1, b' ');
+        fs::write(&path, &padded).unwrap();
+
+        let warning = records.warning_for(&VAULT, &seen(4, 1, &["a"]));
+
+        assert_eq!(warning, Some(FolderWarning::CheckUnavailable));
+        assert!(!path.exists());
+        let kept: Vec<_> = fs::read_dir(folder.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .contains(UNREADABLE_SUFFIX)
+            })
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(fs::read(kept[0].path()).unwrap(), padded);
+    }
 }

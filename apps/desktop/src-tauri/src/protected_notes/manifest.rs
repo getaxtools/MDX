@@ -448,4 +448,45 @@ mod tests {
             Err(ProtectedError::Tampered)
         );
     }
+
+    #[test]
+    fn a_manifest_listing_more_notes_than_a_section_holds_is_refused() {
+        let key = DataKey::generate(1).unwrap();
+        let oversized = Manifest {
+            revision: 1,
+            entries: (0..=MAX_MANIFEST_ENTRIES).map(|_| entry(1, 1)).collect(),
+            previous_key_files: None,
+        };
+
+        let sealed = oversized.seal(&VAULT, &key).unwrap();
+
+        assert_eq!(
+            Manifest::open(&sealed, &key, &VAULT),
+            Err(ProtectedError::TooLarge)
+        );
+    }
+
+    #[test]
+    fn a_manifest_listing_more_previous_key_files_than_a_section_holds_is_refused() {
+        let key = DataKey::generate(1).unwrap();
+        let oversized = Manifest {
+            revision: 1,
+            entries: vec![entry(1, 1)],
+            previous_key_files: Some(
+                (0..=MAX_MANIFEST_ENTRIES)
+                    .map(|_| PreviousKeyFile {
+                        note_id: [1; NOTE_ID_BYTES],
+                        sha256: [2; 32],
+                    })
+                    .collect(),
+            ),
+        };
+
+        let sealed = oversized.seal(&VAULT, &key).unwrap();
+
+        assert_eq!(
+            Manifest::open(&sealed, &key, &VAULT),
+            Err(ProtectedError::TooLarge)
+        );
+    }
 }
