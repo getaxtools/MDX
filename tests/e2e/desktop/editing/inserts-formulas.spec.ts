@@ -71,4 +71,27 @@ describe('formulas from the keyboard', () => {
     await app.browser.$(String.raw`[role="img"][aria-label="Formula \\sum_{i=1}^n i"]`).waitForDisplayed();
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);
   });
+
+  it('Ctrl+Enter inserts and Esc returns focus to the editor', async () => {
+    await mainWindow.pressShortcut('Ctrl+Shift+M');
+    await app.browser.$(EQUATION_DIALOG).waitForDisplayed();
+    await mainWindow.typeInFocusedField('x');
+
+    await mainWindow.pressShortcut('Escape');
+
+    await app.browser.$(EQUATION_DIALOG).waitForExist({ reverse: true });
+    expect((await mainWindow.editorState()).hasFocus).toBe(true);
+
+    await mainWindow.pressShortcut('Ctrl+Shift+M');
+    await app.browser.$(EQUATION_DIALOG).waitForDisplayed();
+    await mainWindow.typeInFocusedField('y');
+
+    await mainWindow.pressShortcut('Ctrl+Enter');
+
+    await app.browser.$(EQUATION_DIALOG).waitForExist({ reverse: true });
+    expect((await mainWindow.editorState()).hasFocus).toBe(true);
+    await mainWindow.pressShortcut('Ctrl+S');
+    await mainWindow.waitForSavedTab(DOCUMENT);
+    expect(readFileSync(workspace.documentPath(DOCUMENT), 'utf8')).toBe('# Math\n\nArea is \n$$\ny\n$$');
+  });
 });
