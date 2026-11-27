@@ -586,6 +586,42 @@ fn a_previous_key_forgery_at_the_listed_revision_is_refused_and_not_carried_over
 }
 
 #[test]
+fn a_note_file_naming_neither_the_current_nor_the_previous_key_is_refused_as_damaged() {
+    let mut opened = section_with_notes();
+    let (replaced, _) = opened.notes[0].clone();
+    let listed_revision = opened.section.entry(&replaced).unwrap().revision;
+    start_reencryption(&mut opened);
+    let previous_key = previous_key_copy(&opened);
+    let unknown_id = 9;
+    assert!(![opened.section.data_key.id, previous_key.id].contains(&unknown_id));
+    let previous_bytes_under_unknown_id =
+        DataKey::with_bytes_for_tests(unknown_id, *previous_key.bytes());
+    let replaced_id: [u8; 16] = note_id_of_file_name(&format!("{replaced}.mdxp")).unwrap();
+    forge_with_previous_key(
+        &opened,
+        &previous_bytes_under_unknown_id,
+        (replaced_id, listed_revision),
+        b"forged text",
+    );
+
+    let refused = opened.section.open(&replaced).err();
+    let progress = opened.section.continue_reencryption(100).unwrap();
+    drop(opened.section);
+    let resumed = UnlockedSection::unlock_with_password(&opened.folder, NEW_PASSWORD).unwrap();
+
+    assert_eq!(refused, Some(ProtectedError::Tampered));
+    assert_eq!((progress.remaining, progress.held_back), (0, 1));
+    assert!(resumed.is_reencrypting());
+    assert_eq!(
+        resumed.open(&replaced).err(),
+        Some(ProtectedError::Tampered)
+    );
+    let forged = fs::read(opened.folder.note_path(&replaced)).unwrap();
+    assert_eq!(FileHeader::parse(&forged).unwrap().data_key_id, unknown_id);
+    assert_notes_open(&resumed, &opened.notes[1..]);
+}
+
+#[test]
 fn an_unrecorded_file_that_opens_with_the_old_key_holds_it_back_and_one_that_does_not_is_damaged() {
     let mut opened = section_with_notes();
     start_reencryption(&mut opened);
