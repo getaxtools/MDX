@@ -219,6 +219,25 @@ mod tests {
     }
 
     #[test]
+    fn refuses_a_folder_inside_the_notes_app_folder_of_a_chosen_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let trash_entry = folder
+            .path()
+            .join(".mdx-notes")
+            .join("trash")
+            .join("entry-1");
+        fs::create_dir_all(&trash_entry).unwrap();
+        fs::write(trash_entry.join("Deleted plan.md"), "#").unwrap();
+        let access = DocumentAccessList::default();
+        access.grant_folder(folder.path()).unwrap();
+
+        assert_eq!(
+            folder_listing(&trash_entry, &access),
+            Err(DocumentError::AccessDenied)
+        );
+    }
+
+    #[test]
     fn refuses_folders_the_user_has_not_chosen() {
         let folder = tempfile::tempdir().unwrap();
 

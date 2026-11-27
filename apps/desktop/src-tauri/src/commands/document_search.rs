@@ -10,7 +10,6 @@ use crate::documents::{
     DocumentAccessList, DocumentError, DocumentLocation, is_markdown_path, locate_document,
     location_of_resolved_path,
 };
-use crate::notes_location::NOTES_APP_FOLDER;
 
 const MAX_SEARCHED_FOLDERS: usize = 100;
 const MAX_FOUND_DOCUMENTS: usize = 5_000;
@@ -66,7 +65,7 @@ pub fn documents_in_folders(
         let Ok(location) = locate_document(Path::new(folder)) else {
             continue;
         };
-        if access.is_folder_allowed(&location) && !is_inside_notes_app_folder(&location.path()) {
+        if access.is_folder_allowed(&location) {
             collect_documents_below(&location.path(), &mut budget);
         }
         if budget.is_spent() {
@@ -74,15 +73,6 @@ pub fn documents_in_folders(
         }
     }
     budget.found
-}
-
-/// The app folder of a notes location holds the protected section and the trash, never notes to find.
-fn is_inside_notes_app_folder(folder: &Path) -> bool {
-    folder.components().any(|part| {
-        part.as_os_str()
-            .to_string_lossy()
-            .eq_ignore_ascii_case(NOTES_APP_FOLDER)
-    })
 }
 
 /// Walks a folder depth first in name order, skipping hidden folders and never following links.

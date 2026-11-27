@@ -5,6 +5,7 @@ use std::sync::{Mutex, PoisonError};
 #[cfg(test)]
 use super::location_of_resolved_path;
 use super::{DocumentError, DocumentLocation, canonical_key_of, locate_document};
+use crate::notes_location::NOTES_APP_FOLDER;
 
 #[derive(Debug, Default)]
 pub struct DocumentAccessList {
@@ -53,6 +54,9 @@ impl DocumentAccessList {
     }
 
     pub fn is_allowed(&self, location: &DocumentLocation) -> bool {
+        if is_inside_notes_app_folder(location) {
+            return false;
+        }
         let is_granted_alone = self
             .granted_document_keys
             .lock()
@@ -68,6 +72,9 @@ impl DocumentAccessList {
     }
 
     pub fn is_folder_allowed(&self, folder: &DocumentLocation) -> bool {
+        if is_inside_notes_app_folder(folder) {
+            return false;
+        }
         self.granted_folder_keys
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -162,6 +169,15 @@ fn profile_folder() -> Option<PathBuf> {
     dunce::canonicalize(std::env::var_os(variable)?).ok()
 }
 
+/// The app folder of a notes location holds its trash and protected section, never documents to show.
+fn is_inside_notes_app_folder(location: &DocumentLocation) -> bool {
+    location.path().components().any(|part| {
+        part.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(NOTES_APP_FOLDER)
+    })
+}
+
 fn is_inside_folder(document_key: &str, folder_key: &str) -> bool {
     let folder_with_separator = if folder_key.ends_with(MAIN_SEPARATOR) {
         folder_key.to_owned()
@@ -214,6 +230,146 @@ mod tests {
 
     fn location(root: &tempfile::TempDir, file: &str) -> DocumentLocation {
         locate_document(&root.path().join(file)).unwrap()
+    }
+
+    fn notes_location_with_app_folder() -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        for file in [
+            "Plan.md",
+            ".mdx-notes/trash/entry-1/Deleted plan.md",
+            ".mdx-notes/protected/notes/Bank details.md",
+        ] {
+            let path = root.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "#").unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn nothing_in_a_notes_app_folder_is_allowed_from_a_granted_location() {
+        let root = notes_location_with_app_folder();
+        let access = DocumentAccessList::default();
+
+        access.grant_folder(root.path()).unwrap();
+
+        for folder in [
+            ".mdx-notes",
+            ".mdx-notes/trash/entry-1",
+            ".mdx-notes/protected/notes",
+        ] {
+            assert!(
+                !access.is_folder_allowed(&location(&root, folder)),
+                "{folder}"
+            );
+        }
+        for file in [
+            ".mdx-notes/trash/entry-1/Deleted plan.md",
+            ".mdx-notes/protected/notes/Bank details.md",
+        ] {
+            assert!(!access.is_allowed(&location(&root, file)), "{file}");
+        }
+        assert!(access.is_folder_allowed(&locate_document(root.path()).unwrap()));
+        assert!(access.is_allowed(&location(&root, "Plan.md")));
+    }
+
+    #[test]
+    fn a_notes_app_folder_granted_directly_is_still_refused() {
+        let root = notes_location_with_app_folder();
+        let access = DocumentAccessList::default();
+        let trash_entry = root.path().join(".mdx-notes/trash/entry-1");
+        let deleted_plan = location(&root, ".mdx-notes/trash/entry-1/Deleted plan.md");
+
+        access.grant_folder(&trash_entry).unwrap();
+        access.grant_linked_document(&deleted_plan);
+
+        assert!(!access.is_folder_allowed(&locate_document(&trash_entry).unwrap()));
+        assert!(!access.is_allowed(&deleted_plan));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_notes_app_folder_is_refused_under_any_spelling_windows_opens() {
+        let root = notes_location_with_app_folder();
+        let access = DocumentAccessList::default();
+
+        access.grant_folder(root.path()).unwrap();
+
+        for folder in [
+            ".MDX-NOTES/trash/entry-1",
+            ".mdx-notes./trash/entry-1",
+            "missing/../.mdx-notes/protected",
+        ] {
+            assert!(
+                !access.is_folder_allowed(&location(&root, folder)),
+                "{folder}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_into_a_notes_app_folder_is_refused() {
+        let root = notes_location_with_app_folder();
+        let made_junction = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(root.path().join("Linked trash"))
+            .arg(root.path().join(".mdx-notes").join("trash"))
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(made_junction.success());
+        let access = DocumentAccessList::default();
+
+        access.grant_folder(root.path()).unwrap();
+
+        assert!(!access.is_folder_allowed(&location(&root, "Linked trash/entry-1")));
+        assert!(!access.is_allowed(&location(&root, "Linked trash/entry-1/Deleted plan.md")));
+    }
+
+    #[test]
+    fn a_notes_app_folder_stored_in_other_letter_case_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let trash_entry = root.path().join(".MDX-Notes/trash/entry-1");
+        fs::create_dir_all(&trash_entry).unwrap();
+        fs::write(trash_entry.join("Deleted plan.md"), "#").unwrap();
+        let access = DocumentAccessList::default();
+
+        access.grant_folder(root.path()).unwrap();
+
+        assert!(!access.is_folder_allowed(&locate_document(&trash_entry).unwrap()));
+        assert!(!access.is_allowed(&location(&root, ".MDX-Notes/trash/entry-1/Deleted plan.md")));
+    }
+
+    #[test]
+    fn a_name_that_only_contains_the_app_folder_name_is_allowed() {
+        let root = tempfile::tempdir().unwrap();
+        for file in [
+            ".mdx-notes-old/Plan.md",
+            "my.mdx-notes/Plan.md",
+            ".mdx-notes.md",
+        ] {
+            let path = root.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "#").unwrap();
+        }
+        let access = DocumentAccessList::default();
+
+        access.grant_folder(root.path()).unwrap();
+
+        for folder in [".mdx-notes-old", "my.mdx-notes"] {
+            assert!(
+                access.is_folder_allowed(&location(&root, folder)),
+                "{folder}"
+            );
+        }
+        for file in [
+            ".mdx-notes-old/Plan.md",
+            "my.mdx-notes/Plan.md",
+            ".mdx-notes.md",
+        ] {
+            assert!(access.is_allowed(&location(&root, file)), "{file}");
+        }
     }
 
     #[test]
