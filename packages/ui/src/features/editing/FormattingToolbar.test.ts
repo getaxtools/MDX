@@ -3,7 +3,7 @@ import { createTranslator } from '@mdx/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import FormattingToolbar from './FormattingToolbar.svelte';
 
 const PLAIN: FormattingState = { pressed: [], headingLevel: 0 };
@@ -14,6 +14,13 @@ function renderToolbar(formatting: FormattingState = PLAIN, editingMode: 'richTe
   const { rerender } = render(FormattingToolbar, props);
   const toolbar = screen.getByRole('toolbar', { name: 'Formatting' });
   return { toolbar, props, rerender, ...callbacks };
+}
+
+function focusStandInEditorOnReturn(onReturnToEditor: ReturnType<typeof vi.fn>): HTMLElement {
+  const editor = document.body.appendChild(document.createElement('textarea'));
+  onTestFinished(() => editor.remove());
+  onReturnToEditor.mockImplementation(() => editor.focus());
+  return editor;
 }
 
 /** Lets the toolbar measure as if it were this wide, with every control 32 pixels wide. */
@@ -170,6 +177,46 @@ describe('FormattingToolbar', () => {
 
     expect(screen.getByRole('menuitem', { name: /^Inline formula/ }).textContent).toContain('Alt+=');
     expect(screen.getByRole('menuitem', { name: /^Display formula/ }).textContent).toContain('Ctrl+Shift+M');
+  });
+
+  it('Escape in a menu opened from the keyboard returns the focus to its button', async () => {
+    const { onReturnToEditor } = renderToolbar();
+    focusStandInEditorOnReturn(onReturnToEditor);
+    const formulaKind = screen.getByRole('button', { name: 'Formula kind' });
+    formulaKind.focus();
+    await userEvent.keyboard('{ArrowDown}');
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(formulaKind);
+    expect(onReturnToEditor).not.toHaveBeenCalled();
+  });
+
+  it('a choice from a menu opened from the keyboard returns the focus to its button', async () => {
+    const { onRun, onReturnToEditor } = renderToolbar();
+    focusStandInEditorOnReturn(onReturnToEditor);
+    const formulaKind = screen.getByRole('button', { name: 'Formula kind' });
+    formulaKind.focus();
+    await userEvent.keyboard('{ArrowDown}');
+
+    await userEvent.keyboard('{Enter}');
+
+    expect(onRun).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(formulaKind);
+    expect(onReturnToEditor).not.toHaveBeenCalled();
+  });
+
+  it('a choice from a menu opened with the pointer returns to the editor once', async () => {
+    const { onRun, onReturnToEditor } = renderToolbar();
+    const editor = focusStandInEditorOnReturn(onReturnToEditor);
+    await userEvent.click(screen.getByRole('button', { name: 'Formula kind' }));
+
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Inline formula/ }));
+
+    expect(onRun).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(editor);
+    expect(onReturnToEditor).toHaveBeenCalledOnce();
   });
 
   it('the Image button names Ctrl+Shift+I and runs the picture command', async () => {

@@ -119,8 +119,10 @@
 
   function closeMenu() {
     const opened = menu;
+    // The menu closes again as the focus leaves it, and after a choice it closes itself.
+    if (!opened) return;
     menu = undefined;
-    if (opened?.isFromKeyboard) opened.opener.focus();
+    if (opened.isFromKeyboard) opened.opener.focus();
     else onReturnToEditor();
   }
 
