@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
@@ -64,7 +65,13 @@ pub struct ProtectedNotes {
     /// restore, so a copy never sees half a save. Apart from the sections, so locking never waits
     /// for a copy.
     copies: RwLock<()>,
+    /// Counted under the sections, so an unlock that began before every section locked keeps
+    /// nothing.
+    times_every_section_locked: AtomicU64,
 }
+
+/// When an unlock began, against the times every section has locked.
+struct UnlockStart(u64);
 
 impl ProtectedNotes {
     pub fn new(secrets: Box<dyn DeviceSecretStore>, records_file: PathBuf) -> Self {
@@ -75,7 +82,12 @@ impl ProtectedNotes {
             awaiting_acceptance: Mutex::new(HashSet::new()),
             pending_recovery_passwords: Mutex::new(HashMap::new()),
             copies: RwLock::new(()),
+            times_every_section_locked: AtomicU64::new(0),
         }
+    }
+
+    fn unlock_start(&self) -> UnlockStart {
+        UnlockStart(self.times_every_section_locked.load(Ordering::SeqCst))
     }
 
     /// Taken before the sections, and never twice on one thread.
@@ -103,25 +115,56 @@ impl ProtectedNotes {
 
     /// Keeps an unlocked section, and says when its folder is older than this PC last saw. A
     /// password change that stopped halfway is finished only when no warning waits and the section
-    /// was unlocked with the newest password.
+    /// was unlocked with the newest password. Refused as locked when every section locked after
+    /// the unlock began.
     fn keep_unlocked(
         &self,
         place: &SectionPlace,
         section: UnlockedSection,
+        start: &UnlockStart,
     ) -> Answer<UnlockAnswer> {
         let seen = section.record()?;
-        let folder_warning = self.records.warning_for(&section.vault_id(), &seen);
-        if folder_warning.is_some() {
-            self.awaiting().insert(place.location_key.clone());
-        } else {
-            self.records.remember(&section.vault_id(), &seen);
-        }
-        self.sections().insert(place.location_key.clone(), section);
+        let folder_warning = {
+            let mut sections = self.sections();
+            if self.has_every_section_locked_since(start) {
+                return Err(ProtectedCommandError::Locked);
+            }
+            let folder_warning = self.records.warning_for(&section.vault_id(), &seen);
+            if folder_warning.is_some() {
+                self.awaiting().insert(place.location_key.clone());
+            } else {
+                self.records.remember(&section.vault_id(), &seen);
+            }
+            sections.insert(place.location_key.clone(), section);
+            folder_warning
+        };
         if folder_warning.is_none() {
             self.finish_stopped_password_change(place)?;
         }
         self.note_this_pc_device_slot(place)?;
         Ok(UnlockAnswer { folder_warning })
+    }
+
+    /// Read while holding the sections, so no lock of every section can run before what follows.
+    fn has_every_section_locked_since(&self, start: &UnlockStart) -> bool {
+        self.times_every_section_locked.load(Ordering::SeqCst) != start.0
+    }
+
+    /// The new password from an unlock with the recovery key waits for the user to accept the
+    /// folder, unless every section locked since the unlock began.
+    fn keep_password_until_folder_accepted(
+        &self,
+        place: &SectionPlace,
+        new_password: (Zeroizing<String>, KdfParameters),
+        start: &UnlockStart,
+    ) -> Answer<()> {
+        let _sections = self.sections();
+        if self.has_every_section_locked_since(start) {
+            return Err(ProtectedCommandError::Locked);
+        }
+        self.pending_recovery_passwords()
+            .insert(place.location_key.clone(), new_password);
+        Ok(())
     }
 
     /// Notes which device slot this PC remembers the section with, after anything that may have
@@ -182,12 +225,12 @@ impl ProtectedNotes {
 
     /// Locks every section, as on sleep, session lock or quit; returns the locations that were open.
     pub fn lock_all(&self) -> Vec<String> {
+        let mut sections = self.sections();
+        self.times_every_section_locked
+            .fetch_add(1, Ordering::SeqCst);
         self.awaiting().clear();
         self.pending_recovery_passwords().clear();
-        self.sections()
-            .drain()
-            .map(|(location, _)| location)
-            .collect()
+        sections.drain().map(|(location, _)| location).collect()
     }
 }
 
@@ -555,14 +598,29 @@ impl ProtectedNotes {
         password: &str,
         parameters: KdfParameters,
     ) -> Answer<SetUpAnswer> {
+        let start = self.unlock_start();
         let (section, recovery_key) = {
             let _writing = self.writing_files();
             place.folder.set_up(password, parameters)?
         };
-        self.keep_unlocked(place, section)?;
+        self.keep_set_up_section(place, section, &start)?;
         Ok(SetUpAnswer {
             recovery_key: recovery_key_text(&recovery_key),
         })
+    }
+
+    /// A section set up while every section locked stays locked and still gives its recovery key,
+    /// since the folder is set up already.
+    fn keep_set_up_section(
+        &self,
+        place: &SectionPlace,
+        section: UnlockedSection,
+        start: &UnlockStart,
+    ) -> Answer<()> {
+        match self.keep_unlocked(place, section, start) {
+            Ok(_) | Err(ProtectedCommandError::Locked) => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     fn unlock(
@@ -571,11 +629,12 @@ impl ProtectedNotes {
         password: &str,
         should_remember: bool,
     ) -> Answer<UnlockAnswer> {
+        let start = self.unlock_start();
         let section = {
             let _writing = self.writing_files();
             UnlockedSection::unlock_with_password(&place.folder, password)?
         };
-        let answer = self.keep_unlocked(place, section)?;
+        let answer = self.keep_unlocked(place, section, &start)?;
         if should_remember {
             self.with_section(place, |section| {
                 Ok(section.remember_on_this_pc(self.secrets.as_ref())?)
@@ -591,18 +650,20 @@ impl ProtectedNotes {
         recovery: &RecoveryUnlock,
         parameters: KdfParameters,
     ) -> Answer<UnlockAnswer> {
+        let start = self.unlock_start();
         let key = recovery_key_from_text(&recovery.recovery_key)?;
         let section = {
             let _writing = self.writing_files();
             UnlockedSection::unlock_with_key(&place.folder, SlotKind::Recovery, &key)?
         };
-        let answer = self.keep_unlocked(place, section)?;
+        let answer = self.keep_unlocked(place, section, &start)?;
         if answer.folder_warning.is_some() {
             // Like any other change, the new password waits until the folder is accepted.
-            self.pending_recovery_passwords().insert(
-                place.location_key.clone(),
+            self.keep_password_until_folder_accepted(
+                place,
                 (recovery.new_password.clone(), parameters),
-            );
+                &start,
+            )?;
             return Ok(answer);
         }
         self.replace_password(place, &recovery.new_password, parameters)?;
@@ -730,11 +791,12 @@ impl ProtectedNotes {
     }
 
     fn unlock_on_this_pc(&self, place: &SectionPlace) -> Answer<UnlockAnswer> {
+        let start = self.unlock_start();
         let section = {
             let _writing = self.writing_files();
             unlock_on_this_pc(&place.folder, self.secrets.as_ref())?
         };
-        self.keep_unlocked(place, section)
+        self.keep_unlocked(place, section, &start)
     }
 
     fn forget_this_pc(&self, place: &SectionPlace) -> Answer<()> {
@@ -1724,6 +1786,87 @@ mod tests {
 
         assert_eq!(notes.lock_all(), std::slice::from_ref(&place.location_key));
         assert!(!notes.status(&place).is_unlocked);
+    }
+
+    #[test]
+    fn an_unlock_that_began_before_every_section_locked_keeps_its_section_locked() {
+        let (_folder, notes, place) = start();
+        notes.set_up(&place, PASSWORD, QUICK).unwrap();
+        notes.lock_all();
+        let unlock_start = notes.unlock_start();
+        let section = UnlockedSection::unlock_with_password(&place.folder, PASSWORD).unwrap();
+
+        notes.lock_all();
+        let error = notes
+            .keep_unlocked(&place, section, &unlock_start)
+            .map(|_| ())
+            .unwrap_err();
+
+        assert!(matches!(error, ProtectedCommandError::Locked), "{error:?}");
+        assert!(!notes.status(&place).is_unlocked);
+    }
+
+    #[test]
+    fn an_unlock_with_no_lock_while_it_ran_keeps_its_section_unlocked() {
+        let (_folder, notes, place) = start();
+        notes.set_up(&place, PASSWORD, QUICK).unwrap();
+        notes.lock_all();
+        let unlock_start = notes.unlock_start();
+        let section = UnlockedSection::unlock_with_password(&place.folder, PASSWORD).unwrap();
+
+        notes.keep_unlocked(&place, section, &unlock_start).unwrap();
+
+        assert!(notes.status(&place).is_unlocked);
+    }
+
+    #[test]
+    fn a_new_password_from_a_recovery_unlock_is_dropped_when_every_section_locked_since() {
+        let (_folder, notes, place) = start();
+        let unlock_start = notes.unlock_start();
+        let new_password = (Zeroizing::new("staple tuna lighthouse".to_owned()), QUICK);
+
+        notes.lock_all();
+        let kept = notes.keep_password_until_folder_accepted(&place, new_password, &unlock_start);
+
+        assert!(
+            matches!(kept, Err(ProtectedCommandError::Locked)),
+            "{kept:?}"
+        );
+        assert!(notes.pending_recovery_passwords().is_empty());
+    }
+
+    #[test]
+    fn a_new_password_from_a_recovery_unlock_waits_when_no_lock_ran_since() {
+        let (_folder, notes, place) = start();
+        let unlock_start = notes.unlock_start();
+        let new_password = (Zeroizing::new("staple tuna lighthouse".to_owned()), QUICK);
+
+        notes
+            .keep_password_until_folder_accepted(&place, new_password, &unlock_start)
+            .unwrap();
+
+        assert!(
+            notes
+                .pending_recovery_passwords()
+                .contains_key(&place.location_key)
+        );
+    }
+
+    #[test]
+    fn a_section_set_up_while_every_section_locked_stays_set_up_and_locked() {
+        let (_folder, notes, place) = start();
+        let set_up_start = notes.unlock_start();
+        let (section, _recovery_key) = place.folder.set_up(PASSWORD, QUICK).unwrap();
+
+        notes.lock_all();
+        let kept = notes.keep_set_up_section(&place, section, &set_up_start);
+
+        let status = notes.status(&place);
+        assert!(kept.is_ok());
+        assert!(status.is_set_up);
+        assert!(!status.is_unlocked);
+        notes.unlock(&place, PASSWORD, false).unwrap();
+        assert!(notes.status(&place).is_unlocked);
     }
 }
 
