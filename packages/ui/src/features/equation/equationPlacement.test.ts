@@ -75,4 +75,28 @@ describe('equation dialog placement', () => {
 
     expect(placement).toEqual({ top: 500 / 3, left: 300 });
   });
+
+  it('treats edited lines that end exactly at the top of the window as out of view', () => {
+    const placement = equationDialogPlacement({ top: -24, bottom: 0, left: 50 }, DIALOG, WINDOW);
+
+    expect(placement).toEqual({ top: 500 / 3, left: 300 });
+  });
+
+  it('treats edited lines that start exactly at the bottom of the window as out of view', () => {
+    const placement = equationDialogPlacement({ top: 800, bottom: 824, left: 50 }, DIALOG, WINDOW);
+
+    expect(placement).toEqual({ top: 500 / 3, left: 300 });
+  });
+
+  it('goes below edited lines that still show one pixel at the top of the window', () => {
+    const placement = equationDialogPlacement({ top: -23, bottom: 1, left: 50 }, DIALOG, WINDOW);
+
+    expect(placement).toEqual({ top: 9, left: 50 });
+  });
+
+  it('goes above edited lines that still show one pixel at the bottom of the window', () => {
+    const placement = equationDialogPlacement({ top: 799, bottom: 823, left: 50 }, DIALOG, WINDOW);
+
+    expect(placement).toEqual({ top: 491, left: 50 });
+  });
 });
