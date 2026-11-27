@@ -1243,6 +1243,7 @@ pub mod section_backups;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protected_notes::{HEADER_BYTES, NONCE_BYTES, PLAIN_CHUNK_BYTES, TAG_BYTES};
     use crate::secrets::InMemoryDeviceSecrets;
 
     const PASSWORD: &str = "correct horse battery";
@@ -1511,6 +1512,86 @@ mod tests {
             serde_json::to_string(&error).unwrap(),
             r#"{"code":"tampered"}"#
         );
+    }
+
+    fn unlocked_section_with_a_saved_note(
+        text: &str,
+    ) -> (tempfile::TempDir, ProtectedNotes, SectionPlace, String) {
+        let (folder, notes, place) = start();
+        notes.set_up(&place, PASSWORD, QUICK).unwrap();
+        let note_id = notes.create(&place, &new_note("Bank details"), 1).unwrap();
+        notes.save(&place, &edit(&note_id, text), 2).unwrap();
+        (folder, notes, place, note_id)
+    }
+
+    fn note_file(folder: &tempfile::TempDir, note_id: &str) -> PathBuf {
+        section_file(folder, &format!("notes/{note_id}.mdxp"))
+    }
+
+    #[test]
+    fn one_byte_changed_in_the_sealed_middle_of_a_note_file_stops_it_opening_as_tampered() {
+        let (folder, notes, place, note_id) = unlocked_section_with_a_saved_note("PIN 4821");
+        let mut bytes = std::fs::read(note_file(&folder, &note_id)).unwrap();
+        let middle = bytes.len() / 2;
+        bytes[middle] ^= 0x20;
+        std::fs::write(note_file(&folder, &note_id), bytes).unwrap();
+
+        let error = notes.open(&place, &note_id).map(|_| ()).unwrap_err();
+
+        assert!(
+            matches!(error, ProtectedCommandError::Tampered),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn file_truncated_at_any_length_stops_the_note_opening_as_tampered() {
+        let (folder, notes, place, note_id) = unlocked_section_with_a_saved_note("PIN 4821");
+        let whole = std::fs::read(note_file(&folder, &note_id)).unwrap();
+
+        let lengths = [0, 1, HEADER_BYTES, whole.len() / 2, whole.len() - 1];
+        for length in lengths {
+            std::fs::write(note_file(&folder, &note_id), &whole[..length]).unwrap();
+
+            let error = notes.open(&place, &note_id).map(|_| ()).unwrap_err();
+
+            assert!(
+                matches!(error, ProtectedCommandError::Tampered),
+                "{length}: {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn file_truncated_where_a_long_note_s_last_chunk_starts_stops_it_opening_as_tampered() {
+        let long_text = "PIN 4821 ".repeat(PLAIN_CHUNK_BYTES / 4);
+        let (folder, notes, place, note_id) = unlocked_section_with_a_saved_note(&long_text);
+        let whole = std::fs::read(note_file(&folder, &note_id)).unwrap();
+        let sealed_chunk_bytes = NONCE_BYTES + PLAIN_CHUNK_BYTES + TAG_BYTES;
+        let whole_chunks_before_the_last = (whole.len() - HEADER_BYTES - 1) / sealed_chunk_bytes;
+        let last_chunk_start = HEADER_BYTES + whole_chunks_before_the_last * sealed_chunk_bytes;
+        assert!(whole_chunks_before_the_last >= 1);
+        std::fs::write(note_file(&folder, &note_id), &whole[..last_chunk_start]).unwrap();
+
+        let error = notes.open(&place, &note_id).map(|_| ()).unwrap_err();
+
+        assert!(
+            matches!(error, ProtectedCommandError::Tampered),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn restored_old_file_opens_with_its_own_text_flagged_as_an_older_copy() {
+        let (folder, notes, place, note_id) = unlocked_section_with_a_saved_note("PIN 4821");
+        let first_version = std::fs::read(note_file(&folder, &note_id)).unwrap();
+        notes.save(&place, &edit(&note_id, "PIN 7350"), 3).unwrap();
+        std::fs::write(note_file(&folder, &note_id), first_version).unwrap();
+
+        let opened = notes.open(&place, &note_id).unwrap();
+
+        assert!(opened.is_older_copy);
+        assert_eq!(opened.text, "PIN 4821");
     }
 
     #[derive(Default)]
