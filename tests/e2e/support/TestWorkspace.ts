@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 const FIXTURE_DOCUMENTS_FOLDER = join(import.meta.dirname, '..', '..', 'fixtures', 'documents');
 const SAVED_STATE_FILE_NAME = 'app-state.json';
@@ -26,6 +27,11 @@ interface SavedLocation {
 interface SavedFolderPlaces {
   readonly asFavourite?: boolean;
   readonly inExplorer?: boolean;
+}
+
+export interface SavedSessionTabs {
+  readonly tabFileNames: readonly string[];
+  readonly activeTabFileName?: string;
 }
 
 interface EarlierVersionState {
@@ -164,6 +170,25 @@ export class TestWorkspace {
     return existsSync(join(this.profileFolder, WORKSPACE_DATABASE_FILE_NAME));
   }
 
+  /** The tabs last saved for the named workspace, or undefined before its first save. */
+  savedSessionTabsOf(workspaceName: string): SavedSessionTabs | undefined {
+    if (!this.hasWorkspaceDatabase()) return undefined;
+    const database = new DatabaseSync(join(this.profileFolder, WORKSPACE_DATABASE_FILE_NAME), {
+      readOnly: true,
+    });
+    try {
+      const row = database
+        .prepare(
+          `SELECT session.session_json FROM window_sessions session
+           JOIN workspaces workspace ON workspace.id = session.workspace_id WHERE workspace.name = ?`,
+        )
+        .get(workspaceName);
+      return row === undefined ? undefined : sessionTabsOf(String(row.session_json));
+    } finally {
+      database.close();
+    }
+  }
+
   private savedLocationOf(path: string, fileName: string) {
     const displayPath = realpathSync.native(path);
     const canonicalKey = process.platform === 'win32' ? displayPath.toLowerCase() : displayPath;
@@ -243,4 +268,13 @@ export class TestWorkspace {
   remove(): void {
     rmSync(this.rootFolder, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+function sessionTabsOf(sessionJson: string): SavedSessionTabs {
+  const { tabs } = JSON.parse(sessionJson) as Pick<SavedAppState, 'tabs'>;
+  const activeTab = tabs.tabs.find((tab) => tab.location.canonicalKey === tabs.activeKey);
+  return {
+    tabFileNames: tabs.tabs.map((tab) => tab.location.fileName),
+    ...(activeTab === undefined ? {} : { activeTabFileName: activeTab.location.fileName }),
+  };
 }
