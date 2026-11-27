@@ -425,6 +425,7 @@ export {
   type JumpListRemovals,
 } from './workspaces/jumpListRemovals';
 export {
+  isInsideNotesAppFolder,
   isInsideProtectedSection,
   isProtectedLocation,
   withoutProtectedLocations,
