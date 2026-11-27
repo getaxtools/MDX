@@ -670,17 +670,17 @@
               {translator}
               onCommand={(command: ViewerCommand) => void controller.execute(command)}
             />
-            {#if editedDocument}
-              <FormattingToolbar
-                formatting={editorFormatting}
-                editingMode={snapshot.editingMode ?? 'source'}
-                {translator}
-                onRun={runToolboxAction}
-                onToggleEditingMode={() => void controller.execute({ kind: 'toggleEditingMode' })}
-                onReturnToEditor={() => shownEditor?.focus()}
-              />
-            {/if}
           </div>
+          {#if editedDocument}
+            <FormattingToolbar
+              formatting={editorFormatting}
+              editingMode={snapshot.editingMode ?? 'source'}
+              {translator}
+              onRun={runToolboxAction}
+              onToggleEditingMode={() => void controller.execute({ kind: 'toggleEditingMode' })}
+              onReturnToEditor={() => shownEditor?.focus()}
+            />
+          {/if}
         {/if}
         <span class="mode-announcement" role="status">
           {#key snapshot.editingModeAnnouncement?.number}

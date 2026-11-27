@@ -195,6 +195,60 @@ describe('FormattingToolbar', () => {
     expect(screen.getByRole('button', { name: 'More formatting' })).toBeTruthy();
   });
 
+  it('islands overflow whole: a narrow window moves whole islands into More formatting', async () => {
+    layOutToolbarAt(400);
+    renderToolbar();
+
+    const blocksIslandButtons = [
+      'Quote',
+      'Callout',
+      'Code block',
+      'Table',
+      'Horizontal rule',
+      'Image',
+      'Math',
+    ];
+    const buttonsLeftInTheRow = blocksIslandButtons.filter((name) => screen.queryByRole('button', { name }));
+    await userEvent.click(screen.getByRole('button', { name: 'More formatting' }));
+    const menuItemNames = screen
+      .getAllByRole('menuitem')
+      .concat(screen.getAllByRole('menuitemcheckbox'))
+      .map((item) => item.textContent);
+
+    expect(buttonsLeftInTheRow).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Task list' })).toBeTruthy();
+    for (const name of ['Quote', 'Callout', 'Code block', 'Table', 'Horizontal rule', 'Image', 'Math']) {
+      expect(menuItemNames.some((itemName) => itemName.startsWith(name))).toBe(true);
+    }
+  });
+
+  it('counts the gaps between islands and the row padding when deciding what fits', () => {
+    layOutToolbarAt(340);
+    const computedStyleOf = globalThis.getComputedStyle.bind(globalThis);
+    vi.spyOn(globalThis, 'getComputedStyle').mockImplementation((element) =>
+      element.getAttribute('role') === 'toolbar'
+        ? ({
+            columnGap: '8px',
+            paddingInlineStart: '12px',
+            paddingInlineEnd: '8px',
+            direction: 'ltr',
+            getPropertyValue: () => '',
+          } as unknown as CSSStyleDeclaration)
+        : computedStyleOf(element),
+    );
+
+    renderToolbar();
+
+    expect(screen.getByRole('button', { name: 'Bold' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Task list' })).toBeNull();
+  });
+
+  it('pressed bold in a contrast theme reports pressed', () => {
+    renderToolbar({ pressed: ['bold'], headingLevel: 0 });
+
+    expect(screen.getByRole('button', { name: 'Bold' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('More formatting runs the same commands with the same states', async () => {
     layOutToolbarAt(300);
     const { onRun } = renderToolbar({ pressed: ['quote'], headingLevel: 0 });

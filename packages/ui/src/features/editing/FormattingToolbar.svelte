@@ -21,8 +21,8 @@
 
   type MenuChoice = ToolboxAction | 'richText';
 
-  /** Room kept for More formatting before it has been drawn and can be measured. */
-  const MORE_BUTTON_WIDTH_PX = 32;
+  /** Room kept for the More formatting island before it has been drawn and can be measured. */
+  const MORE_ISLAND_WIDTH_PX = 42;
 
   interface Props {
     formatting: FormattingState | undefined;
@@ -141,18 +141,24 @@
     overflowMenuItems(hiddenGroups, translator, { formatting, isRichText: editingMode === 'richText' }),
   );
 
-  /** Groups move into More formatting from the right when the toolbar is narrower than all of them. */
+  function measureIslands(element: HTMLElement) {
+    const style = globalThis.getComputedStyle(element);
+    const gapPx = Number.parseFloat(style.columnGap) || 0;
+    const paddingPx =
+      (Number.parseFloat(style.paddingInlineStart) || 0) + (Number.parseFloat(style.paddingInlineEnd) || 0);
+    for (const group of element.querySelectorAll<HTMLElement>('[data-toolbox-group]')) {
+      groupWidths[Number(group.dataset.toolboxGroup)] = group.getBoundingClientRect().width + gapPx;
+    }
+    const moreWidth =
+      element.querySelector('[data-toolbox-more]')?.getBoundingClientRect().width ?? MORE_ISLAND_WIDTH_PX;
+    shownGroupCount = groupsThatFit(groupWidths, element.clientWidth - paddingPx, moreWidth);
+  }
+
+  /** Islands move into More formatting from the right when the toolbar is narrower than all of them. */
   $effect(() => {
     const element = toolbar;
     if (!element || typeof globalThis.ResizeObserver !== 'function') return;
-    const observer = new globalThis.ResizeObserver(() => {
-      for (const group of element.querySelectorAll<HTMLElement>('[data-toolbox-group]')) {
-        groupWidths[Number(group.dataset.toolboxGroup)] = group.getBoundingClientRect().width;
-      }
-      const moreWidth =
-        element.querySelector('[data-toolbox-more]')?.getBoundingClientRect().width ?? MORE_BUTTON_WIDTH_PX;
-      shownGroupCount = groupsThatFit(groupWidths, element.clientWidth, moreWidth);
-    });
+    const observer = new globalThis.ResizeObserver(() => measureIslands(element));
     observer.observe(element);
     return () => observer.disconnect();
   });
@@ -167,7 +173,7 @@
   onkeydown={moveFocus}
 >
   {#each shownGroups as group, groupIndex (groupIndex)}
-    <div class="toolbox-group" data-toolbox-group={groupIndex}>
+    <div class="island" data-toolbox-group={groupIndex}>
       {#each group as control (control)}
         {@const index = shownGroups.slice(0, groupIndex).flat().length + group.indexOf(control)}
         {#if control.kind === 'button'}
@@ -227,22 +233,24 @@
   {/each}
   {#if hiddenGroups.length > 0}
     {@const moreLabel = translator.translate('editor.toolbox.more')}
-    <button
-      data-toolbox-control
-      data-toolbox-more
-      tabindex={shownGroups.flat().length === focusIndex ? 0 : -1}
-      aria-label={moreLabel}
-      title={moreLabel}
-      aria-haspopup="menu"
-      onmousedown={keepEditorFocus}
-      onfocus={() => (focusIndex = shownGroups.flat().length)}
-      onclick={(event: MouseEvent) => openMenu(event, overflowItems)}
-      onkeydown={(event: KeyboardEvent) => openMenuWithDown(event, overflowItems)}
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        {#each TOOLBOX_ICONS.more ?? [] as path (path)}<path d={path} />{/each}
-      </svg>
-    </button>
+    <div class="island" data-toolbox-more>
+      <button
+        data-toolbox-control
+        tabindex={shownGroups.flat().length === focusIndex ? 0 : -1}
+        aria-label={moreLabel}
+        title={moreLabel}
+        aria-haspopup="menu"
+        aria-expanded={menu?.items === overflowItems}
+        onmousedown={keepEditorFocus}
+        onfocus={() => (focusIndex = shownGroups.flat().length)}
+        onclick={(event: MouseEvent) => openMenu(event, overflowItems)}
+        onkeydown={(event: KeyboardEvent) => openMenuWithDown(event, overflowItems)}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          {#each TOOLBOX_ICONS.more ?? [] as path (path)}<path d={path} />{/each}
+        </svg>
+      </button>
+    </div>
   {/if}
 </div>
 
@@ -259,68 +267,96 @@
 <style>
   .formatting-toolbar {
     display: flex;
-    align-items: center;
+    flex: none;
     gap: var(--space-2);
+    align-items: center;
     min-width: 0;
     overflow: hidden;
-    padding-inline: var(--space-2);
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3) var(--space-2);
+    border-block-end: 1px solid var(--color-border);
   }
 
-  .toolbox-group {
+  .island {
     display: flex;
     flex: none;
-    gap: var(--space-1);
-  }
-
-  .toolbox-group + .toolbox-group {
-    padding-inline-start: var(--space-2);
-    border-inline-start: 1px solid var(--color-border);
+    gap: 2px;
+    align-items: center;
+    padding: var(--island-padding);
+    border: 1px solid var(--color-border);
+    border-radius: var(--island-radius);
+    background: var(--color-surface-raised);
   }
 
   button {
     display: inline-grid;
     place-items: center;
-    width: 2rem;
-    height: 2rem;
+    width: var(--island-button-size);
+    height: var(--island-button-size);
     padding: 0;
     border: 1px solid transparent;
-    border-radius: var(--radius-medium);
+    border-radius: var(--island-button-radius);
     background: none;
-    color: var(--color-text);
+    color: var(--color-text-secondary);
+    transition:
+      background-color var(--motion-fast) ease-out,
+      border-color var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out;
   }
 
   button[data-toolbox-split] {
-    width: 1rem;
-    margin-inline-start: calc(-1 * var(--space-1));
+    width: calc(var(--island-button-size) / 2);
+    margin-inline-start: -2px;
   }
 
   button:hover {
-    background: var(--color-surface-selected);
+    background: var(--color-surface-hover);
+    color: var(--color-text);
   }
 
   button[aria-pressed='true'] {
-    border-color: var(--color-border-strong);
+    border-color: var(--color-accent);
     background: var(--color-surface-selected);
+    color: var(--color-accent);
+  }
+
+  button[aria-expanded='true'] {
+    background: var(--color-surface-hover);
+    color: var(--color-text);
   }
 
   button:focus-visible {
     outline: 2px solid var(--color-focus);
-    outline-offset: 1px;
+    outline-offset: -2px;
   }
 
   svg {
-    width: 1.125rem;
-    height: 1.125rem;
+    width: 18px;
+    height: 18px;
     fill: none;
-    stroke: currentColor;
+    stroke: currentcolor;
     stroke-width: 1.6;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
 
   @media (forced-colors: active) {
-    button[aria-pressed='true'] {
+    button[aria-pressed='true'],
+    button[aria-pressed='true']:hover {
+      forced-color-adjust: none;
       border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    button[aria-pressed='true']:focus-visible {
+      outline-color: HighlightText;
+    }
+
+    button[aria-expanded='true'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
     }
   }
 </style>

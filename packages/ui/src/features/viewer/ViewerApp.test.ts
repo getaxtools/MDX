@@ -357,6 +357,20 @@ describe('ViewerApp', () => {
       await vi.waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull());
     });
 
+    it('the toolbox row sits under the document toolbar', async () => {
+      await renderViewer([GUIDE]);
+      await screen.findByRole('heading', { name: 'Guide' });
+
+      await editedTextBox('Guide.md');
+      const formatting = await screen.findByRole('toolbar', { name: 'Formatting' });
+      const documentActions = screen.getByRole('toolbar', { name: 'Document actions' });
+
+      expect(documentActions.parentElement?.contains(formatting)).toBe(false);
+      expect(
+        documentActions.compareDocumentPosition(formatting) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
     it('the mode carries over to the next document opened for editing', async () => {
       await renderViewer([GUIDE, NOTES]);
       await screen.findByRole('heading', { name: 'Notes' });
