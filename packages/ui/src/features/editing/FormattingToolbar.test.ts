@@ -2,6 +2,7 @@ import type { FormattingState } from '@mdx/editor';
 import { createTranslator } from '@mdx/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import FormattingToolbar from './FormattingToolbar.svelte';
 
@@ -16,12 +17,15 @@ function renderToolbar(formatting: FormattingState = PLAIN, editingMode: 'richTe
 }
 
 /** Lets the toolbar measure as if it were this wide, with every control 32 pixels wide. */
-function layOutToolbarAt(widthPx: number): void {
+function layOutToolbarAt(widthPx: number): { resizeTo: (newWidthPx: number) => void } {
+  let toolbarWidthPx = widthPx;
+  const resizeCallbacks: (() => void)[] = [];
   vi.stubGlobal(
     'ResizeObserver',
     class {
       constructor(private readonly callback: () => void) {}
       observe() {
+        resizeCallbacks.push(this.callback);
         this.callback();
       }
       disconnect() {
@@ -29,11 +33,17 @@ function layOutToolbarAt(widthPx: number): void {
       }
     },
   );
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(widthPx);
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => toolbarWidthPx);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const controls = this.querySelectorAll('button').length || 1;
     return new DOMRect(0, 0, controls * 32, 32);
   });
+  return {
+    resizeTo(newWidthPx) {
+      toolbarWidthPx = newWidthPx;
+      for (const callback of resizeCallbacks) callback();
+    },
+  };
 }
 
 describe('FormattingToolbar', () => {
@@ -264,5 +274,47 @@ describe('FormattingToolbar', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: /^Table/ }));
 
     expect(onRun).toHaveBeenCalledWith('table');
+  });
+
+  it('More formatting stays expanded and follows the formatting when it changes under the menu', async () => {
+    layOutToolbarAt(300);
+    const { props, rerender } = renderToolbar(PLAIN);
+    const moreButton = screen.getByRole('button', { name: 'More formatting' });
+    await userEvent.click(moreButton);
+
+    await rerender({ ...props, formatting: { pressed: ['quote'], headingLevel: 0 } });
+
+    expect(moreButton.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('menuitemcheckbox', { name: /^Quote/ }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+  });
+
+  it('keeps the focus on its menu item when the formatting changes under More formatting', async () => {
+    layOutToolbarAt(300);
+    const { props, rerender } = renderToolbar(PLAIN);
+    screen.getByRole('button', { name: 'More formatting' }).focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{ArrowDown}');
+    const focusedItem = document.activeElement;
+
+    await rerender({ ...props, formatting: { pressed: ['quote'], headingLevel: 0 } });
+
+    expect(focusedItem?.getAttribute('role')).toMatch(/^menuitem/);
+    expect(document.activeElement).toBe(focusedItem);
+  });
+
+  it('closes More formatting and returns to the editor when the toolbar widens under the menu', async () => {
+    const toolbarLayout = layOutToolbarAt(300);
+    const { onReturnToEditor } = renderToolbar(PLAIN);
+    screen.getByRole('button', { name: 'More formatting' }).focus();
+    await userEvent.keyboard('{ArrowDown}');
+
+    toolbarLayout.resizeTo(4000);
+    await tick();
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More formatting' })).toBeNull();
+    expect(onReturnToEditor).toHaveBeenCalled();
   });
 });

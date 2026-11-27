@@ -20,6 +20,7 @@
   } from './toolboxItems';
 
   type MenuChoice = ToolboxAction | 'richText';
+  type MenuSource = 'headingMenu' | 'mathMenu' | 'more';
 
   /** Room kept for the More formatting island before it has been drawn and can be measured. */
   const MORE_ISLAND_WIDTH_PX = 42;
@@ -43,7 +44,7 @@
   let shownGroupCount = $state(TOOLBOX_GROUPS.length);
   let menu:
     | {
-        items: ContextMenuItem<MenuChoice>[];
+        source: MenuSource;
         position: ContextMenuRequest;
         isFromKeyboard: boolean;
         opener: HTMLElement;
@@ -89,22 +90,22 @@
     event.preventDefault();
   }
 
-  function openMenu(event: MouseEvent | KeyboardEvent, items: ContextMenuItem<MenuChoice>[]) {
+  function openMenu(event: MouseEvent | KeyboardEvent, source: MenuSource) {
     const opener = event.currentTarget;
     if (!(opener instanceof HTMLElement)) return;
     const bounds = opener.getBoundingClientRect();
     menu = {
-      items,
+      source,
       position: { x: bounds.left, y: bounds.bottom },
       isFromKeyboard: event.detail === 0,
       opener,
     };
   }
 
-  function openMenuWithDown(event: KeyboardEvent, items: ContextMenuItem<MenuChoice>[]) {
+  function openMenuWithDown(event: KeyboardEvent, source: MenuSource) {
     if (event.key !== 'ArrowDown' || event.isComposing || hasCommandModifier(event)) return;
     event.preventDefault();
-    openMenu(event, items);
+    openMenu(event, source);
   }
 
   function choose(choice: MenuChoice) {
@@ -141,6 +142,12 @@
     overflowMenuItems(hiddenGroups, translator, { formatting, isRichText: editingMode === 'richText' }),
   );
 
+  function menuItemsOf(source: MenuSource): ContextMenuItem<MenuChoice>[] {
+    if (source === 'headingMenu') return headingMenuItems(translator);
+    if (source === 'mathMenu') return mathMenuItems(translator);
+    return overflowItems;
+  }
+
   function measureIslands(element: HTMLElement) {
     const style = globalThis.getComputedStyle(element);
     const gapPx = Number.parseFloat(style.columnGap) || 0;
@@ -151,7 +158,15 @@
     }
     const moreWidth =
       element.querySelector('[data-toolbox-more]')?.getBoundingClientRect().width ?? MORE_ISLAND_WIDTH_PX;
-    shownGroupCount = groupsThatFit(groupWidths, element.clientWidth - paddingPx, moreWidth);
+    const fittingGroupCount = groupsThatFit(groupWidths, element.clientWidth - paddingPx, moreWidth);
+    if (fittingGroupCount !== shownGroupCount && menu?.source === 'more') closeMoreFormattingForNewLayout();
+    shownGroupCount = fittingGroupCount;
+  }
+
+  /** The items under the focus, or the More formatting button itself, may be gone in the new layout. */
+  function closeMoreFormattingForNewLayout() {
+    menu = undefined;
+    onReturnToEditor();
   }
 
   /** Islands move into More formatting from the right when the toolbar is narrower than all of them. */
@@ -208,8 +223,6 @@
             </svg>
           </button>
         {:else}
-          {@const items =
-            control.kind === 'headingMenu' ? headingMenuItems(translator) : mathMenuItems(translator)}
           <button
             data-toolbox-control
             data-toolbox-split={control.kind === 'mathMenu' ? '' : undefined}
@@ -217,11 +230,11 @@
             aria-label={labelOf(control)}
             title={labelOf(control)}
             aria-haspopup="menu"
-            aria-expanded={menu?.items === items}
+            aria-expanded={menu?.source === control.kind}
             onmousedown={keepEditorFocus}
             onfocus={() => (focusIndex = index)}
-            onclick={(event: MouseEvent) => openMenu(event, items)}
-            onkeydown={(event: KeyboardEvent) => openMenuWithDown(event, items)}
+            onclick={(event: MouseEvent) => openMenu(event, control.kind)}
+            onkeydown={(event: KeyboardEvent) => openMenuWithDown(event, control.kind)}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               {#each iconOf(control) as path (path)}<path d={path} />{/each}
@@ -240,11 +253,11 @@
         aria-label={moreLabel}
         title={moreLabel}
         aria-haspopup="menu"
-        aria-expanded={menu?.items === overflowItems}
+        aria-expanded={menu?.source === 'more'}
         onmousedown={keepEditorFocus}
         onfocus={() => (focusIndex = shownGroups.flat().length)}
-        onclick={(event: MouseEvent) => openMenu(event, overflowItems)}
-        onkeydown={(event: KeyboardEvent) => openMenuWithDown(event, overflowItems)}
+        onclick={(event: MouseEvent) => openMenu(event, 'more')}
+        onkeydown={(event: KeyboardEvent) => openMenuWithDown(event, 'more')}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           {#each TOOLBOX_ICONS.more ?? [] as path (path)}<path d={path} />{/each}
@@ -257,7 +270,7 @@
 {#if menu}
   <ContextMenu
     label={translator.translate('editor.toolbox.label')}
-    items={menu.items}
+    items={menuItemsOf(menu.source)}
     position={menu.position}
     onChoose={choose}
     onClose={closeMenu}
