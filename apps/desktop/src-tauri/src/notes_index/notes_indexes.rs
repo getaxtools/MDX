@@ -442,6 +442,71 @@ mod tests {
         );
     }
 
+    fn location_with_a_protected_note() -> tempfile::TempDir {
+        let location = tempfile::tempdir().unwrap();
+        let section = location
+            .path()
+            .join(".mdx-notes")
+            .join("protected")
+            .join("notes");
+        fs::create_dir_all(&section).unwrap();
+        fs::write(
+            section.join("Bank details.md"),
+            "# Bank details\n\nAccount 4821 #bank, see [[Plan]].\n",
+        )
+        .unwrap();
+        fs::write(
+            location.path().join("Plan.md"),
+            "# Plan\n\nBook the venue.\n",
+        )
+        .unwrap();
+        location
+    }
+
+    #[test]
+    fn notes_in_the_protected_section_never_reach_search_tags_or_backlinks() {
+        let location = location_with_a_protected_note();
+        let index_folder = tempfile::tempdir().unwrap();
+        let indexes = NotesIndexes::new(index_folder.path().to_path_buf());
+
+        let finished = wait_until_built(&show(&indexes, location.path()));
+
+        assert_eq!(finished.indexed, 1);
+        assert!(
+            indexes
+                .search("location-1", "4821")
+                .unwrap()
+                .unwrap()
+                .hits
+                .is_empty()
+        );
+        assert!(indexes.tags("location-1").unwrap().unwrap().is_empty());
+        assert!(
+            indexes
+                .backlinks("location-1", "Plan.md")
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn no_link_suggestion_names_a_protected_note() {
+        let location = location_with_a_protected_note();
+        let index_folder = tempfile::tempdir().unwrap();
+        let indexes = NotesIndexes::new(index_folder.path().to_path_buf());
+
+        wait_until_built(&show(&indexes, location.path()));
+
+        assert!(
+            indexes
+                .suggestions("location-1", "bank", "Plan.md")
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
+    }
+
     #[test]
     fn a_newly_excluded_note_leaves_the_index() {
         let location = location_with_a_private_note();
