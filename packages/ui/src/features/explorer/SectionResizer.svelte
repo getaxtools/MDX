@@ -104,4 +104,14 @@
   .section-resizer:focus-visible {
     outline: none;
   }
+
+  @media (forced-colors: active) {
+    .section-resizer::before {
+      background: CanvasText;
+    }
+
+    .section-resizer:is(:hover, :focus-visible, .dragging)::before {
+      background: Highlight;
+    }
+  }
 </style>

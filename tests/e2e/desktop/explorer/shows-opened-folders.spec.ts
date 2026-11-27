@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { DesktopApp } from '../../support/DesktopApp';
+import { DevTools, devToolsBrowserArguments, freeDevToolsPort } from '../../support/DevTools';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
@@ -88,5 +89,49 @@ describe('the Explorer', () => {
       () => document.querySelector('.section-slot')?.getBoundingClientRect().height ?? 0,
     );
     expect(Math.round(slotHeight)).toBe(savedHeight);
+  });
+
+  it('shows the section resizer and its keyboard focus in a contrast theme', async () => {
+    const port = await freeDevToolsPort();
+    app = await DesktopApp.launch({
+      workspace,
+      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
+    });
+    const { browser } = app;
+    const mainWindow = new MainWindowPage(browser);
+    const devTools = await DevTools.connect(port);
+    try {
+      await mainWindow.emptyStateText();
+      await devTools.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'forced-colors', value: 'active' }],
+      });
+      const systemColours = await browser.execute(() => {
+        const swatch = document.createElement('div');
+        swatch.style.backgroundColor = 'Highlight';
+        swatch.style.color = 'CanvasText';
+        document.body.append(swatch);
+        const { backgroundColor, color } = getComputedStyle(swatch);
+        swatch.remove();
+        return { highlight: backgroundColor, canvasText: color };
+      });
+      const resizerLineColour = () =>
+        browser.execute(() => {
+          const resizer = document.querySelector('[role="separator"][aria-label="Resize Favourites"]');
+          if (!resizer) throw new Error('the Favourites section has no resizer');
+          return getComputedStyle(resizer, '::before').backgroundColor;
+        });
+
+      await expect.poll(resizerLineColour).toBe(systemColours.canvasText);
+      const splitter = browser.$('[role="separator"][aria-label="Resize Favourites"]');
+      await browser.execute(
+        (element) => {
+          element.focus();
+        },
+        await splitter.getElement(),
+      );
+      await expect.poll(resizerLineColour).toBe(systemColours.highlight);
+    } finally {
+      devTools.close();
+    }
   });
 });
