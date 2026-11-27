@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { DesktopApp } from '../../support/DesktopApp';
+import { DevTools, devToolsBrowserArguments, freeDevToolsPort } from '../../support/DevTools';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
 describe('view options', () => {
@@ -59,6 +60,44 @@ describe('view options', () => {
     await findBar.$('button[aria-pressed]').click();
 
     await app.browser.waitUntil(async () => (await findBar.$('[role="status"]').getText()) === 'No matches');
+  });
+
+  it('fills a pressed find option with the system highlight in a contrast theme', async () => {
+    await app.quit();
+    const port = await freeDevToolsPort();
+    app = await DesktopApp.launch({
+      workspace,
+      documentFileNames: ['getting-started.md'],
+      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
+    });
+    const devTools = await DevTools.connect(port);
+    try {
+      mainWindow = new MainWindowPage(app.browser);
+      await mainWindow.documentHeading();
+      await devTools.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'forced-colors', value: 'active' }],
+      });
+
+      await mainWindow.pressShortcut('Ctrl+F');
+      const findBar = app.browser.$('[role="search"]');
+      await findBar.$('input').waitForDisplayed();
+      await findBar.$('button[aria-pressed]').click();
+      await findBar.$('button[aria-pressed="true"]').waitForExist();
+
+      const fills = await app.browser.execute(() => {
+        const pressedOption = document.querySelector('[role="search"] button[aria-pressed="true"]');
+        if (!pressedOption) throw new Error('no find option is pressed');
+        const highlightSwatch = document.createElement('div');
+        highlightSwatch.style.backgroundColor = 'Highlight';
+        document.body.append(highlightSwatch);
+        const highlight = getComputedStyle(highlightSwatch).backgroundColor;
+        highlightSwatch.remove();
+        return { pressedOption: getComputedStyle(pressedOption).backgroundColor, highlight };
+      });
+      expect(fills.pressedOption).toBe(fills.highlight);
+    } finally {
+      devTools.close();
+    }
   });
 
   it('moves focus from the activity bar to the Explorer, the tabs and the document with F6', async () => {
