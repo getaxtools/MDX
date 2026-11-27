@@ -250,5 +250,17 @@
     button {
       border-color: ButtonText;
     }
+
+    .hidden-characters[aria-pressed='true'],
+    .hidden-characters[aria-pressed='true']:hover {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .hidden-characters[aria-pressed='true']:focus-visible {
+      outline-color: CanvasText;
+    }
   }
 </style>
