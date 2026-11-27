@@ -24,6 +24,7 @@
     descriptionKeyOf,
     matchingSettings,
     type ChoiceSetting,
+    type MinutesSetting,
     type SettingDefinition,
   } from './settingDefinitions';
 
@@ -110,6 +111,22 @@
     if (command) onCommand(command);
   }
 
+  function shownMinutesOf(setting: MinutesSetting): number {
+    const minutes = setting.minutesIn(settings);
+    return minutes === 'never' ? setting.defaultMinutes : minutes;
+  }
+
+  function chooseMinutes(setting: MinutesSetting, event: Event & { currentTarget: HTMLInputElement }) {
+    const command = setting.commandFor(event.currentTarget.valueAsNumber);
+    if (command) onCommand(command);
+    else event.currentTarget.value = String(shownMinutesOf(setting));
+  }
+
+  function chooseNever(setting: MinutesSetting, event: Event & { currentTarget: HTMLInputElement }) {
+    const command = setting.commandFor(event.currentTarget.checked ? 'never' : setting.defaultMinutes);
+    if (command) onCommand(command);
+  }
+
   function overrideFieldOf(setting: SettingDefinition): WorkspaceOverrideField | undefined {
     return WORKSPACE_OVERRIDE_FIELDS.find((field) => field === setting.id);
   }
@@ -180,6 +197,31 @@
                   >
                 </select>
               {/if}
+            {:else if setting.kind === 'minutes'}
+              {@const isNever = setting.minutesIn(settings) === 'never'}
+              <label for={controlId(setting)}>{translator.translate(setting.labelKey)}</label>
+              <input
+                id={controlId(setting)}
+                type="number"
+                inputmode="numeric"
+                min={setting.minMinutes}
+                max={setting.maxMinutes}
+                step="1"
+                aria-describedby="{controlId(setting)}-description"
+                value={shownMinutesOf(setting)}
+                disabled={isNever}
+                onchange={(event) => chooseMinutes(setting, event)}
+              />
+              <label class="toggle">
+                <input
+                  id="{controlId(setting)}-never"
+                  type="checkbox"
+                  aria-describedby="{controlId(setting)}-description"
+                  checked={isNever}
+                  onchange={(event) => chooseNever(setting, event)}
+                />
+                {translator.translate(setting.neverLabelKey)}
+              </label>
             {:else if setting.kind === 'action'}
               <span class="label" id="{controlId(setting)}-label"
                 >{translator.translate(setting.labelKey)}</span
@@ -307,6 +349,25 @@
     font: inherit;
   }
 
+  input[type='number'] {
+    inline-size: 8ch;
+    height: 32px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-medium);
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    font: inherit;
+  }
+
+  input[type='number']:disabled {
+    color: var(--color-text-tertiary);
+  }
+
+  .setting > .toggle {
+    margin-top: var(--space-2);
+  }
+
   select {
     height: 32px;
     padding: 0 var(--space-2);
@@ -339,7 +400,7 @@
     color: var(--color-text-secondary);
   }
 
-  :is(.search, select, input[type='checkbox'], .setting > button):focus-visible {
+  :is(.search, select, input[type='checkbox'], input[type='number'], .setting > button):focus-visible {
     outline: 2px solid var(--color-focus);
   }
 </style>

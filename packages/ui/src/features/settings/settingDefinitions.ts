@@ -1,14 +1,19 @@
 import {
   AUTOMATIC_INJECTION_CHECKS,
   CTRL_WHEEL_ACTIONS,
+  DEFAULT_PROTECTED_IDLE_LOCK_MINUTES,
+  isProtectedIdleLockMinutes,
   isSidebarViewShown,
   KIND_SWITCHERS,
+  MAX_PROTECTED_IDLE_LOCK_MINUTES,
+  MIN_PROTECTED_IDLE_LOCK_MINUTES,
   matchesQuery,
   READING_WIDTHS,
   THEME_PREFERENCES,
   TYPOGRAPHIES,
   EDITING_MODES,
   ZOOM_LEVELS_PERCENT,
+  type ProtectedIdleLockMinutes,
   type ReadingWidth,
   type ThemePreference,
   type Typography,
@@ -19,7 +24,14 @@ import { SUPPORTED_LOCALES, directionOf, isKnownLocale, type MessageKey, type Tr
 import type { ViewerCommand } from '../viewer/viewerCommands';
 
 export type SettingSection =
-  'appearance' | 'language' | 'layout' | 'editing' | 'promptInjection' | 'workspaceKinds' | 'keyboard';
+  | 'appearance'
+  | 'language'
+  | 'layout'
+  | 'editing'
+  | 'promptInjection'
+  | 'protectedNotes'
+  | 'workspaceKinds'
+  | 'keyboard';
 
 export const SETTING_SECTIONS: readonly SettingSection[] = [
   'appearance',
@@ -27,6 +39,7 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
   'layout',
   'editing',
   'promptInjection',
+  'protectedNotes',
   'workspaceKinds',
   'keyboard',
 ];
@@ -74,7 +87,20 @@ export interface ShortcutKeysSetting extends SettingBase {
   readonly hasMouseButtonHelp: boolean;
 }
 
-export type SettingDefinition = ChoiceSetting | ToggleSetting | ActionSetting | ShortcutKeysSetting;
+/** Whole minutes in a range, or never. */
+export interface MinutesSetting extends SettingBase {
+  readonly kind: 'minutes';
+  readonly minMinutes: number;
+  readonly maxMinutes: number;
+  /** Shown while never is chosen, and chosen when never is turned off. */
+  readonly defaultMinutes: number;
+  readonly neverLabelKey: MessageKey;
+  minutesIn(settings: ViewSettings): ProtectedIdleLockMinutes;
+  commandFor(minutes: ProtectedIdleLockMinutes): ViewerCommand | undefined;
+}
+
+export type SettingDefinition =
+  ChoiceSetting | ToggleSetting | ActionSetting | ShortcutKeysSetting | MinutesSetting;
 
 const themeSetting: ChoiceSetting = {
   id: 'theme',
@@ -352,6 +378,23 @@ const PROMPT_INJECTION_SETTINGS: readonly SettingDefinition[] = [
   },
 ];
 
+const PROTECTED_NOTES_SETTINGS: readonly SettingDefinition[] = [
+  {
+    id: 'protectedIdleLock',
+    kind: 'minutes',
+    section: 'protectedNotes',
+    labelKey: 'settings.protectedIdleLock.label',
+    descriptionKey: 'settings.protectedIdleLock.description',
+    minMinutes: MIN_PROTECTED_IDLE_LOCK_MINUTES,
+    maxMinutes: MAX_PROTECTED_IDLE_LOCK_MINUTES,
+    defaultMinutes: DEFAULT_PROTECTED_IDLE_LOCK_MINUTES,
+    neverLabelKey: 'settings.protectedIdleLock.never',
+    minutesIn: (settings) => settings.protectedIdleLockMinutes,
+    commandFor: (minutes) =>
+      isProtectedIdleLockMinutes(minutes) ? { kind: 'setProtectedIdleLockMinutes', minutes } : undefined,
+  },
+];
+
 const ctrlWheelSetting: ChoiceSetting = {
   id: 'ctrlWheel',
   kind: 'choice',
@@ -444,6 +487,7 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   ),
   ...EDITING_SETTINGS,
   ...PROMPT_INJECTION_SETTINGS,
+  ...PROTECTED_NOTES_SETTINGS,
   ...WORKSPACE_KIND_SETTINGS,
   ...KEYBOARD_SETTINGS,
 ];
@@ -470,5 +514,6 @@ function searchableTextOf(setting: SettingDefinition, translator: Translator): s
 function extraSearchableTextOf(setting: SettingDefinition, translator: Translator): string[] {
   if (setting.kind === 'choice') return setting.choices(translator).map((choice) => choice.label);
   if (setting.kind === 'action') return [translator.translate(setting.buttonLabelKey)];
+  if (setting.kind === 'minutes') return [translator.translate(setting.neverLabelKey)];
   return [];
 }

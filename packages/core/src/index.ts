@@ -99,6 +99,7 @@ export {
   DEFAULT_PROTECTED_IDLE_LOCK_MINUTES,
   MAX_PROTECTED_IDLE_LOCK_MINUTES,
   MIN_PROTECTED_IDLE_LOCK_MINUTES,
+  isProtectedIdleLockMinutes,
   canZoomIn,
   canZoomOut,
   panelWidthOf,

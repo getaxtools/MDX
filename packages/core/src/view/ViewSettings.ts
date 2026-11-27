@@ -389,14 +389,19 @@ function parseEditingSettings(
   };
 }
 
+/** Whole minutes from 1 to 120, or never. */
+export function isProtectedIdleLockMinutes(value: unknown): value is ProtectedIdleLockMinutes {
+  if (value === 'never') return true;
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_PROTECTED_IDLE_LOCK_MINUTES &&
+    value <= MAX_PROTECTED_IDLE_LOCK_MINUTES
+  );
+}
+
 function parseProtectedIdleLockMinutes(saved: unknown): ProtectedIdleLockMinutes {
-  if (saved === 'never') return 'never';
-  const isWholeMinutesInRange =
-    typeof saved === 'number' &&
-    Number.isInteger(saved) &&
-    saved >= MIN_PROTECTED_IDLE_LOCK_MINUTES &&
-    saved <= MAX_PROTECTED_IDLE_LOCK_MINUTES;
-  return isWholeMinutesInRange ? saved : DEFAULT_PROTECTED_IDLE_LOCK_MINUTES;
+  return isProtectedIdleLockMinutes(saved) ? saved : DEFAULT_PROTECTED_IDLE_LOCK_MINUTES;
 }
 
 function oneOf<Choice>(choices: readonly Choice[], saved: unknown, fallback: Choice): Choice {

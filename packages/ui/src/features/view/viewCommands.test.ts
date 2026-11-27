@@ -141,6 +141,27 @@ describe('view commands', () => {
     ).toBe(false);
   });
 
+  it('sets the idle lock time of protected notes, or turns it off', () => {
+    const oneMinute = applyViewCommand(DEFAULT_VIEW_SETTINGS, {
+      kind: 'setProtectedIdleLockMinutes',
+      minutes: 1,
+    });
+    const never = applyViewCommand(oneMinute, { kind: 'setProtectedIdleLockMinutes', minutes: 'never' });
+
+    expect(oneMinute.protectedIdleLockMinutes).toBe(1);
+    expect(never.protectedIdleLockMinutes).toBe('never');
+  });
+
+  it('keeps the idle lock time when asked for one outside 1 to 120 whole minutes', () => {
+    const kept = [0, 121, 2.5, Number.NaN].map(
+      (minutes) =>
+        applyViewCommand(DEFAULT_VIEW_SETTINGS, { kind: 'setProtectedIdleLockMinutes', minutes })
+          .protectedIdleLockMinutes,
+    );
+
+    expect(kept).toEqual([10, 10, 10, 10]);
+  });
+
   it('asks before updating note links until asking is turned off', () => {
     const withoutAsking = applyViewCommand(DEFAULT_VIEW_SETTINGS, {
       kind: 'toggleNoteLinkUpdateConfirmation',

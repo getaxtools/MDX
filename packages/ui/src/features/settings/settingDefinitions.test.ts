@@ -110,6 +110,31 @@ describe('setting definitions', () => {
 describe('matchingSettings', () => {
   const idsFor = (query: string) => matchingSettings(query, translator).map((setting) => setting.id);
 
+  it('the idle lock time sends whole minutes from 1 to 120 or never, and nothing else', () => {
+    const idleLock = settingWithId('protectedIdleLock');
+    if (idleLock.kind !== 'minutes') throw new Error('protectedIdleLock');
+
+    const commands = ([1, 120, 'never', 0, 121, 2.5] as const).map((minutes) => idleLock.commandFor(minutes));
+
+    expect(commands).toEqual([
+      { kind: 'setProtectedIdleLockMinutes', minutes: 1 },
+      { kind: 'setProtectedIdleLockMinutes', minutes: 120 },
+      { kind: 'setProtectedIdleLockMinutes', minutes: 'never' },
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(idleLock.minutesIn(DEFAULT_VIEW_SETTINGS)).toBe(10);
+  });
+
+  it('finds the idle lock time by searching for its section, lock or never', () => {
+    const found = (query: string) => matchingSettings(query, translator).map((setting) => setting.id);
+
+    expect(found('protected')).toContain('protectedIdleLock');
+    expect(found('lock')).toContain('protectedIdleLock');
+    expect(found('never')).toContain('protectedIdleLock');
+  });
+
   it('lists every setting for an empty query', () => {
     expect(idsFor('  ')).toHaveLength(SETTING_DEFINITIONS.length);
   });

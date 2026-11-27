@@ -250,6 +250,70 @@ describe('SettingsDialog', () => {
     );
   });
 
+  describe('Protected notes', () => {
+    const section = () => within(screen.getByRole('region', { name: 'Protected notes' }));
+    const minutesBox = () =>
+      section().getByRole<HTMLInputElement>('spinbutton', { name: 'Minutes without input before locking' });
+    const neverBox = () =>
+      section().getByRole<HTMLInputElement>('checkbox', { name: 'Never lock when idle' });
+
+    it('shows the idle lock time in a box that takes whole minutes from 1 to 120', () => {
+      renderSettings({ ...DEFAULT_VIEW_SETTINGS, protectedIdleLockMinutes: 25 });
+
+      expect(minutesBox().value).toBe('25');
+      expect([minutesBox().min, minutesBox().max, minutesBox().step]).toEqual(['1', '120', '1']);
+      expect(minutesBox().getAttribute('aria-describedby')).toBe('setting-protectedIdleLock-description');
+      expect(neverBox().checked).toBe(false);
+    });
+
+    it('sends a typed time once the box is left', async () => {
+      const { onCommand } = renderSettings();
+
+      await userEvent.clear(minutesBox());
+      await userEvent.type(minutesBox(), '25');
+      await userEvent.tab();
+
+      expect(onCommand).toHaveBeenCalledOnce();
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'setProtectedIdleLockMinutes', minutes: 25 });
+    });
+
+    it('puts back the time it has when a typed one is not 1 to 120 whole minutes', async () => {
+      const { onCommand } = renderSettings();
+      const shownAfter: string[] = [];
+
+      for (const typed of ['0', '121', '2.5', '']) {
+        await userEvent.clear(minutesBox());
+        if (typed) await userEvent.type(minutesBox(), typed);
+        await userEvent.tab();
+        shownAfter.push(minutesBox().value);
+      }
+
+      expect(onCommand).not.toHaveBeenCalled();
+      expect(shownAfter).toEqual(['10', '10', '10', '10']);
+    });
+
+    it('never turns idle locking off, reached by keyboard and turned on with Space', async () => {
+      const { onCommand } = renderSettings();
+      minutesBox().focus();
+
+      await userEvent.tab();
+      await userEvent.keyboard(' ');
+
+      expect(globalThis.document.activeElement).toBe(neverBox());
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'setProtectedIdleLockMinutes', minutes: 'never' });
+    });
+
+    it('while never is on the box is off, and turning never off brings back ten minutes', async () => {
+      const { onCommand } = renderSettings({ ...DEFAULT_VIEW_SETTINGS, protectedIdleLockMinutes: 'never' });
+
+      expect(minutesBox().disabled).toBe(true);
+      expect(minutesBox().value).toBe('10');
+      expect(neverBox().checked).toBe(true);
+      await userEvent.click(neverBox());
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'setProtectedIdleLockMinutes', minutes: 10 });
+    });
+  });
+
   it('closes with Escape', async () => {
     const { onClose } = renderSettings();
 

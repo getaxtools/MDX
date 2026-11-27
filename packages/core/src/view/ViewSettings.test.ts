@@ -3,6 +3,7 @@ import {
   canZoomIn,
   canZoomOut,
   DEFAULT_VIEW_SETTINGS,
+  isProtectedIdleLockMinutes,
   panelWidthOf,
   parseViewSettings,
   resetPanelWidth,
@@ -184,6 +185,12 @@ describe('view settings', () => {
       );
 
       expect(restored).toEqual(Array.from({ length: 9 }, () => 10));
+    });
+
+    it('tells a time the app accepts from one it refuses', () => {
+      const accepted = [1, 120, 'never', 0, 121, 1.5, Number.NaN, '10', null].map(isProtectedIdleLockMinutes);
+
+      expect(accepted).toEqual([true, true, true, false, false, false, false, false, false]);
     });
 
     it('the setting survives a restart', () => {

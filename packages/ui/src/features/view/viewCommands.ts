@@ -1,4 +1,5 @@
 import {
+  isProtectedIdleLockMinutes,
   resetPanelWidth,
   resetZoom,
   resizeExplorerSection,
@@ -15,6 +16,7 @@ import {
   type ExplorerSection,
   type KindSwitcher,
   type LanguagePreference,
+  type ProtectedIdleLockMinutes,
   type ReadingWidth,
   type ResizablePanel,
   type SidebarView,
@@ -49,6 +51,7 @@ export type ViewCommand =
   | { readonly kind: 'setKindSwitcher'; readonly kindSwitcher: KindSwitcher }
   | { readonly kind: 'setWheelDock'; readonly wheelDock: WheelDock }
   | { readonly kind: 'setCtrlWheelAction'; readonly ctrlWheelAction: CtrlWheelAction }
+  | { readonly kind: 'setProtectedIdleLockMinutes'; readonly minutes: ProtectedIdleLockMinutes }
   | { readonly kind: 'toggleWheelOpenedAtPointer' }
   | { readonly kind: 'toggleWheelButtonInStatusBar' }
   | { readonly kind: 'toggleSlashMenuInRichText' }
@@ -93,6 +96,8 @@ const VIEW_COMMAND_HANDLERS: ViewCommandHandlers = {
   setKindSwitcher: (settings, { kindSwitcher }) => ({ ...settings, kindSwitcher }),
   setWheelDock: (settings, { wheelDock }) => ({ ...settings, wheelDock }),
   setCtrlWheelAction: (settings, { ctrlWheelAction }) => ({ ...settings, ctrlWheelAction }),
+  setProtectedIdleLockMinutes: (settings, { minutes }) =>
+    isProtectedIdleLockMinutes(minutes) ? { ...settings, protectedIdleLockMinutes: minutes } : settings,
   toggleWheelOpenedAtPointer: (settings) => ({
     ...settings,
     isWheelOpenedAtPointer: !settings.isWheelOpenedAtPointer,
