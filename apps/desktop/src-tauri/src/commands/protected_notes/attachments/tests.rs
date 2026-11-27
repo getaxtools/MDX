@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::commands::protected_notes::leak_scan::assert_no_file_name_or_content_has;
 use crate::commands::protected_notes::section_place_of;
 use crate::protected_notes::KdfParameters;
 use crate::secrets::InMemoryDeviceSecrets;
@@ -105,6 +106,26 @@ fn a_pasted_picture_is_sealed_in_the_section_and_no_file_outside_it_appears() {
             .all(|file| file.starts_with(opened.place.folder.as_ref()))
     );
     assert!(after.iter().all(|file| !holds(file, SECRET)));
+}
+
+#[test]
+fn no_plain_title_on_disk_for_an_attachment_name_or_its_bytes() {
+    let opened = opened();
+    let secrets = ["Bank statement", "secret chart 4821", PASSWORD];
+
+    let added = opened
+        .notes
+        .add_attachment(
+            &opened.place,
+            pasted("Bank statement.png", picture()),
+            &DroppedImages::default(),
+        )
+        .unwrap();
+    assert_no_file_name_or_content_has(&opened.notes_folder, &secrets);
+    assert!(opened.notes.lock(&opened.place));
+
+    assert_eq!(added.file_name, "Bank statement.png");
+    assert_no_file_name_or_content_has(&opened.notes_folder, &secrets);
 }
 
 #[test]

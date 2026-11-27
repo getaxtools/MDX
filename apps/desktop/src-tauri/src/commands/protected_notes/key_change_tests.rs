@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use super::leak_scan::assert_no_file_name_or_content_has;
 use super::*;
 use crate::secrets::InMemoryDeviceSecrets;
 
@@ -491,4 +492,101 @@ fn finishing_a_re_encryption_that_holds_files_back_needs_the_password_and_the_co
     assert!(is_still_reencrypting);
     assert!(finished.is_ok());
     assert!(!first_pc.status(&place).is_reencrypting);
+}
+
+/// A set-up section with a note titled "Bank details" in "Money matters" holding "PIN 4821",
+/// unlocked on the first PC.
+fn section_with_bank_details() -> (
+    tempfile::TempDir,
+    SectionPlace,
+    ProtectedNotes,
+    String,
+    Zeroizing<String>,
+) {
+    let notes_folder = tempfile::tempdir().unwrap();
+    let place = section_place_of(notes_folder.path());
+    let first_pc = pc(notes_folder.path(), "first");
+    let recovery_key = first_pc
+        .set_up(&place, OLD_PASSWORD, QUICK)
+        .unwrap()
+        .recovery_key;
+    let in_folder = NewProtectedNote {
+        title: "Bank details".to_owned(),
+        folder: "Money matters".to_owned(),
+    };
+    let note = first_pc.create(&place, &in_folder, 1).unwrap();
+    first_pc.save(&place, &edit(&note, "PIN 4821"), 2).unwrap();
+    (notes_folder, place, first_pc, note, recovery_key)
+}
+
+fn assert_no_title_text_password_or_recovery_key_under(folder: &Path, recovery_keys: &[&str]) {
+    let undashed_keys: Vec<String> = recovery_keys
+        .iter()
+        .map(|key| key.replace('-', ""))
+        .collect();
+    let mut secrets = vec![
+        "Bank details",
+        "Money matters",
+        "PIN 4821",
+        OLD_PASSWORD,
+        NEW_PASSWORD,
+    ];
+    secrets.extend(recovery_keys);
+    secrets.extend(undashed_keys.iter().map(String::as_str));
+    assert_no_file_name_or_content_has(folder, &secrets);
+}
+
+#[test]
+fn no_plain_title_on_disk_through_a_password_change_with_re_encryption() {
+    let (folder, place, first_pc, note, old_recovery) = section_with_bank_details();
+    let note_file = folder
+        .path()
+        .join(NOTES_APP_FOLDER)
+        .join(SECTION_FOLDER_NAME)
+        .join("notes")
+        .join(format!("{note}.mdxp"));
+    let older_copy = std::fs::read(&note_file).unwrap();
+    first_pc
+        .save(&place, &edit(&note, "PIN 4821 and the sort code"), 3)
+        .unwrap();
+
+    let answer = first_pc
+        .change_password(&place, &change(OLD_PASSWORD, NEW_PASSWORD, true), QUICK)
+        .unwrap();
+    let new_recovery = answer.recovery_key.unwrap();
+    let recovery_keys = [old_recovery.as_str(), new_recovery.as_str()];
+    assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
+    std::fs::write(&note_file, older_copy).unwrap();
+    let progress = first_pc.continue_reencryption(&place).unwrap();
+    assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
+    first_pc
+        .finish_reencryption(&place, NEW_PASSWORD, counted(Some(1)))
+        .unwrap();
+    assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
+    assert!(first_pc.lock(&place));
+
+    assert_eq!((progress.remaining, progress.held_back), (0, 1));
+    assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
+}
+
+#[test]
+fn no_plain_title_on_disk_through_a_recovery_reset_and_a_new_recovery_key() {
+    let (folder, place, first_pc, note, old_recovery) = section_with_bank_details();
+    assert!(first_pc.lock(&place));
+
+    first_pc
+        .unlock_with_recovery(&place, &recovery(&old_recovery, NEW_PASSWORD), QUICK)
+        .unwrap();
+    assert_no_title_text_password_or_recovery_key_under(folder.path(), &[old_recovery.as_str()]);
+    let new_recovery = first_pc
+        .new_recovery_key(&place, NEW_PASSWORD)
+        .unwrap()
+        .recovery_key;
+    let recovery_keys = [old_recovery.as_str(), new_recovery.as_str()];
+    let opened = first_pc.open(&place, &note).unwrap();
+    assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
+    assert!(first_pc.lock(&place));
+
+    assert_eq!(opened.text, "PIN 4821");
+    assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
 }

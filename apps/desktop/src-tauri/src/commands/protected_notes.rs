@@ -1607,6 +1607,24 @@ mod tests {
     }
 
     #[test]
+    fn no_plain_title_on_disk_for_a_note_in_a_named_folder() {
+        let (folder, notes, place) = start();
+        notes.set_up(&place, PASSWORD, QUICK).unwrap();
+        let in_folder = NewProtectedNote {
+            title: "Bank details".to_owned(),
+            folder: "Money matters".to_owned(),
+        };
+        let note_id = notes.create(&place, &in_folder, 1).unwrap();
+        notes.save(&place, &edit(&note_id, "PIN 4821"), 2).unwrap();
+        let secrets = ["Bank details", "Money matters", "PIN 4821", PASSWORD];
+
+        assert_eq!(notes.list(&place).unwrap()[0].folder, "Money matters");
+        assert_no_file_name_or_content_has(folder.path(), &secrets);
+        assert!(notes.lock(&place));
+        assert_no_file_name_or_content_has(folder.path(), &secrets);
+    }
+
+    #[test]
     fn file_truncated_at_any_length_stops_the_note_opening_as_tampered() {
         let (folder, notes, place, note_id) = unlocked_section_with_a_saved_note("PIN 4821");
         let whole = std::fs::read(note_file(&folder, &note_id)).unwrap();
