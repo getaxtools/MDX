@@ -100,6 +100,47 @@ describe('view options', () => {
     }
   });
 
+  it('fills the pressed activity bar button with the system highlight in a contrast theme', async () => {
+    await app.quit();
+    const port = await freeDevToolsPort();
+    app = await DesktopApp.launch({
+      workspace,
+      documentFileNames: ['getting-started.md'],
+      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
+    });
+    const devTools = await DevTools.connect(port);
+    try {
+      mainWindow = new MainWindowPage(app.browser);
+      await mainWindow.documentHeading();
+      await app.browser.$('nav[aria-label="Panels"] > button[aria-pressed="true"]').waitForExist();
+
+      await devTools.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'forced-colors', value: 'active' }],
+      });
+
+      const highlight = await app.browser.execute(() => {
+        const highlightSwatch = document.createElement('div');
+        highlightSwatch.style.backgroundColor = 'Highlight';
+        document.body.append(highlightSwatch);
+        const systemHighlight = getComputedStyle(highlightSwatch).backgroundColor;
+        highlightSwatch.remove();
+        return systemHighlight;
+      });
+      const pressedButtonFill = () =>
+        app.browser.execute(() => {
+          const pressedButton = document.querySelector(
+            'nav[aria-label="Panels"] > button[aria-pressed="true"]',
+          );
+          if (!pressedButton) throw new Error('no activity bar button is pressed');
+          return getComputedStyle(pressedButton).backgroundColor;
+        });
+
+      await expect.poll(pressedButtonFill).toBe(highlight);
+    } finally {
+      devTools.close();
+    }
+  });
+
   it('moves focus from the activity bar to the Explorer, the tabs and the document with F6', async () => {
     const focusedRegion = () =>
       app.browser.execute(() => {

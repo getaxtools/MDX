@@ -162,4 +162,16 @@
     stroke-linejoin: round;
     stroke-width: 1.6;
   }
+
+  @media (forced-colors: active) {
+    button[aria-pressed='true'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    button[aria-pressed='true']:focus-visible {
+      outline-color: CanvasText;
+    }
+  }
 </style>
