@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use documents::DocumentAccessList;
 use storage::WorkspaceDatabase;
-use tauri::{Builder, Manager, RunEvent, Wry};
+use tauri::{AppHandle, Builder, Manager, RunEvent, Wry};
 
 pub fn run() {
     let builder = with_plugins(Builder::default())
@@ -51,15 +51,21 @@ pub fn run() {
 
     match result {
         Ok(app) => app.run(|app, event| {
-            if let (RunEvent::Exit, Some(database)) = (event, app.try_state::<WorkspaceDatabase>())
-            {
-                let _ = database.close();
+            if matches!(event, RunEvent::Exit) {
+                close_on_exit(app);
             }
         }),
         Err(error) => {
             eprintln!("MDX could not start: {error}");
             std::process::exit(1);
         }
+    }
+}
+
+fn close_on_exit(app: &AppHandle) {
+    commands::protected_notes::lock_every_section_on_quit(app);
+    if let Some(database) = app.try_state::<WorkspaceDatabase>() {
+        let _ = database.close();
     }
 }
 

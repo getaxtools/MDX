@@ -283,6 +283,14 @@ pub async fn lock_every_section(app: &AppHandle, save_timeout: Duration) {
     broadcast_from(app, notes.lock_all());
 }
 
+/// Locks every section as the app quits, so their keys are wiped before the process ends. It saves
+/// nothing: a normal quit has closed every window, and a Windows shutdown asks none of them.
+pub fn lock_every_section_on_quit(app: &AppHandle) {
+    if let Some(notes) = app.try_state::<Arc<ProtectedNotes>>() {
+        notes.lock_all();
+    }
+}
+
 /// Why a protected section command failed, as a code only: never a key, a title or any note text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, thiserror::Error)]
 #[serde(tag = "code", rename_all = "camelCase")]
@@ -1786,6 +1794,23 @@ mod tests {
 
         assert_eq!(notes.lock_all(), std::slice::from_ref(&place.location_key));
         assert!(!notes.status(&place).is_unlocked);
+    }
+
+    #[test]
+    fn locking_every_section_keeps_no_section_folder_warning_or_new_password() {
+        let (_folder, notes, place) = start();
+        notes.set_up(&place, PASSWORD, QUICK).unwrap();
+        notes.awaiting().insert(place.location_key.clone());
+        notes.pending_recovery_passwords().insert(
+            place.location_key.clone(),
+            (Zeroizing::new("staple tuna lighthouse".to_owned()), QUICK),
+        );
+
+        notes.lock_all();
+
+        assert!(notes.unlocked_location_keys().is_empty());
+        assert!(notes.awaiting().is_empty());
+        assert!(notes.pending_recovery_passwords().is_empty());
     }
 
     #[test]
