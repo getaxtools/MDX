@@ -409,4 +409,16 @@
   :is(input, button):focus-visible {
     outline: 2px solid var(--color-focus);
   }
+
+  @media (forced-colors: active) {
+    .option[aria-pressed='true'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .option[aria-pressed='true']:focus-visible {
+      outline-color: CanvasText;
+    }
+  }
 </style>
