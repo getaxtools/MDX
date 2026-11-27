@@ -5,11 +5,15 @@ const APP_FOLDER = '.mdx-notes';
 const SECTION_FOLDER = 'protected';
 
 /**
- * Windows also opens these folders under their 8.3 short names, such as `MDX-NO~1` and `PROTEC~1.RES`, or a hashed
- * form such as `MD8D0D~1` and `PR2AFC~1.REP` once several names share a start, one letter shorter from `~10` on.
+ * Windows also opens these folders under their 8.3 short names: eight characters before any extension, made of the
+ * start of the name, as in `MDX-NO~1` and `PROTEC~1.RES`, or of its first two letters and a hash once several names
+ * share a start, as in `MD8D0D~1` and `PR2AFC~1.REP`. Each extra digit of the number takes a character, from the hash
+ * first and then from those letters, as in `PRCF~100` and `P~100000`.
  */
-const APP_FOLDER_SHORT_NAME = /^(mdx-no?|md[0-9a-f]{3,4})~\d+$/;
-const SECTION_FOLDER_SHORT_NAME = /^(protec|pr[0-9a-f]{4})~\d+(\..*)?$/;
+const SHORT_NAME = /^([^~.]+)~(\d+)$/;
+const SHORT_NAME_LENGTH = 8;
+const HASHED_SHORT_NAME_KEPT_LETTERS = 2;
+const HASH = /^[0-9a-f]*$/;
 const DRIVE_RELATIVE_START = /^([a-z]:)(?=[^\\/])/i;
 const SHARE_START = /^[\\/]{2}(?![?.][\\/])/;
 const SHARE_ROOT_PART_COUNT = 2;
@@ -51,8 +55,24 @@ function resolvedPathParts(path: string, reading: EmptyNamedPartReading): string
   return resolved;
 }
 
+function isShortNameOf(shortName: string, longName: string): boolean {
+  const match = SHORT_NAME.exec(shortName);
+  if (match === null) return false;
+  const [, start = '', number = ''] = match;
+  if (start.length !== SHORT_NAME_LENGTH - '~'.length - number.length) return false;
+  const keptLetters = Math.min(start.length, HASHED_SHORT_NAME_KEPT_LETTERS);
+  return (
+    start === longName.slice(0, start.length) ||
+    (start.startsWith(longName.slice(0, keptLetters)) && HASH.test(start.slice(keptLetters)))
+  );
+}
+
 function isAppFolderName(part: string): boolean {
-  return part === APP_FOLDER || APP_FOLDER_SHORT_NAME.test(part);
+  return part === APP_FOLDER || isShortNameOf(part, APP_FOLDER.slice('.'.length));
+}
+
+function withoutExtension(part: string): string {
+  return part.split('.')[0] ?? part;
 }
 
 /**
@@ -62,7 +82,9 @@ function isAppFolderName(part: string): boolean {
 function isSectionFolderName(part: string | undefined): boolean {
   if (part === undefined) return false;
   return (
-    part === SECTION_FOLDER || part.startsWith(`${SECTION_FOLDER}.`) || SECTION_FOLDER_SHORT_NAME.test(part)
+    part === SECTION_FOLDER ||
+    part.startsWith(`${SECTION_FOLDER}.`) ||
+    isShortNameOf(withoutExtension(part), SECTION_FOLDER)
   );
 }
 
