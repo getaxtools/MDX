@@ -174,3 +174,89 @@ describe('where a table starts inside a paragraph whose first line has pipes', (
     ]);
   });
 });
+
+describe('a delimiter row with blanks after its last pipe', () => {
+  it('a delimiter row with a space after its last pipe starts a table, as in the preview', () => {
+    expect(blocksOf('| c |\n|---| \n| d |')).toEqual([{ name: 'Table', text: '| c |\n|---| \n| d |' }]);
+  });
+
+  it('a delimiter row with a tab after its last pipe starts a table, as in the preview', () => {
+    expect(blocksOf('| c |\n|---|\t\n| d |')).toEqual([{ name: 'Table', text: '| c |\n|---|\t\n| d |' }]);
+  });
+
+  it('a delimiter row of several cells with blanks after its last pipe starts a table, as in the preview', () => {
+    expect(blocksOf('| a | b |\n| :-- | --: |  \n| c | d |')).toEqual([
+      { name: 'Table', text: '| a | b |\n| :-- | --: |  \n| c | d |' },
+    ]);
+  });
+
+  it('a delimiter row with blanks after its last pipe starts a table inside a quote, as in the preview', () => {
+    expect(blocksOf('> | c |\n> |---| \n> | d |')).toEqual([
+      { name: 'Blockquote', text: '> | c |\n> |---| \n> | d |' },
+      { name: 'Table', text: '| c |\n> |---| \n> | d |' },
+    ]);
+  });
+
+  it('a delimiter row with blanks after its last pipe starts a table inside a list item, as in the preview', () => {
+    expect(blocksOf('- | c |\n  |---| \n  | d |')).toEqual([
+      { name: 'BulletList', text: '- | c |\n  |---| \n  | d |' },
+      { name: 'Table', text: '| c |\n  |---| \n  | d |' },
+    ]);
+  });
+
+  it('a delimiter row with blanks after its last pipe starts a table inside a paragraph, as in the preview', () => {
+    expect(blocksOf('a | b\n| c |\n|---| ')).toEqual([
+      { name: 'Paragraph', text: 'a | b' },
+      { name: 'Table', text: '| c |\n|---| ' },
+    ]);
+  });
+
+  it('a delimiter row with blanks after its last pipe starts a table under paragraph text without pipes, as in the preview', () => {
+    expect(blocksOf('x\n| c |\n|---| \n| d |')).toEqual([
+      { name: 'Paragraph', text: 'x' },
+      { name: 'Table', text: '| c |\n|---| \n| d |' },
+    ]);
+  });
+
+  it('a delimiter row with blanks after its last pipe starts a table under quoted text without pipes, as in the preview', () => {
+    expect(blocksOf('> x\n> | c |\n> |---| ')).toEqual([
+      { name: 'Blockquote', text: '> x\n> | c |\n> |---| ' },
+      { name: 'Paragraph', text: 'x' },
+      { name: 'Table', text: '| c |\n> |---| ' },
+    ]);
+  });
+
+  it('a delimiter row with blanks after its last pipe outside the quote starts no table under quoted text', () => {
+    expect(blocksOf('> x\n> | c |\n|---| ')).toEqual([
+      { name: 'Blockquote', text: '> x\n> | c |\n|---| ' },
+      { name: 'Paragraph', text: 'x\n> | c |\n|---| ' },
+    ]);
+  });
+
+  it('a delimiter row with blanks after its last pipe and another number of cells starts no table', () => {
+    expect(blocksOf('| a | b |\n|---| \n| d |')).toEqual([
+      { name: 'Paragraph', text: '| a | b |\n|---| \n| d |' },
+    ]);
+  });
+
+  it('a delimiter row with blanks after its last pipe outside the quote starts no table, as in the preview', () => {
+    expect(blocksOf('> | a |\n| - | ')).toEqual([
+      { name: 'Blockquote', text: '> | a |\n| - | ' },
+      { name: 'Paragraph', text: '| a |\n| - | ' },
+    ]);
+  });
+
+  it('a delimiter row with blanks after its last pipe indented four columns starts no table', () => {
+    expect(blocksOf('| c |\n    |---| ')).toEqual([{ name: 'Paragraph', text: '| c |\n    |---| ' }]);
+  });
+
+  it('a delimiter row with a no-break space after its last pipe starts no table, as in the preview', () => {
+    expect(blocksOf('| c |\n|---|\u00a0\n| d |')).toEqual([
+      { name: 'Paragraph', text: '| c |\n|---|\u00a0\n| d |' },
+    ]);
+  });
+
+  it('a delimiter row with a no-break space after its last pipe does not split the paragraph, as in the preview', () => {
+    expect(blocksOf('x\n| c |\n|---|\u00a0')).toEqual([{ name: 'Paragraph', text: 'x\n| c |\n|---|\u00a0' }]);
+  });
+});

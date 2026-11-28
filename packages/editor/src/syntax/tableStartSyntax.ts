@@ -1,5 +1,5 @@
 import { isHeldLazily } from './lazyLines';
-import type { BlockContext, LeafBlock, Line, MarkdownConfig } from './markdownParserTypes';
+import type { BlockContext, LeafBlock, LeafBlockParser, Line, MarkdownConfig } from './markdownParserTypes';
 import { enclosingQuoteCount } from './quoteRegion';
 
 const PIPE = '|';
@@ -11,15 +11,69 @@ const DELIMITER_ROW_START = /^[-:|]/;
 const LEADING_SPACES = /^ */;
 const QUOTE_MARKER = /^[ \t]*>[ \t]?/;
 const BULLET_MARKER = /^-[ \t]/;
+const TRAILING_BLANKS = /[ \t]+$/;
+
+/** Lezer's table parser, which holds the table's rows. */
+type TableParser = LeafBlockParser & { rows?: unknown };
 
 /**
  * Starts a table only where the preview starts one: its delimiter row must continue every quote and
  * list item that holds the header row, or the two lines stay paragraph text. A header row and its
- * delimiter row also start a table in the middle of a paragraph whose first line has pipes.
+ * delimiter row also start a table in the middle of a paragraph whose first line has pipes, and a
+ * delimiter row may end in blanks after its last pipe.
  */
 export const TABLE_START_SYNTAX: MarkdownConfig = {
-  parseBlock: [{ name: 'TableStart', endLeaf: endsParagraphWhereTableStarts }],
+  parseBlock: [
+    { name: 'TableStart', endLeaf: endsParagraphWhereTableStarts },
+    { name: 'TableDelimiterBlanks', leaf: readsDelimiterRowWithoutTrailingBlanks, after: 'Table' },
+  ],
 };
+
+/**
+ * Lezer's delimiter row takes no blanks after its last pipe, which the preview trims. Lezer calls
+ * this parser after its own on each line, so when it has just refused the line under the header for
+ * those blanks, Lezer's table parser reads the line again without them.
+ */
+function readsDelimiterRowWithoutTrailingBlanks(
+  _context: BlockContext,
+  leaf: LeafBlock,
+): LeafBlockParser | null {
+  const [tableParser] = tableParsersOf(leaf);
+  if (!tableParser) return null;
+  let isUnderHeader = true;
+  return {
+    nextLine: (context, line) => {
+      if (isUnderHeader && tableParser.rows === false && isDelimiterRowEndingInBlanks(context, line)) {
+        tableParser.rows = null;
+        tableParser.nextLine(context, withoutTrailingBlanks(line), leaf);
+      }
+      isUnderHeader = false;
+      return false;
+    },
+    finish: () => false,
+  };
+}
+
+function isDelimiterRowEndingInBlanks(context: BlockContext, line: Line): boolean {
+  const rowText = line.text.slice(line.pos);
+  const trimmedRowText = trimTrailingBlanks(rowText);
+  return (
+    trimmedRowText !== rowText &&
+    line.indent < line.baseIndent + CODE_BLOCK_INDENT &&
+    !isHeldLazily(context, line) &&
+    DELIMITER_ROW_START.test(trimmedRowText) &&
+    DELIMITER_ROW.test(trimmedRowText)
+  );
+}
+
+function withoutTrailingBlanks(line: Line): Line {
+  return Object.assign(Object.create(line) as Line, { text: trimTrailingBlanks(line.text) });
+}
+
+/** Only spaces and tabs, as the preview trims, not every Unicode space. */
+function trimTrailingBlanks(text: string): string {
+  return text.replace(TRAILING_BLANKS, '');
+}
 
 /**
  * Lezer asks every end check before its leaf parsers read the line, so the table parser can be told
@@ -30,7 +84,14 @@ function endsParagraphWhereTableStarts(context: BlockContext, line: Line, leaf: 
     markNoTable(leaf);
     return false;
   }
-  return isTextWithPipes(leaf, line) && startsTable(context, line);
+  const isTableStartLezerRefuses = isTextWithPipes(leaf, line) || isTextAboveRowEndingInBlanks(context, leaf);
+  return isTableStartLezerRefuses && startsTable(context, line);
+}
+
+/** Lezer's own check ends paragraph text without pipes above a delimiter row, unless that row ends in blanks. */
+function isTextAboveRowEndingInBlanks(context: BlockContext, leaf: LeafBlock): boolean {
+  const nextLine = context.peekLine();
+  return tableParsersOf(leaf).length === 0 && TRAILING_BLANKS.test(nextLine);
 }
 
 /**
@@ -53,15 +114,16 @@ function isTextWithPipes(leaf: LeafBlock, line: Line): boolean {
   );
 }
 
-function tableParsersOf(leaf: LeafBlock): { rows?: unknown }[] {
-  return (leaf.parsers as { rows?: unknown }[]).filter((parser) => 'rows' in parser);
+function tableParsersOf(leaf: LeafBlock): TableParser[] {
+  return (leaf.parsers as TableParser[]).filter((parser) => 'rows' in parser);
 }
 
 function isDelimiterRowFor(headerRow: string, lineText: string): boolean {
+  const rowText = trimTrailingBlanks(lineText);
   return (
-    DELIMITER_ROW_START.test(lineText) &&
-    DELIMITER_ROW.test(lineText) &&
-    cellCountOf(headerRow, 0) === cellCountOf(lineText, 0)
+    DELIMITER_ROW_START.test(rowText) &&
+    DELIMITER_ROW.test(rowText) &&
+    cellCountOf(headerRow, 0) === cellCountOf(rowText, 0)
   );
 }
 
