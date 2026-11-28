@@ -18,6 +18,7 @@ import SourceEditorPane from './SourceEditorPane.svelte';
 const KEY = 'c:\\docs\\guide.md';
 /** The editor chunk loads and parses in the background, which takes longer on a busy test machine. */
 const EDITOR_LOAD_WAIT = { timeout: 5_000 };
+const ACCOUNT_TEXT_RANGE = { from: { line: 0, column: 0 }, to: { line: 0, column: 'Account 1234'.length } };
 
 function renderPane() {
   const onChange = vi.fn();
@@ -122,6 +123,11 @@ function forcedColourOf(element: Element): string {
     element.matches(rule.selectorText),
   );
   return matching.at(-1)?.style.color ?? '';
+}
+
+/** jsdom gives a drag event no data, so the editor would have nothing to fill. */
+function fakeDataTransfer() {
+  return { setData: vi.fn(), getData: vi.fn(() => ''), clearData: vi.fn(), effectAllowed: 'all' };
 }
 
 describe('SourceEditorPane', () => {
@@ -257,6 +263,7 @@ describe('SourceEditorPane', () => {
   });
 
   it('refuses to drag text out of a protected note, so none of it lands in another app', async () => {
+    let shownEditor: SourceEditor | undefined;
     render(SourceEditorPane, {
       canonicalKey: `protected:e:\\journal|${'a'.repeat(32)}`,
       fileName: 'Bank details',
@@ -264,21 +271,45 @@ describe('SourceEditorPane', () => {
       zoomPercent: 100,
       translator: createTranslator(),
       onChange: vi.fn(),
+      onReady: (editor: SourceEditor | undefined) => (shownEditor = editor),
     });
     const textBox = await screen.findByRole('textbox', { name: 'Source of Bank details' }, EDITOR_LOAD_WAIT);
+    const editor = await vi.waitFor(
+      () => shownEditor ?? Promise.reject(new Error('The editor is not ready')),
+      EDITOR_LOAD_WAIT,
+    );
+    editor.revealRange(ACCOUNT_TEXT_RANGE);
+    const dataTransfer = fakeDataTransfer();
 
-    const wasDragged = await fireEvent.dragStart(within(textBox).getByText('Account 1234'));
+    const wasDragged = await fireEvent.dragStart(within(textBox).getByText('Account 1234'), { dataTransfer });
 
     expect(wasDragged).toBe(false);
+    expect(dataTransfer.setData).not.toHaveBeenCalled();
   });
 
   it('lets text be dragged out of a document that is not protected', async () => {
-    renderPane();
+    let shownEditor: SourceEditor | undefined;
+    render(SourceEditorPane, {
+      canonicalKey: KEY,
+      fileName: 'Guide.md',
+      text: 'Account 1234\n',
+      zoomPercent: 100,
+      translator: createTranslator(),
+      onChange: vi.fn(),
+      onReady: (editor: SourceEditor | undefined) => (shownEditor = editor),
+    });
     const textBox = await screen.findByRole('textbox', { name: 'Source of Guide.md' }, EDITOR_LOAD_WAIT);
+    const editor = await vi.waitFor(
+      () => shownEditor ?? Promise.reject(new Error('The editor is not ready')),
+      EDITOR_LOAD_WAIT,
+    );
+    editor.revealRange(ACCOUNT_TEXT_RANGE);
+    const dataTransfer = fakeDataTransfer();
 
-    const wasDragged = await fireEvent.dragStart(textBox);
+    const wasDragged = await fireEvent.dragStart(within(textBox).getByText('Account 1234'), { dataTransfer });
 
     expect(wasDragged).toBe(true);
+    expect(dataTransfer.setData).toHaveBeenCalledWith('Text', 'Account 1234');
   });
 
   it('copies through the copy it was given instead of the browser clipboard', async () => {
@@ -352,6 +383,21 @@ describe('SourceEditorPane', () => {
       expect(heading?.textContent).toBe('Results');
       expect(forcedColourOf(link).toLowerCase()).toBe('linktext');
       expect(heading ? forcedColourOf(heading).toLowerCase() : '').toBe('canvastext');
+    });
+
+    it('refuses to drag a link out once the open document is a protected note', async () => {
+      const { textBox, props, rerender } = await renderRichText('See [the guide](guide.md).\n\nEnd', 2);
+      const wasDraggedWhilePlain = await fireEvent.dragStart(within(textBox).getByText('the guide'), {
+        dataTransfer: fakeDataTransfer(),
+      });
+      const dataTransfer = fakeDataTransfer();
+
+      await rerender({ ...props, canonicalKey: `protected:e:\\journal|${'a'.repeat(32)}` });
+      const wasDragged = await fireEvent.dragStart(within(textBox).getByText('the guide'), { dataTransfer });
+
+      expect(wasDraggedWhilePlain).toBe(true);
+      expect(wasDragged).toBe(false);
+      expect(dataTransfer.setData).not.toHaveBeenCalled();
     });
 
     it('Open Link is offered only with the caret in a link', async () => {
