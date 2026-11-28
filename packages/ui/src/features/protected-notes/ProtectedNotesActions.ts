@@ -126,6 +126,7 @@ export class ProtectedNotesActions {
   private wrongPasswordsInARow = 0;
   private isAskingToLock = false;
   private readingKey: string | undefined;
+  private forgettingRenders: Promise<void> = Promise.resolve();
   /** Seals pasted and dropped pictures into the shown section. */
   readonly pictures: ProtectedPictures;
   /** Shows the section's pictures from memory, never from a file. */
@@ -540,10 +541,10 @@ export class ProtectedNotesActions {
       .filter((location) => isProtectedNoteIn(location, section.key))
       .map((location) => location.canonicalKey);
     session.closeProtectedNotesOf(section.key);
-    if (closingKeys.length === 0) return;
-    // The editor's code loads on first use, not at start, and only an editor renders into this cache.
-    const { SHARED_RENDER_CACHE } = await import('@mdx/editor');
-    for (const canonicalKey of closingKeys) SHARED_RENDER_CACHE.forgetDocument(canonicalKey);
+    // A lock announced before its call returns has closed the tabs already; this waits for that close.
+    const forgetting = this.forgettingRenders.then(() => forgetRendersOf(closingKeys));
+    this.forgettingRenders = forgetting.catch(() => undefined);
+    await forgetting;
   }
 
   private async whileBusy(work: () => Promise<void>): Promise<void> {
@@ -571,4 +572,11 @@ function stateOf(status: ProtectedStatus): ProtectedSectionState {
 
 function problemOf(error: unknown, problems: ProblemKeys, fallback: MessageKey): MessageKey {
   return (error instanceof ProtectedNotesError ? problems[error.failure] : undefined) ?? fallback;
+}
+
+async function forgetRendersOf(canonicalKeys: readonly string[]): Promise<void> {
+  if (canonicalKeys.length === 0) return;
+  // The editor's code loads on first use, not at start, and only an editor renders into this cache.
+  const { SHARED_RENDER_CACHE } = await import('@mdx/editor');
+  for (const canonicalKey of canonicalKeys) SHARED_RENDER_CACHE.forgetDocument(canonicalKey);
 }

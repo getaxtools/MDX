@@ -62,8 +62,15 @@ async function openWindow(protectedNotes: InMemoryProtectedNotes) {
   return { controller, session, snapshot };
 }
 
-async function sectionWithOneNote() {
-  const protectedNotes = new InMemoryProtectedNotes();
+/** A section whose lock finishes a moment after its windows hear of it, as a native lock can. */
+class SlowToLockProtectedNotes extends InMemoryProtectedNotes {
+  override async lock(location: string): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return super.lock(location);
+  }
+}
+
+async function sectionWithOneNote(protectedNotes = new InMemoryProtectedNotes()) {
   await protectedNotes.setUp(JOURNAL, PASSWORD);
   const noteId = await protectedNotes.create(JOURNAL, { title: 'Bank details', folder: '' });
   await protectedNotes.save(JOURNAL, {
@@ -132,6 +139,17 @@ describe('nothing of a protected note stays after the lock', () => {
     await controller.execute({ kind: 'lockProtectedNotes' });
 
     expect(heldTexts().filter((text) => text.includes('4821'))).toEqual([]);
+    expect(SHARED_RENDER_CACHE.holdsText('4821')).toBe(false);
+  });
+
+  it('has dropped the render of the note from the shared cache when a slow lock returns', async () => {
+    const { protectedNotes, noteId, noteKey } = await sectionWithOneNote(new SlowToLockProtectedNotes());
+    const { controller } = await windowShowingTheNote(protectedNotes, noteId);
+    await controller.execute({ kind: 'toggleEditing' });
+    SHARED_RENDER_CACHE.set(`table:${noteKey}:| ${SECRET_TEXT} |`, `<td>${SECRET_TEXT}</td>`);
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
     expect(SHARED_RENDER_CACHE.holdsText('4821')).toBe(false);
   });
 });
