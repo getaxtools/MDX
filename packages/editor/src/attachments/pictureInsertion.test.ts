@@ -49,12 +49,18 @@ describe('picture insertion', () => {
     expect(remotePictureMarkdown('<p>Just text</p>', parse)).toBeUndefined();
   });
 
-  it("escapes a pasted picture's alt text, so it cannot end the link early or start code or math", () => {
-    const html = '<img src="https://example.com/a.png" alt="part ]2 [draft `x` $5 Q&amp;amp;A \\">';
+  it("escapes a pasted picture's alt text, so it cannot end the link early or start math", () => {
+    const html = '<img src="https://example.com/a.png" alt="part ]2 [draft $5 Q&amp;amp;A \\">';
 
     expect(remotePictureMarkdown(html, parse)).toBe(
-      String.raw`![part \]2 \[draft \`x\` \$5 Q\&amp;A \\](https://example.com/a.png)`,
+      String.raw`![part \]2 \[draft \$5 Q\&amp;A \\](https://example.com/a.png)`,
     );
+  });
+
+  it("drops backticks from a pasted picture's alt text, so it cannot close a code span open before the caret", () => {
+    const html = '<img src="https://example.com/a.png" alt="run `npm test` ``twice``">';
+
+    expect(remotePictureMarkdown(html, parse)).toBe('![run npm test twice](https://example.com/a.png)');
   });
 
   it("keeps a pasted picture's alt text on one line, so a blank line cannot end the paragraph", () => {

@@ -1,12 +1,14 @@
-import { escapeAltText } from '@mdx/core';
+import { escapeAltText, imageMarkdown, pastedImageName } from '@mdx/core';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { remotePictureMarkdown } from '../../packages/editor/src/attachments/pictureInsertion';
 
 const RUNS = 300;
 /** Hundreds of renders take a while, especially with coverage measurement on. */
 const PROPERTY_TIMEOUT_MS = 60_000;
 const PICTURE_ADDRESS = 'assets/p.png';
+const OPEN_CODE_SPAN = 'see `open';
 
 /** Pieces of Markdown, HTML and the app's own syntax that could end a label early or mark it up. */
 const ALT_FRAGMENTS = [
@@ -50,14 +52,21 @@ function picturesOf(markdown: string): HTMLImageElement[] {
   return [...article.querySelectorAll('img')];
 }
 
+function withoutBackticks(altText: string): string {
+  return altText.replaceAll('`', '');
+}
+
 function renderedAltOf(altText: string): string[] {
   return picturesOf(`see ![${escapeAltText(altText)}](${PICTURE_ADDRESS}) end`).map((picture) => picture.alt);
 }
 
 describe('picture alt round trip', () => {
-  it.each(ALT_FRAGMENTS)('an alt of %s reads back as written in a single picture', (altText) => {
-    expect(renderedAltOf(altText)).toEqual([altText]);
-  });
+  it.each(ALT_FRAGMENTS)(
+    'an alt of %s reads back as written, without backticks, in a single picture',
+    (altText) => {
+      expect(renderedAltOf(altText)).toEqual([withoutBackticks(altText)]);
+    },
+  );
 
   it('a web address in a pasted alt reads back without backslashes', () => {
     expect(renderedAltOf('see https://example.com/a_b*c=d here')).toEqual([
@@ -72,7 +81,7 @@ describe('picture alt round trip', () => {
   });
 
   it(
-    'any mix of hostile pieces, apart or side by side, reads back as written in a single picture',
+    'any mix of hostile pieces, apart or side by side, reads back as written, without backticks, in a single picture',
     () => {
       const piece = fc.oneof(fc.constantFrom(...ALT_FRAGMENTS), fc.string({ maxLength: 4 }));
       const altText = fc
@@ -81,11 +90,39 @@ describe('picture alt round trip', () => {
 
       fc.assert(
         fc.property(altText, (alt) => {
-          expect(renderedAltOf(alt)).toEqual([alt]);
+          expect(renderedAltOf(alt)).toEqual([withoutBackticks(alt)]);
         }),
         { numRuns: RUNS },
       );
     },
     PROPERTY_TIMEOUT_MS,
   );
+
+  it('a pasted web picture with backticks in its alt stays one picture after a code span opened before the caret', () => {
+    const html = '<img src="https://example.com/a`b.png" alt="run `npm test` now">';
+    const link = remotePictureMarkdown(html, (markup) =>
+      new DOMParser().parseFromString(markup, 'text/html'),
+    );
+
+    expect(picturesOf(`${OPEN_CODE_SPAN} ${link ?? ''} end`).map((picture) => picture.alt)).toEqual([
+      'run npm test now',
+    ]);
+  });
+
+  it('a picture file named with backticks stays one picture on the line after a code span opened in the paragraph', () => {
+    expect(
+      picturesOf(`${OPEN_CODE_SPAN}
+${imageMarkdown('assets/run `x`.png')} end`).map((picture) => picture.alt),
+    ).toEqual(['run x']);
+  });
+
+  it('a pasted picture named after a document with a backtick stays one picture after a code span opened before the caret', () => {
+    const pictureName = pastedImageName('notes `draft.md', new Date(2026, 0, 2, 3, 4, 5));
+
+    expect(
+      picturesOf(`${OPEN_CODE_SPAN} ${imageMarkdown(`assets/${pictureName}`)} end`).map(
+        (picture) => picture.alt,
+      ),
+    ).toEqual(['notes draft 2026 01 02 03 04 05']);
+  });
 });

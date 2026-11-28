@@ -24,6 +24,10 @@ describe('attachment links', () => {
     expect(attachmentLinkTarget('assets/$5.png')).toBe('assets/%245.png');
   });
 
+  it('a backtick is encoded, so a code span opened earlier in the paragraph cannot end inside the link', () => {
+    expect(attachmentLinkTarget('assets/a`b.png')).toBe('assets/a%60b.png');
+  });
+
   it('uses forward slashes', () => {
     expect(attachmentLinkTarget('assets\\2026\\a.png')).toBe('assets/2026/a.png');
   });
@@ -50,8 +54,8 @@ describe('attachment links', () => {
     );
   });
 
-  it('escapes a backtick in the alt text, so it cannot start code that swallows the link', () => {
-    expect(imageMarkdown('assets/a`b.png')).toBe('![a\\`b](assets/a`b.png)');
+  it('drops backticks from the alt text, so they cannot close a code span opened earlier in the paragraph', () => {
+    expect(imageMarkdown('assets/a`b ``c``.png')).toBe('![ab c](assets/a%60b%20%60%60c%60%60.png)');
   });
 
   it('escapes an ampersand in the alt text, so an entity name in a file name stays as written', () => {

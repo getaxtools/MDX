@@ -1,8 +1,12 @@
-/** Characters a Markdown link target cannot hold as they are, or would read as an entity or math; others, such as `é`, stay. */
-const CHARACTERS_TO_ENCODE = /[ ()<>#%&$]/g;
+/**
+ * Characters a Markdown link target cannot hold as they are, or would read as an entity, math or the end
+ * of a code span opened earlier in the paragraph; others, such as `é`, stay.
+ */
+const CHARACTERS_TO_ENCODE = /[ ()<>#%&$`]/g;
 const FILE_EXTENSION = /\.[^./\\]+$/;
 const NAME_SEPARATORS = /[-_]+/g;
-const ALT_TEXT_SPECIAL_CHARACTERS = /[\\[\]`&$*_~^=<|:]/g;
+const ALT_TEXT_SPECIAL_CHARACTERS = /[\\[\]&$*_~^=<|:]/g;
+const BACKTICK = /`/g;
 const TWO_DIGITS = 2;
 const HEXADECIMAL = 16;
 
@@ -22,11 +26,12 @@ export function altTextOf(fileName: string): string {
 }
 
 /**
- * Alt text that reads back as written: it cannot end the link early or start code, math, an entity,
- * emphasis, a mark, an autolink or a bare web address, or split a table cell.
+ * Alt text that reads back as written: it cannot end the link early or start math, an entity,
+ * emphasis, a mark, an autolink or a bare web address, or split a table cell. Backticks are dropped,
+ * not escaped, because a backslash does not stop one closing a code span opened earlier in the paragraph.
  */
 export function escapeAltText(altText: string): string {
-  return altText.replace(ALT_TEXT_SPECIAL_CHARACTERS, String.raw`\$&`);
+  return altText.replace(BACKTICK, '').replace(ALT_TEXT_SPECIAL_CHARACTERS, String.raw`\$&`);
 }
 
 export function imageMarkdown(relativePath: string): string {
