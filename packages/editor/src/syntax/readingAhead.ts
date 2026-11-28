@@ -76,6 +76,29 @@ export function* linesFrom(lineStart: number): Generator<DocumentLine, void, und
   }
 }
 
+/**
+ * The line of the running parse that holds a position, read from its start to a length past the
+ * position or to its end, whichever comes first, or nothing outside a parse.
+ */
+export function lineHolding(position: number, lengthAfter: number): DocumentLine | undefined {
+  const input = inputOfRunningParse;
+  if (!input) return undefined;
+  const from = lineStartBefore(input, position);
+  const text = input.read(from, Math.min(input.length, position + lengthAfter));
+  const lineBreak = text.indexOf('\n', position - from);
+  return { from, text: lineBreak === -1 ? text : text.slice(0, lineBreak) };
+}
+
+function lineStartBefore(input: ParseInput, position: number): number {
+  for (let to = position; to > 0;) {
+    const readFrom = Math.max(0, to - READ_LENGTH);
+    const lineBreak = input.read(readFrom, to).lastIndexOf('\n');
+    if (lineBreak !== -1) return readFrom + lineBreak + 1;
+    to = readFrom;
+  }
+  return 0;
+}
+
 // `read`, not `chunk`: the editor's input reads chunks through one forward-only cursor that the
 // block parser shares, so a chunk read ahead would hand the parser the wrong text afterwards.
 function lineTextAt(input: ParseInput, lineStart: number): string {

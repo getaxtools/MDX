@@ -1,10 +1,16 @@
 import type { BlockContext, Line } from './markdownParserTypes';
+import { lineHolding, resultsKeptForRunningParse } from './readingAhead';
 
 const QUOTE_MARKERS = /^(?:[ \t]*>[ \t]?)*/;
 const QUOTE_MARKER = '>';
 const LEADING_BLANKS = /^[ \t]*/;
 const BLANK = /[ \t]/;
 const TAB_WIDTH = 4;
+const LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)])/;
+/** Text further than this from a list marker is a code block, and the item's text starts one column after the marker. */
+const LIST_TEXT_MAX_GAP = 4;
+/** Enough of a list item's line to hold its leading blanks, its marker, the widest gap the preview keeps after it and a character of its text. */
+const LIST_ITEM_OPENING_LENGTH = 20;
 const HTML_BLOCK_NAMES = [
   'address',
   'article',
@@ -94,24 +100,140 @@ export function enclosingQuoteCount(context: BlockContext): number {
   return count;
 }
 
+interface OpenBlock {
+  /** For a list item, how far its text sits from the base it opened at. */
+  readonly value: number;
+  readonly from: number;
+}
+
 /**
  * For each quote holding the block being parsed, outermost first, how far in columns the text of the
- * list items between it and the quote before it sits. Lezer keeps that width in its private block
- * stack, as the value of each list item.
+ * list items between it and the quote before it sits, as the preview measures it. Lezer keeps the
+ * list items in its private block stack.
  */
 export function listIndentsBeforeQuotes(context: BlockContext): number[] {
-  const blocks = (context as unknown as { stack?: readonly { value: number }[] }).stack;
+  const blocks = (context as unknown as { stack?: readonly OpenBlock[] }).stack;
   const indents: number[] = [];
-  let indent = 0;
+  let lezerIndent = 0;
+  let innermostItem: OpenBlock | undefined;
   for (let depth = 0; depth < context.depth; depth += 1) {
     const name = context.parentType(depth).name;
-    if (name === 'ListItem') indent += blocks?.[depth]?.value ?? 0;
+    if (name === 'ListItem') {
+      innermostItem = blocks?.[depth];
+      lezerIndent += innermostItem?.value ?? 0;
+    }
     if (name === 'Blockquote') {
-      indents.push(indent);
-      indent = 0;
+      indents.push(innermostItem ? (previewListIndentOf(innermostItem) ?? lezerIndent) : 0);
+      lezerIndent = 0;
+      innermostItem = undefined;
     }
   }
   return indents;
+}
+
+/** Where a line stands as the preview reads it. */
+interface PreviewPoint {
+  readonly position: number;
+  /** The column, counted from where the text of the quote before it starts. */
+  readonly column: number;
+  /** How far the preview shifts tab stops, set by the quote marker before the point. */
+  readonly tabStopShift: number;
+}
+
+/**
+ * Lezer measures a list item's text from where the quote before it ends, which after a tab differs
+ * from the preview. The preview counts tab stops from a shift each quote marker sets, so the text is
+ * measured again on the line the item opened on, reading its markers as the preview reads them.
+ */
+function previewListIndentOf(item: OpenBlock): number | undefined {
+  const results = resultsKeptForRunningParse<number | null>(previewListIndentOf);
+  const key = String(item.from);
+  const known = results.get(key);
+  if (known !== undefined) return known ?? undefined;
+  const indent = measuredListIndentOf(item);
+  results.set(key, indent ?? null);
+  return indent;
+}
+
+function measuredListIndentOf(item: OpenBlock): number | undefined {
+  const line = lineHolding(item.from, LIST_ITEM_OPENING_LENGTH);
+  if (!line) return undefined;
+  const itemStart = item.from - line.from;
+  const markerStart = itemStart + (LEADING_BLANKS.exec(line.text.slice(itemStart))?.[0].length ?? 0);
+  const marker = LIST_MARKER.exec(line.text.slice(markerStart))?.[0];
+  const point = previewPointAt(line.text, markerStart);
+  if (marker === undefined || !point) return undefined;
+  return listTextIndent(line.text, point, marker.length);
+}
+
+/** Reads the quote and list markers before a position as the preview does. */
+function previewPointAt(lineText: string, position: number): PreviewPoint | undefined {
+  let point: PreviewPoint = { ...pastBlanks(lineText, { position: 0, column: 0 }, 0), tabStopShift: 0 };
+  while (point.position < position) {
+    const next =
+      lineText[point.position] === QUOTE_MARKER
+        ? pastQuoteMarker(lineText, point)
+        : pastListMarker(lineText, point);
+    if (!next) return undefined;
+    point = next;
+  }
+  return point.position === position ? point : undefined;
+}
+
+/**
+ * A space after the marker belongs to it. So does a tab that reaches only one column further; a wider
+ * tab gives one column to the marker and shifts the tab stops of the blanks after it by one.
+ */
+function pastQuoteMarker(lineText: string, point: PreviewPoint): PreviewPoint {
+  const afterMarker = point.position + 1;
+  const isSpaceAfter = lineText[afterMarker] === ' ';
+  const isTabAfter = lineText[afterMarker] === '\t';
+  const isTabOneColumn = isTabAfter && (point.tabStopShift + point.column + 2) % TAB_WIDTH === 0;
+  const isSpaceTaken = isSpaceAfter || isTabOneColumn;
+  const textOrigin = point.column + 1 + (isSpaceTaken ? 1 : 0);
+  const tabShiftOfBlanks = point.tabStopShift + (isTabAfter && !isTabOneColumn ? 1 : 0);
+  const text = pastBlanks(
+    lineText,
+    { position: afterMarker + (isSpaceTaken ? 1 : 0), column: textOrigin },
+    tabShiftOfBlanks,
+  );
+  return {
+    position: text.position,
+    column: text.column - textOrigin,
+    tabStopShift: point.column + 1 + (isSpaceAfter || isTabAfter ? 1 : 0),
+  };
+}
+
+function pastListMarker(lineText: string, point: PreviewPoint): PreviewPoint | undefined {
+  const marker = LIST_MARKER.exec(lineText.slice(point.position))?.[0];
+  if (marker === undefined) return undefined;
+  const markerEnd = { position: point.position + marker.length, column: point.column + marker.length };
+  return { ...pastBlanks(lineText, markerEnd, point.tabStopShift), tabStopShift: point.tabStopShift };
+}
+
+/** As in the preview: one column after the marker when no text follows or the text is a code block. */
+function listTextIndent(lineText: string, point: PreviewPoint, markerLength: number): number {
+  const markerEnd = point.column + markerLength;
+  const text = pastBlanks(
+    lineText,
+    { position: point.position + markerLength, column: markerEnd },
+    point.tabStopShift,
+  );
+  const gap = text.column - markerEnd;
+  const isGapIgnored = text.position === lineText.length || gap > LIST_TEXT_MAX_GAP;
+  return markerEnd + (isGapIgnored ? 1 : gap);
+}
+
+function pastBlanks(
+  lineText: string,
+  start: Omit<PreviewPoint, 'tabStopShift'>,
+  tabStopShift: number,
+): Omit<PreviewPoint, 'tabStopShift'> {
+  let { position, column } = start;
+  for (; BLANK.test(lineText[position] ?? ''); position += 1) {
+    column += lineText[position] === '\t' ? TAB_WIDTH - ((column + tabStopShift) % TAB_WIDTH) : 1;
+  }
+  return { position, column };
 }
 
 export interface ContinuedQuotes {
@@ -137,10 +259,15 @@ export function continuedQuotesOf(lineText: string, listIndents: readonly number
     if (!isMarker || isOutdented) {
       return { count, content: lineText.slice(position), isEndedByOutdentedMarker: isMarker };
     }
-    position = markerPosition + (BLANK.test(lineText[markerPosition + 1] ?? '') ? 2 : 1);
+    position = markerPosition + quoteMarkerLengthAt(lineText, markerPosition);
     baseColumn = columnAt(lineText, markerPosition) + (position - markerPosition);
   }
   return { count: listIndents.length, content: lineText.slice(position), isEndedByOutdentedMarker: false };
+}
+
+/** The marker and the blank after it, which belongs to the marker. */
+function quoteMarkerLengthAt(lineText: string, markerPosition: number): number {
+  return BLANK.test(lineText[markerPosition + 1] ?? '') ? 2 : 1;
 }
 
 /** Lezer's columns: a tab reaches the next multiple of four. */

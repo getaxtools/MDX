@@ -39,9 +39,7 @@ export const MATH_SYNTAX: MarkdownConfig = {
       name: 'DisplayMath',
       parse: parseDisplayMath,
       endLeaf: (context, line) =>
-        displayMathClosing(
-          context,
-          line,
+        displayMathClosing(context, line, () =>
           listIndentsBeforeQuotes(context).slice(0, continuedQuoteCount(line)),
         ) !== undefined,
       before: 'FencedCode',
@@ -90,7 +88,7 @@ function findClosingDisplayDelimiter(source: string, contentStart: number): numb
 }
 
 function parseDisplayMath(context: BlockContext, line: Line): boolean {
-  const closing = displayMathClosing(context, line, listIndentsBeforeQuotes(context));
+  const closing = displayMathClosing(context, line, () => listIndentsBeforeQuotes(context));
   if (!closing) return false;
   const from = context.lineStart + line.pos;
   const marks = [context.elt('MathMark', from, from + DISPLAY_DELIMITER.length)];
@@ -106,18 +104,19 @@ function parseDisplayMath(context: BlockContext, line: Line): boolean {
  * A line starting with `$$` opens display math only when a line ending with `$$` closes it, searching
  * no further than the end of the quotes holding the math, each given by the list indent before it. A
  * line ending a paragraph counts only the quotes it continues: without its marker it has left the
- * quote, as in the preview.
+ * quote, as in the preview. The indents are measured only for a `$$` line, since measuring reads back
+ * to where each list item opened.
  */
 function displayMathClosing(
   context: BlockContext,
   line: Line,
-  listIndents: readonly number[],
+  listIndentsOf: () => readonly number[],
 ): ClosingLine | undefined {
   if (line.indent - line.baseIndent >= CODE_BLOCK_INDENT) return undefined;
   if (!line.text.startsWith(DISPLAY_DELIMITER, line.pos)) return undefined;
   const afterOpening = line.text.slice(line.pos + DISPLAY_DELIMITER.length);
   if (afterOpening.trimEnd().endsWith(DISPLAY_DELIMITER)) return closingIn(context.lineStart, line.text);
-  return closingInQuotes(lineStartAfter(context.lineStart, line.text), listIndents);
+  return closingInQuotes(lineStartAfter(context.lineStart, line.text), listIndentsOf());
 }
 
 /**

@@ -20,6 +20,8 @@ const PROPERTY_TEST_TIMEOUT_MS = 30_000;
 const MATH_NODES = new Set(['InlineMath', 'DisplayMath']);
 /** Searching again from every line took seconds or more on such a document; one pass per quote level takes milliseconds. */
 const UNCLOSED_MATH_PARSE_BUDGET_MS = 2000;
+/** A list item opening further into its line than one read of the document holds. */
+const LONG_LIST_PREFIX = '> ' + '123456789. '.repeat(24);
 
 /** The editor holds every line break as `
 `, so positions in the tree are positions in its text. */
@@ -240,6 +242,16 @@ describe('the editor and the preview', () => {
     ['a bullet, for math a lazy line opens', '- > > $$\n  > $$\n> $$'],
     ['a bullet, for math a lazy line opens before an empty quote line', '- > > $$\n  > $$\n  >\n  > $$'],
     ['a bullet in a quote in a bullet, for math a lazy line opens', '- > - > $$\n  > $$\n  > > $$'],
+    ['a bullet in a quote, opened after a tab', '> a\n>\t- > $$\n>\t> $$'],
+    ['an ordered item in a quote, opened after a tab and a space', '> a\n>\t 1. > $$\n>\t  > $$'],
+    ['a bullet in a third quote, opened after a tab', '>>>\t- > $$\n>>>   > $$'],
+    ['a nested bullet in a third quote, opened after a tab', '>>>\t- - > $$\n> > >     >\t$$'],
+    ['a bullet in a third quote, opened after a tab further down', '> a\n>>>\t- > $$\n> > >\t> $$'],
+    ['an ordered item after tabs in two quotes', '> a\n>>\t>\t1. > $$\n> >>\t  > $$'],
+    [
+      'a bullet after a long run of ordered items',
+      `${LONG_LIST_PREFIX}- > $$\n>${' '.repeat(LONG_LIST_PREFIX.length)}> $$`,
+    ],
   ])(
     'a quote marker left of the text of %s ends the quote, so math cannot span it, as in the preview',
     (_, doc) => {
@@ -259,6 +271,15 @@ describe('the editor and the preview', () => {
     ['a bullet inside a quote, with a tab after its marker', '> - > $$\n>\t> $$'],
     ['a bullet inside a quote, with a tab and a space after its marker', '> - > $$\n>\t > $$'],
     ['a bullet inside a quote, with tabs after both markers', '>* >  $$\n>\t>\t$$x$$'],
+    ['a bullet in a quote opened with a tab', '>\t- > $$\n>\t  > $$'],
+    ['an ordered item in a quote opened with a tab', '>\t1. > $$\n>\t   > $$'],
+    ['a nested bullet in a quote opened with a tab', '>\t- - > $$\n>       > $$'],
+    ['a bullet in an indented quote opened with a tab', ' >\t- > $$\n>    > $$'],
+    ['a bullet in a third quote opened with a tab', '>>>\t- > $$\n>>>    > $$'],
+    [
+      'a bullet after a long run of ordered items',
+      `${LONG_LIST_PREFIX}- > $$\n>${' '.repeat(LONG_LIST_PREFIX.length + 1)}> $$`,
+    ],
   ])(
     'display math in a quote in %s closes on a marker in line with its text, as in the preview',
     (_, doc) => {
