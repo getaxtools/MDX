@@ -230,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn serves_a_picture_whose_name_has_an_encoded_hash_or_question_mark() {
+    fn serves_a_picture_whose_name_has_an_encoded_hash_despite_a_query() {
         let (folder, document, access) = folder_with_document();
         fs::write(folder.path().join("a#1.png"), [137, 80, 78, 71]).unwrap();
 
