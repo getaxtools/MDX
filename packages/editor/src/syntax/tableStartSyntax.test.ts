@@ -71,3 +71,106 @@ describe('where a table starts in the editor syntax tree', () => {
     ]);
   });
 });
+
+describe('where a table starts inside a paragraph whose first line has pipes', () => {
+  it('a table under a line with pipes that is no header starts on its own header row, as in the preview', () => {
+    expect(blocksOf('a | b\n| c |\n|---|')).toEqual([
+      { name: 'Paragraph', text: 'a | b' },
+      { name: 'Table', text: '| c |\n|---|' },
+    ]);
+  });
+
+  it('a table further down the paragraph starts on its own header row, as in the preview', () => {
+    expect(blocksOf('a | b\nc\n| d |\n|---|')).toEqual([
+      { name: 'Paragraph', text: 'a | b\nc' },
+      { name: 'Table', text: '| d |\n|---|' },
+    ]);
+  });
+
+  it('a delimiter row that does not fit the first line starts a table with the row above it, as in the preview', () => {
+    expect(blocksOf('| a | b\n|---|\n|---|')).toEqual([
+      { name: 'Paragraph', text: '| a | b' },
+      { name: 'Table', text: '|---|\n|---|' },
+    ]);
+  });
+
+  it('a delimiter row that fits the first line still makes the first line the header', () => {
+    expect(blocksOf('| a |\n|---|\n|---|')).toEqual([{ name: 'Table', text: '| a |\n|---|\n|---|' }]);
+  });
+
+  it('a table inside a quote starts on its own header row, as in the preview', () => {
+    expect(blocksOf('> a | b\n> | c |\n> |---|')).toEqual([
+      { name: 'Blockquote', text: '> a | b\n> | c |\n> |---|' },
+      { name: 'Paragraph', text: 'a | b' },
+      { name: 'Table', text: '| c |\n> |---|' },
+    ]);
+  });
+
+  it('a table after lazy lines of a quote starts on its own header row, as in the preview', () => {
+    expect(blocksOf('> | a |\n| - |\n> | b |\n> | - |')).toEqual([
+      { name: 'Blockquote', text: '> | a |\n| - |\n> | b |\n> | - |' },
+      { name: 'Paragraph', text: '| a |\n| - |' },
+      { name: 'Table', text: '| b |\n> | - |' },
+    ]);
+  });
+
+  it('a table inside a list item starts on its own header row, as in the preview', () => {
+    expect(blocksOf('- a | b\n  | c |\n  |---|')).toEqual([
+      { name: 'BulletList', text: '- a | b\n  | c |\n  |---|' },
+      { name: 'Paragraph', text: 'a | b' },
+      { name: 'Table', text: '| c |\n  |---|' },
+    ]);
+  });
+
+  it('a delimiter row without the quote marker does not split the paragraph, as in the preview', () => {
+    expect(blocksOf('> a | b\n> | c |\n|---|')).toEqual([
+      { name: 'Blockquote', text: '> a | b\n> | c |\n|---|' },
+      { name: 'Paragraph', text: 'a | b\n> | c |\n|---|' },
+    ]);
+  });
+
+  it('a delimiter row indented four columns does not split the paragraph, as in the preview', () => {
+    expect(blocksOf('a | b\n| c |\n    |---|')).toEqual([
+      { name: 'Paragraph', text: 'a | b\n| c |\n    |---|' },
+    ]);
+  });
+
+  it('a delimiter row whose quote marker sits further right still starts a table, as in the preview', () => {
+    expect(blocksOf('> a | b\n> | c |\n   > |---|')).toEqual([
+      { name: 'Blockquote', text: '> a | b\n> | c |\n   > |---|' },
+      { name: 'Paragraph', text: 'a | b' },
+      { name: 'Table', text: '| c |\n   > |---|' },
+    ]);
+  });
+
+  it('a line that opens a quote is no delimiter row and does not split the paragraph, as in the preview', () => {
+    expect(blocksOf('a | b\nc | d\n> |---|')).toEqual([
+      { name: 'Paragraph', text: 'a | b\nc | d' },
+      { name: 'Blockquote', text: '> |---|' },
+      { name: 'Paragraph', text: '|---|' },
+    ]);
+  });
+
+  it('a line that opens a list item is no delimiter row and does not split the paragraph, as in the preview', () => {
+    expect(blocksOf('a | b\nc | d\n- | -')).toEqual([
+      { name: 'Paragraph', text: 'a | b\nc | d' },
+      { name: 'BulletList', text: '- | -' },
+      { name: 'Paragraph', text: '| -' },
+    ]);
+  });
+
+  it('a line that opens a nested quote is no delimiter row and does not split the paragraph, as in the preview', () => {
+    expect(blocksOf('> a | b\n> c | d\n> > |---|')).toEqual([
+      { name: 'Blockquote', text: '> a | b\n> c | d\n> > |---|' },
+      { name: 'Paragraph', text: 'a | b\n> c | d' },
+      { name: 'Blockquote', text: '> |---|' },
+      { name: 'Paragraph', text: '|---|' },
+    ]);
+  });
+
+  it('a delimiter row with another number of cells does not split the paragraph, as in the preview', () => {
+    expect(blocksOf('a | b\n| c | d |\n|---|')).toEqual([
+      { name: 'Paragraph', text: 'a | b\n| c | d |\n|---|' },
+    ]);
+  });
+});
