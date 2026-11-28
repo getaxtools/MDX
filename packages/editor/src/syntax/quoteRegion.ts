@@ -65,7 +65,7 @@ const HTML_BLOCK_NAMES = [
   'track',
   'ul',
 ];
-/** The preview's blocks that end a quote at a line without quote markers: fences, rules, lists, headings, HTML. */
+/** The preview's blocks that end a quote at a line without quote markers, which also end a table at any line. */
 const LINES_THAT_END_A_QUOTE = [
   /^ {0,3}(?:`{3,}[^`]*$|~{3,})/,
   /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/,
@@ -109,5 +109,10 @@ export function quoteMarkersOf(lineText: string): QuoteMarkers {
  */
 export function continuesQuoteLazily(content: string, isAfterEmptyQuoteLine: boolean): boolean {
   if (isAfterEmptyQuoteLine || content.trim() === '') return false;
-  return !LINES_THAT_END_A_QUOTE.some((pattern) => pattern.test(content));
+  return !startsBlockThatEndsQuote(content);
+}
+
+/** Fences, rules, lists of any kind, headings and HTML blocks. */
+export function startsBlockThatEndsQuote(content: string): boolean {
+  return LINES_THAT_END_A_QUOTE.some((pattern) => pattern.test(content));
 }
