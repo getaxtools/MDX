@@ -68,12 +68,14 @@ describe('leaving no protected text in the files the app writes', () => {
     rmSync(webviewFolder, { recursive: true, force: true });
   });
 
-  it('no file in the folders the app writes to holds a protected title or word', async () => {
+  async function writePlainAndProtectedNotes(): Promise<void> {
     await createPlainNote('Shopping');
     await writeAndSave(PLAIN_WORD, 'Shopping.md');
     await protectedNotes.createNote(PROTECTED_TITLE);
     await writeAndSave(PROTECTED_WORD, PROTECTED_TITLE);
-    await protectedNotes.lockFromHeader();
+  }
+
+  async function expectQuittingLeavesNoProtectedText(): Promise<void> {
     await browser.execute((word) => {
       localStorage.setItem('word-scan-control', word);
     }, WEBVIEW_STORAGE_WORD);
@@ -99,5 +101,19 @@ describe('leaving no protected text in the files the app writes', () => {
     expect(protectedScan).toEqual({ filesHoldingWords: [], unreadableFiles: [] });
     expect(plainScan.filesHoldingWords.some((file) => file.endsWith('Shopping.md'))).toBe(true);
     expect(webviewStorageScan.filesHoldingWords).not.toEqual([]);
+  }
+
+  it('no file in the folders the app writes to holds a protected title or word', async () => {
+    await writePlainAndProtectedNotes();
+    await protectedNotes.lockFromHeader();
+
+    await expectQuittingLeavesNoProtectedText();
+  });
+
+  it('no file holds a protected title or word after quitting with the note unlocked and open', async () => {
+    await writePlainAndProtectedNotes();
+    await mainWindow.waitForActiveTab(PROTECTED_TITLE);
+
+    await expectQuittingLeavesNoProtectedText();
   });
 });
