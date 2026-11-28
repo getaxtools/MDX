@@ -162,6 +162,7 @@ import {
 import { commandForMenuItem, type ViewerCommand } from './viewerCommands';
 import { NO_PROTECTED_DOCUMENTS, type ProtectedDocuments } from '../editing/editorSpellCheck';
 import { ProtectedNotesActions, type ProtectedNotesView } from '../protected-notes/ProtectedNotesActions';
+import { BROWSER_OBJECT_URLS, type PictureObjectUrls } from '../protected-notes/ProtectedPictureUrls';
 import { isProtectedContentShown } from '../protected-notes/protectedContentShown';
 import { ProtectedCopy } from '../protected-notes/ProtectedCopy';
 import {
@@ -242,6 +243,8 @@ export interface ViewerControllerDependencies {
   readonly protectedDocuments?: ProtectedDocuments;
   /** The encrypted section of a Notes workspace; without it no section is offered. */
   readonly protectedNotes?: ProtectedNotesPort;
+  /** In-memory addresses for a protected note's pictures; the browser's unless a test sets them. */
+  readonly objectUrls?: PictureObjectUrls;
 }
 
 export interface RenderedActiveDocument {
@@ -429,6 +432,7 @@ export class ViewerController {
   private renderedDocument: OpenedDocument | undefined;
   private renderedNoteList: object | undefined;
   private renderedSpecRendering: object | undefined;
+  private renderedProtectedPictures: object | undefined;
   private readonly specDocumentRenderings: SpecDocumentRenderings;
   private renderedText: string | undefined;
   private hasRenderedSourceLines = false;
@@ -737,6 +741,8 @@ export class ViewerController {
       startEditing: () => this.editingActions.startEditingActiveDocument(),
       wait: (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
       now: () => (this.dependencies.now ?? (() => new Date()))().getTime(),
+      objectUrls: this.dependencies.objectUrls ?? BROWSER_OBJECT_URLS,
+      onPicturesLoaded: () => void this.refreshActiveDocument(),
       onChange: () => this.publish(this.composeSnapshot(this.snapshot.notice)),
     });
   }
@@ -1317,6 +1323,9 @@ export class ViewerController {
   }
 
   private resourceResolverFor(location: DocumentLocation): ResourceUrlResolver {
+    if (isProtectedNoteLocation(location)) {
+      return (source) => this.protectedNotesActions?.pictureUrls.urlOf(location, source);
+    }
     const { resources } = this.dependencies;
     return (source) => (hasFile(location) ? resources?.imageUrl(location.displayPath, source) : undefined);
   }
@@ -2221,8 +2230,11 @@ export class ViewerController {
     const shouldMarkSourceLines = this.isPreviewBesideEditor();
     const noteList = this.notesActions?.noteListVersion();
     const specRendering = this.specDocumentRenderings.version();
-    if (!this.isRenderUpToDate({ document, text, shouldMarkSourceLines, noteList, specRendering })) {
+    const protectedPictures = this.protectedNotesActions?.pictureUrls.version();
+    const next = { document, text, shouldMarkSourceLines, noteList, specRendering, protectedPictures };
+    if (!this.isRenderUpToDate(next)) {
       this.renderedSpecRendering = specRendering;
+      this.renderedProtectedPictures = protectedPictures;
       this.renderedNoteList = noteList;
       this.renderedDocument = document;
       this.renderedText = text;
@@ -2247,13 +2259,15 @@ export class ViewerController {
     readonly shouldMarkSourceLines: boolean;
     readonly noteList: object | undefined;
     readonly specRendering: object | undefined;
+    readonly protectedPictures: object | undefined;
   }): boolean {
     return (
       next.document === this.renderedDocument &&
       next.text === this.renderedText &&
       next.shouldMarkSourceLines === this.hasRenderedSourceLines &&
       next.noteList === this.renderedNoteList &&
-      next.specRendering === this.renderedSpecRendering
+      next.specRendering === this.renderedSpecRendering &&
+      next.protectedPictures === this.renderedProtectedPictures
     );
   }
   /** While the document is edited without a preview beside it, its last rendered text is enough. */

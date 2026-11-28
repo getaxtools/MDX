@@ -24,6 +24,8 @@ export interface ProtectedPicturesDependencies {
   readonly changeableSection: () => PictureSection | undefined;
   readonly showNotice: (key: MessageKey, values?: Readonly<Record<string, string>>) => void;
   readonly now: () => Date;
+  /** Pictures were added to the section, so its list is read again before they are shown. */
+  readonly onSealed: () => void;
 }
 
 interface PictureToSeal {
@@ -75,6 +77,7 @@ export class ProtectedPictures {
       const link = await this.sealed(note, picture);
       if (link !== undefined) links.push(link);
     }
+    if (links.length > 0) this.dependencies.onSealed();
     return links;
   }
 

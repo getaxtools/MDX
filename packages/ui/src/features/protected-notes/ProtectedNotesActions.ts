@@ -15,6 +15,7 @@ import {
 } from '@mdx/platform';
 import { ProtectedNoteSearch } from './ProtectedNoteSearch';
 import { ProtectedPictures } from './ProtectedPictures';
+import { ProtectedPictureUrls, type PictureObjectUrls } from './ProtectedPictureUrls';
 import { ProtectedSectionBackups } from './ProtectedSectionBackups';
 import type { ProtectedNotesCommand } from './protectedNotesCommands';
 
@@ -69,6 +70,10 @@ export interface ProtectedNotesActionsDependencies {
   /** Waits before a password is tried again; a real timer unless a test sets it. */
   readonly wait: (delayMs: number) => Promise<void>;
   readonly now: () => number;
+  /** Makes in-memory addresses for the section's pictures. */
+  readonly objectUrls: PictureObjectUrls;
+  /** A picture of the section is ready to show. */
+  readonly onPicturesLoaded: () => void;
   readonly onChange: () => void;
 }
 
@@ -123,16 +128,25 @@ export class ProtectedNotesActions {
   private readingKey: string | undefined;
   /** Seals pasted and dropped pictures into the shown section. */
   readonly pictures: ProtectedPictures;
+  /** Shows the section's pictures from memory, never from a file. */
+  readonly pictureUrls: ProtectedPictureUrls;
   private readonly search: ProtectedNoteSearch;
   private readonly backups: ProtectedSectionBackups;
 
   constructor(private readonly dependencies: ProtectedNotesActionsDependencies) {
     const { protectedNotes, showNotice, onChange } = dependencies;
+    this.pictureUrls = new ProtectedPictureUrls({
+      protectedNotes,
+      changeableSection: () => this.changeableSection(),
+      objectUrls: dependencies.objectUrls,
+      onChange: dependencies.onPicturesLoaded,
+    });
     this.pictures = new ProtectedPictures({
       protectedNotes,
       changeableSection: () => this.changeableSection(),
       showNotice,
       now: () => new Date(dependencies.now()),
+      onSealed: () => this.pictureUrls.relist(),
     });
     this.search = new ProtectedNoteSearch({
       protectedNotes,
@@ -281,6 +295,7 @@ export class ProtectedNotesActions {
     this.status = undefined;
     this.notes = [];
     this.search.forget();
+    this.pictureUrls.forget();
     this.setUpProblem = undefined;
     this.unlockProblem = undefined;
     this.folderWarning = undefined;
@@ -307,6 +322,7 @@ export class ProtectedNotesActions {
 
   private async listNotes(section: ShownSection): Promise<ProtectedNoteListing[]> {
     const summaries = await this.dependencies.protectedNotes.list(section.path);
+    this.pictureUrls.relist();
     return summaries
       .filter((summary) => summary.kind === 'note')
       .map(({ noteId, title }) => ({
@@ -512,6 +528,7 @@ export class ProtectedNotesActions {
   private async closeNotesOf(section: ShownSection): Promise<void> {
     this.notes = [];
     this.search.forget();
+    this.pictureUrls.forget();
     this.folderWarning = undefined;
     this.isAskingToLock = false;
     const { session, hasUnsavedProtectedEdits, showNotice } = this.dependencies;

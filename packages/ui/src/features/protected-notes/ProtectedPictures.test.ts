@@ -37,6 +37,11 @@ async function editingBankDetails() {
   });
   await protectedNotes.lock(JOURNAL);
   const attachments = new InMemoryAttachments();
+  const createdPictures: Blob[] = [];
+  const objectUrls = {
+    create: (picture: Blob) => `blob:picture-${String(createdPictures.push(picture))}`,
+    revoke: () => undefined,
+  };
   let nextId = 0;
   const session = new ViewerSession({
     documentFiles: new InMemoryDocumentFiles(),
@@ -55,6 +60,7 @@ async function editingBankDetails() {
     noteFiles: new InMemoryNoteFiles(),
     protectedNotes,
     attachments,
+    objectUrls,
     now: () => PASTED_AT,
   });
   let latest: ViewerSnapshot | undefined;
@@ -85,7 +91,7 @@ async function editingBankDetails() {
     (await protectedNotes.list(JOURNAL))
       .filter((summary) => summary.kind === 'attachment')
       .map((summary) => `${summary.folder}/${summary.title}`);
-  return { controller, protectedNotes, attachments, noteId, snapshot, sealedPictureNames };
+  return { controller, protectedNotes, attachments, noteId, snapshot, sealedPictureNames, createdPictures };
 }
 
 describe('pictures added to a protected note', () => {
@@ -97,6 +103,18 @@ describe('pictures added to a protected note', () => {
     expect(link).toBe('![image 2026 11 27 21 05 09](Attachments/image%202026-11-27%2021-05-09.png)');
     expect(await sealedPictureNames()).toEqual(['Attachments/image 2026-11-27 21-05-09.png']);
     expect(attachments.saved).toEqual([]);
+  });
+
+  it('pasted image: the image shows in the note from an address that lives only in memory', async () => {
+    const { controller, snapshot, createdPictures } = await editingBankDetails();
+    const link = await controller.pastePicture(PNG_BYTES);
+    const canonicalKey = snapshot().activeDocument?.canonicalKey ?? '';
+
+    controller.updateEditedText(canonicalKey, `# Bank details\n\n${link ?? ''}`);
+    await controller.execute({ kind: 'toggleEditing' });
+
+    await vi.waitFor(() => expect(snapshot().activeDocument?.html).toContain('src="blob:picture-1"'));
+    expect(createdPictures[0]?.type).toBe('image/png');
   });
 
   it('seals a dropped picture into the section and links it where it was dropped', async () => {
@@ -173,6 +191,7 @@ describe('pictures added to a protected note', () => {
       changeableSection: () => ({ path: OTHER_NOTES, key: 'e:\\other' }),
       showNotice,
       now: () => PASTED_AT,
+      onSealed: vi.fn(),
     });
     const note = protectedNoteLocation('e:\\journal', 'a'.repeat(32), 'Bank details');
     const addPasted = vi.spyOn(protectedNotes, 'addPastedAttachment');
@@ -181,6 +200,25 @@ describe('pictures added to a protected note', () => {
 
     expect(showNotice).toHaveBeenCalledWith('protectedNotes.attachments.sectionNotShown');
     expect(addPasted).not.toHaveBeenCalled();
+  });
+
+  it('reads the section again once a picture is sealed, so the new picture can be shown', async () => {
+    const protectedNotes = new InMemoryProtectedNotes();
+    await protectedNotes.setUp(JOURNAL, PASSWORD);
+    const noteId = await protectedNotes.create(JOURNAL, { title: 'Bank details', folder: '' });
+    const onSealed = vi.fn();
+    const pictures = new ProtectedPictures({
+      protectedNotes,
+      changeableSection: () => ({ path: JOURNAL, key: 'e:\\journal' }),
+      showNotice: vi.fn(),
+      now: () => PASTED_AT,
+      onSealed,
+    });
+    const note = protectedNoteLocation('e:\\journal', noteId, 'Bank details');
+
+    await pictures.pastePicture(note, PNG_BYTES);
+
+    expect(onSealed).toHaveBeenCalledTimes(1);
   });
 
   it('adds nothing to a protected note shown as a preview', async () => {
