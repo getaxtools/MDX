@@ -83,28 +83,31 @@ export function createSectionedDocument(parts: SectionedDocumentParts): Sectione
 
 /**
  * Each section's HTML, sanitized the first time it is asked for. The raw HTML is rendered at once,
- * which is quick, so that the tokens of the parse are not kept for the life of the document.
+ * which is quick, so that the tokens of the parse are not kept for the life of the document, and
+ * each section lets its raw HTML go once it holds the sanitized form.
  */
 function sectionHtmls(
   { markdown, parsed: { tokens, environment }, sanitize }: SectionedDocumentParts,
   ranges: readonly TokenRange[],
 ): { htmlOf: (index: number) => string; contentKeys: string[] } {
-  const rawHtmls = ranges.map((range) =>
+  const renderedHtmls = ranges.map((range) =>
     markdown.renderer.render(tokens.slice(range.start, range.end), markdown.options, environment),
   );
-  const firstBodySection = firstSectionWithBody(rawHtmls);
+  const firstBodySection = firstSectionWithBody(renderedHtmls);
+  const contentKeys = renderedHtmls.map(
+    (rawHtml, index) => `${index > firstBodySection ? 'body' : 'start'}:${contentHashOf(rawHtml)}`,
+  );
+  const rawHtmls: (string | undefined)[] = renderedHtmls;
   const sanitizedHtmls = new Map<number, string>();
   const htmlOf = (index: number) => {
     let html = sanitizedHtmls.get(index);
     if (html === undefined) {
       html = sanitize(rawHtmls[index] ?? '', index > firstBodySection);
       sanitizedHtmls.set(index, html);
+      rawHtmls[index] = undefined;
     }
     return html;
   };
-  const contentKeys = rawHtmls.map(
-    (rawHtml, index) => `${index > firstBodySection ? 'body' : 'start'}:${contentHashOf(rawHtml)}`,
-  );
   return { htmlOf, contentKeys };
 }
 

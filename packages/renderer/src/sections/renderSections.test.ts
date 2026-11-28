@@ -202,6 +202,16 @@ describe('renderSections', () => {
     expect(sanitized).toBe(1);
   });
 
+  it('gives the same HTML each time a section is asked for it', () => {
+    const { sections } = renderer.renderSections('# One\n\nText.\n\n# Two\n\nMore.', 1);
+
+    const first = sections.map((section) => section.html());
+    const second = sections.map((section) => section.html());
+
+    expect(second).toEqual(first);
+    expect(second.at(-1)).toContain('More.');
+  });
+
   it('cuts about every section length of source', () => {
     const paragraphs = Array.from(
       { length: 100 },
