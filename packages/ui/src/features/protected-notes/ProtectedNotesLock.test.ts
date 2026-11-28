@@ -117,6 +117,17 @@ describe('locking a protected section', () => {
     }
   });
 
+  it('empties the clipboard of a copied recovery key when the section locks', async () => {
+    const { controller, protectedNotes } = await startUnlocked();
+
+    await controller.copyRecoveryKey('ABCD-EFGH-JKLM-NPQR');
+    const copiedKey = protectedNotes.clipboardText;
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(copiedKey).toBe('ABCD-EFGH-JKLM-NPQR');
+    expect(protectedNotes.clipboardText).toBeUndefined();
+  });
+
   it('closes the protected tabs when the section locks in another window', async () => {
     const { protectedNotes, snapshot } = await startUnlocked();
 

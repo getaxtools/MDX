@@ -1108,6 +1108,14 @@ export class ViewerController {
     return this.protectedCopy?.writeText(text, source) ?? writeBrowserClipboardText(text);
   }
 
+  /** Copies the recovery key shown at set-up out of clipboard history; rejects when it was not copied. */
+  copyRecoveryKey(recoveryKey: string): Promise<void> {
+    return (
+      this.protectedCopy?.copyFromShownSection(recoveryKey) ??
+      Promise.reject(new Error('Protected notes are not available'))
+    );
+  }
+
   /** Saves a picture pasted into the editor; undefined when it cannot be added. */
   pastePicture(bytes: Uint8Array): Promise<string | undefined> {
     const active = this.dependencies.session.currentState().tabStrip.activeTab()?.location;

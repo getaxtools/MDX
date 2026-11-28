@@ -11,6 +11,8 @@
     isRecoveryKeyCovered?: boolean;
     problem?: MessageKey | undefined;
     isBusy: boolean;
+    /** Copies the key marked out of clipboard history; rejects when it was not copied. */
+    copyRecoveryKey: (recoveryKey: string) => Promise<void>;
     translator: Translator;
     onCommand: (command: ViewerCommand) => void;
     onClose: () => void;
@@ -21,6 +23,7 @@
     isRecoveryKeyCovered = false,
     problem,
     isBusy,
+    copyRecoveryKey,
     translator,
     onCommand,
     onClose,
@@ -38,6 +41,11 @@
   let typedEnd = $state('');
   let isEndWrong = $state(false);
   let firstField: HTMLInputElement | undefined = $state();
+  let copyOutcome: { readonly recoveryKey: string; readonly outcome: 'copied' | 'notCopied' } | undefined =
+    $state();
+  const shownCopyOutcome = $derived(
+    copyOutcome?.recoveryKey === recoveryKey ? copyOutcome?.outcome : undefined,
+  );
 
   $effect(() => firstField?.focus());
 
@@ -55,6 +63,18 @@
     onCommand({ kind: 'setUpProtectedSection', password });
     password = '';
     repeatedPassword = '';
+  }
+
+  async function copyKey() {
+    if (recoveryKey === undefined) return;
+    const copiedKey = recoveryKey;
+    copyOutcome = undefined;
+    try {
+      await copyRecoveryKey(copiedKey);
+      copyOutcome = { recoveryKey: copiedKey, outcome: 'copied' };
+    } catch {
+      copyOutcome = { recoveryKey: copiedKey, outcome: 'notCopied' };
+    }
   }
 
   function finish() {
@@ -100,7 +120,15 @@
       <p class="recovery-key" aria-label={translator.translate('protectedNotes.setUp.recoveryKey')}>
         <code>{recoveryKey}</code>
       </p>
-      <p class="hint">{translator.translate('protectedNotes.setUp.doNotCopy')}</p>
+      <div class="copy-key">
+        <button type="button" onclick={() => void copyKey()}>
+          {translator.translate('protectedNotes.setUp.copyKey')}
+        </button>
+        <p class="hint" role="status">
+          {shownCopyOutcome ? translator.translate(`protectedNotes.setUp.${shownCopyOutcome}`) : ''}
+        </p>
+      </div>
+      <p class="hint">{translator.translate('protectedNotes.setUp.copyHint')}</p>
       <label for="protected-recovery-end">{translator.translate('protectedNotes.setUp.confirmEnd')}</label>
       <input
         bind:this={firstField}
@@ -189,6 +217,28 @@
     user-select: none;
   }
 
+  .copy-key {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  button {
+    height: 32px;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-medium);
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    font: inherit;
+    font-weight: 500;
+    transition: background-color var(--motion-fast) ease-out;
+  }
+
+  button:hover {
+    background: var(--color-surface-hover);
+  }
+
   .hint,
   .error {
     margin: 0;
@@ -201,5 +251,10 @@
 
   input:focus-visible {
     outline: 2px solid var(--color-focus);
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
   }
 </style>

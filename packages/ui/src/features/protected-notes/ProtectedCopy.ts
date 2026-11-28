@@ -55,9 +55,27 @@ export class ProtectedCopy {
     return this.copyFromProtectedNote(source, text);
   }
 
-  /** Copies run one at a time, so the clipboard ends with the last one asked for. */
+  /**
+   * Copies text of the section this window shows that belongs to no note, such as its recovery key at
+   * set-up; rejects when it was not copied, and never falls back to the browser clipboard.
+   */
+  copyFromShownSection(text: string): Promise<void> {
+    const sectionAsked = this.dependencies.shownSection();
+    return this.inOrder(async () => {
+      if (!sectionAsked) throw new Error('This window shows no protected section');
+      if (this.dependencies.shownSection()?.key !== sectionAsked.key)
+        throw new Error('This window shows another protected section now');
+      await this.dependencies.protectedNotes.copyText(sectionAsked.path, text);
+    });
+  }
+
   private copyFromProtectedNote(location: DocumentLocation, text: string): Promise<void> {
-    const copied = this.copiesInOrder.then(() => this.copyThroughSection(location, text));
+    return this.inOrder(() => this.copyThroughSection(location, text));
+  }
+
+  /** Copies run one at a time, so the clipboard ends with the last one asked for. */
+  private inOrder(copy: () => Promise<void>): Promise<void> {
+    const copied = this.copiesInOrder.then(copy);
     this.copiesInOrder = copied.catch(() => undefined);
     return copied;
   }

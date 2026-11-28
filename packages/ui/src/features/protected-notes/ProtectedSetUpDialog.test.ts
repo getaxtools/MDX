@@ -12,6 +12,7 @@ interface DialogState {
   readonly isRecoveryKeyCovered?: boolean;
   readonly problem?: MessageKey;
   readonly isBusy?: boolean;
+  readonly copyRecoveryKey?: (recoveryKey: string) => Promise<void>;
 }
 
 function renderDialog({
@@ -19,6 +20,7 @@ function renderDialog({
   isRecoveryKeyCovered = false,
   problem,
   isBusy = false,
+  copyRecoveryKey = () => Promise.resolve(),
 }: DialogState = {}) {
   const onCommand = vi.fn<(command: ViewerCommand) => void>();
   const onClose = vi.fn();
@@ -27,6 +29,7 @@ function renderDialog({
     isRecoveryKeyCovered,
     problem,
     isBusy,
+    copyRecoveryKey,
     translator: createTranslator(),
     onCommand,
     onClose,
@@ -100,10 +103,65 @@ describe('ProtectedSetUpDialog', () => {
     expect(screen.getByLabelText('Password again').getAttribute('autocomplete')).toBe('new-password');
   });
 
-  it('warns against copying the recovery key', () => {
+  it('says what happens to a copied recovery key', () => {
     renderDialog({ recoveryKey: RECOVERY_KEY });
 
-    expect(screen.getByText(/Write the key down rather than copying it/)).toBeTruthy();
+    expect(screen.getByText(/A copied key stays out of clipboard history/)).toBeTruthy();
+  });
+
+  it('copies the recovery key with its copy button and says so', async () => {
+    const copied: string[] = [];
+    renderDialog({
+      recoveryKey: RECOVERY_KEY,
+      copyRecoveryKey: (recoveryKey) => {
+        copied.push(recoveryKey);
+        return Promise.resolve();
+      },
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Key' }));
+
+    expect(copied).toEqual([RECOVERY_KEY]);
+    expect(screen.getByRole('status').textContent).toContain('Copied.');
+  });
+
+  it('says to write the recovery key down when copying it fails', async () => {
+    renderDialog({ recoveryKey: RECOVERY_KEY, copyRecoveryKey: () => Promise.reject(new Error('busy')) });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Key' }));
+
+    expect(screen.getByRole('status').textContent).toContain('Write it down instead.');
+  });
+
+  it('clears the copy outcome while a second copy runs, so its outcome is announced again', async () => {
+    let failCopy: (error: Error) => void = () => undefined;
+    const copies = [
+      () => Promise.reject(new Error('busy')),
+      () => new Promise<void>((_resolve, reject) => (failCopy = reject)),
+    ];
+    renderDialog({
+      recoveryKey: RECOVERY_KEY,
+      copyRecoveryKey: () => copies.shift()?.() ?? Promise.resolve(),
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Key' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Key' }));
+    const whileCopying = screen.getByRole('status').textContent;
+    failCopy(new Error('busy'));
+
+    expect(whileCopying.trim()).toBe('');
+    await vi.waitFor(() =>
+      expect(screen.getByRole('status').textContent).toContain('Write it down instead.'),
+    );
+  });
+
+  it('says nothing of an earlier copy once another recovery key is shown', async () => {
+    const { rerender } = renderDialog({ recoveryKey: RECOVERY_KEY });
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Key' }));
+
+    await rerender({ recoveryKey: 'WXYZ-2345-6789-ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789-ABCD-EFGH-7Q' });
+
+    expect(screen.getByRole('status').textContent.trim()).toBe('');
   });
 
   it('empties the confirmation field after each try', async () => {
@@ -243,10 +301,13 @@ describe('ProtectedSetUpDialog', () => {
     expect(screen.getByLabelText('Recovery key').textContent).toBe(RECOVERY_KEY);
   });
 
-  it('while the recovery key is shown, finish is the only button', () => {
+  it('while the recovery key is shown, copy key and finish are the only buttons', () => {
     renderDialog({ recoveryKey: RECOVERY_KEY });
 
-    expect(screen.getAllByRole('button').map((button) => button.textContent.trim())).toEqual(['Finish']);
+    expect(screen.getAllByRole('button').map((button) => button.textContent.trim())).toEqual([
+      'Copy Key',
+      'Finish',
+    ]);
   });
 
   it('the covered recovery key offers only the header close', () => {

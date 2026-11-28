@@ -1036,6 +1036,7 @@
       isRecoveryKeyCovered={snapshot.protectedNotes.isRecoveryKeyCovered ?? false}
       problem={snapshot.protectedNotes.setUpProblem}
       isBusy={snapshot.protectedNotes.isBusy}
+      copyRecoveryKey={(recoveryKey: string) => controller.copyRecoveryKey(recoveryKey)}
       {translator}
       onCommand={(command: ViewerCommand) => void controller.execute(command)}
       onClose={() => controller.closeDialog()}

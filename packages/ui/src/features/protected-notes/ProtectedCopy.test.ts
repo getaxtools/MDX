@@ -1,5 +1,5 @@
 import { protectedNoteLocation, type DocumentLocation } from '@mdx/platform';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProtectedCopy } from './ProtectedCopy';
 
 const JOURNAL = { path: 'E:\\Journal', key: 'e:\\journal' };
@@ -291,5 +291,75 @@ describe('ProtectedCopy', () => {
     await cut;
 
     expect(box.value).toBe('account 4821 savings and more');
+  });
+
+  it('copies the recovery key through the section this window shows', async () => {
+    const { protectedCopy, protectedCopies, plainCopies, notices } = setUp(PLAIN_FILE);
+
+    await protectedCopy.copyFromShownSection('ABCD-EFGH-2345');
+
+    expect(protectedCopies).toEqual([{ location: JOURNAL.path, text: 'ABCD-EFGH-2345' }]);
+    expect(plainCopies).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  it('refuses to copy the recovery key when this window shows no protected section', async () => {
+    const plainCopies: string[] = [];
+    const protectedCopy = new ProtectedCopy({
+      activeLocation: () => undefined,
+      shownSection: () => undefined,
+      protectedNotes: { copyText: () => Promise.resolve() },
+      writePlainText: (text) => {
+        plainCopies.push(text);
+        return Promise.resolve();
+      },
+      showNotice: () => undefined,
+    });
+
+    const copied = protectedCopy.copyFromShownSection('ABCD-EFGH-2345');
+
+    await expect(copied).rejects.toThrow();
+    expect(plainCopies).toEqual([]);
+  });
+
+  it('refuses a queued recovery key copy once the window shows another protected section', async () => {
+    let shownSection = JOURNAL;
+    let finishFirstCopy: () => void = () => undefined;
+    const protectedCopies: { location: string; text: string }[] = [];
+    const protectedCopy = new ProtectedCopy({
+      activeLocation: () => BANK_DETAILS,
+      shownSection: () => shownSection,
+      protectedNotes: {
+        copyText: (location, text) => {
+          protectedCopies.push({ location, text });
+          return protectedCopies.length === 1
+            ? new Promise((resolve) => (finishFirstCopy = () => resolve()))
+            : Promise.resolve();
+        },
+      },
+      writePlainText: () => Promise.resolve(),
+      showNotice: () => undefined,
+    });
+    const firstCopy = protectedCopy.writeText('account 4821', BANK_DETAILS);
+    const keyCopy = protectedCopy.copyFromShownSection('ABCD-EFGH-2345');
+    await vi.waitFor(() => expect(protectedCopies).toHaveLength(1));
+
+    shownSection = { path: 'E:\\Work', key: 'e:\\work' };
+    finishFirstCopy();
+    await firstCopy;
+
+    await expect(keyCopy).rejects.toThrow();
+    expect(protectedCopies).toEqual([{ location: JOURNAL.path, text: 'account 4821' }]);
+  });
+
+  it('rejects a recovery key copy the section refused, without a notice of its own', async () => {
+    const { protectedCopy, plainCopies, notices, failWith } = setUp();
+    failWith(new Error('locked'));
+
+    const copied = protectedCopy.copyFromShownSection('ABCD-EFGH-2345');
+
+    await expect(copied).rejects.toThrow('locked');
+    expect(plainCopies).toEqual([]);
+    expect(notices).toEqual([]);
   });
 });
