@@ -24,9 +24,11 @@ import {
   type SpecStructureRendering,
 } from './plugins/specStructurePlugin';
 import { specCrossLinksPlugin } from './plugins/specCrossLinksPlugin';
+import { createSectionedDocument, type SectionedDocument } from './sections/createSectionedDocument';
 import {
   createHtmlSanitizer,
   type BrowserWindow,
+  type HtmlSanitizer,
   type ResourceUrlResolver,
 } from './sanitize/createHtmlSanitizer';
 
@@ -58,6 +60,11 @@ export interface RenderOptions {
 
 export interface MarkdownRenderer {
   render(source: string, options?: RenderOptions): RenderedDocument;
+  /**
+   * The same rendering in sections of about `sectionLength` characters of source, each sanitized
+   * when its HTML is first asked for; joined in order they give the HTML of `render`.
+   */
+  renderSections(source: string, sectionLength: number, options?: RenderOptions): SectionedDocument;
   /** The headings of a text, without rendering or sanitizing it, for an outline that follows typing. */
   outlineOf(source: string): readonly OutlineEntry[];
 }
@@ -69,27 +76,28 @@ export function createMarkdownRenderer({
   notes,
 }: MarkdownRendererOptions): MarkdownRenderer {
   const markdown = createMarkdownParser(alertTitles).use(wikiLinksPlugin, notes);
-  const sanitizeHtml = createHtmlSanitizer(window);
+  const parse = createDocumentParser({
+    markdown,
+    sanitizeHtml: createHtmlSanitizer(window),
+    resolveResourceUrl,
+  });
 
   return {
     render(source, options = {}) {
-      const { frontMatter, body } = splitFrontMatter(source);
-      const environment: CountedOutlineEnvironment &
-        SourceLinesEnvironment &
-        NotesEnvironment &
-        SpecStructureEnvironment = outlineEnvironmentFor(source, body);
-      if (options.notes) environment.notes = options.notes;
-      if (options.specStructure) environment.specStructure = options.specStructure;
-      const shouldMarkSourceLines = options.includeSourceLines === true;
-      if (shouldMarkSourceLines) environment.sourceLineOffset = environment.outlineLineOffset;
-      const html = sanitizeHtml(
-        markdown.render(body, environment),
-        options.resolveResourceUrl ?? resolveResourceUrl,
-        { keepSourceLines: shouldMarkSourceLines },
-      );
+      const { frontMatter, environment, tokens, sanitize } = parse(source, options);
+      const html = sanitize(markdown.renderer.render(tokens, markdown.options, environment));
       return frontMatter === undefined
         ? { html, outline: environment.outline }
         : { html, outline: environment.outline, frontMatter };
+    },
+    renderSections(source, sectionLength, options = {}) {
+      const { frontMatter, body, environment, tokens, sanitize } = parse(source, options);
+      return createSectionedDocument({
+        markdown,
+        parsed: { body, tokens, environment, frontMatter },
+        sectionLength,
+        sanitize,
+      });
     },
     outlineOf(source) {
       const { body } = splitFrontMatter(source);
@@ -101,6 +109,36 @@ export function createMarkdownRenderer({
 }
 
 type CountedOutlineEnvironment = OutlineEnvironment & { outlineLineOffset: number };
+
+type RenderEnvironment = CountedOutlineEnvironment &
+  SourceLinesEnvironment &
+  NotesEnvironment &
+  SpecStructureEnvironment;
+
+interface DocumentParserParts {
+  readonly markdown: MarkdownParser;
+  readonly sanitizeHtml: HtmlSanitizer;
+  readonly resolveResourceUrl: ResourceUrlResolver | undefined;
+}
+
+/** Parses a document once, with the sanitizing that its HTML, whole or in sections, goes through. */
+function createDocumentParser({ markdown, sanitizeHtml, resolveResourceUrl }: DocumentParserParts) {
+  return (source: string, options: RenderOptions) => {
+    const { frontMatter, body } = splitFrontMatter(source);
+    const environment: RenderEnvironment = outlineEnvironmentFor(source, body);
+    if (options.notes) environment.notes = options.notes;
+    if (options.specStructure) environment.specStructure = options.specStructure;
+    const shouldKeepSourceLines = options.includeSourceLines === true;
+    if (shouldKeepSourceLines) environment.sourceLineOffset = environment.outlineLineOffset;
+    const tokens = markdown.parse(body, environment);
+    const sanitize = (html: string, continuesBody = false) =>
+      sanitizeHtml(html, options.resolveResourceUrl ?? resolveResourceUrl, {
+        keepSourceLines: shouldKeepSourceLines,
+        continuesBody,
+      });
+    return { frontMatter, body, environment, tokens, sanitize };
+  };
+}
 
 export function createMarkdownParser(alertTitles: AlertTitles): MarkdownParser {
   return (

@@ -5,6 +5,7 @@ export {
   type RenderOptions,
   type RenderedDocument,
 } from './createMarkdownRenderer';
+export type { RenderedSection, SectionedDocument } from './sections/createSectionedDocument';
 export { splitFrontMatter, type SplitDocument } from './front-matter/splitFrontMatter';
 export { HEADING_ID_PREFIX, slugify, type OutlineEntry } from './plugins/headingAnchorsPlugin';
 export {
