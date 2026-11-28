@@ -10,6 +10,14 @@ describe('attachment links', () => {
     expect(attachmentLinkTarget('assets/chart (1).png')).toBe('assets/chart%20%281%29.png');
   });
 
+  it('an ampersand is encoded, so an entity name in a file name is not read as the character it stands for', () => {
+    expect(attachmentLinkTarget('assets/&sol;x.png')).toBe('assets/%26sol;x.png');
+  });
+
+  it('a dollar sign is encoded, so inline math opened earlier on the line cannot end inside the link', () => {
+    expect(attachmentLinkTarget('assets/$5.png')).toBe('assets/%245.png');
+  });
+
   it('uses forward slashes', () => {
     expect(attachmentLinkTarget('assets\\2026\\a.png')).toBe('assets/2026/a.png');
   });
@@ -41,11 +49,11 @@ describe('attachment links', () => {
   });
 
   it('escapes an ampersand in the alt text, so an entity name in a file name stays as written', () => {
-    expect(imageMarkdown('assets/Q&amp;A.png')).toBe(String.raw`![Q\&amp;A](assets/Q&amp;A.png)`);
+    expect(imageMarkdown('assets/Q&amp;A.png')).toBe(String.raw`![Q\&amp;A](assets/Q%26amp;A.png)`);
   });
 
   it('escapes a dollar sign in the alt text, so it cannot start inline math that swallows the link', () => {
-    expect(imageMarkdown('assets/a $x.png')).toBe(String.raw`![a \$x](assets/a%20$x.png)`);
+    expect(imageMarkdown('assets/a $x.png')).toBe(String.raw`![a \$x](assets/a%20%24x.png)`);
   });
 
   it('escapes a backslash in the alt text, so it cannot escape the closing bracket', () => {

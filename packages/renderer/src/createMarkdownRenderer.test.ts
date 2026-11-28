@@ -27,6 +27,13 @@ describe('createMarkdownRenderer', () => {
       expect(renderer.render('![Logo](logo.png)').html).toContain('src="asset://docs/logo.png"');
     });
 
+    it('an encoded dollar sign in an image link cannot close inline math opened earlier on the line', () => {
+      const image = renderToElement(String.raw`See $f(x) ![a \$x](assets/a%20%24x.png)`).querySelector('img');
+
+      expect(image?.getAttribute('src')).toBe('asset://docs/assets/a%20%24x.png');
+      expect(image?.getAttribute('alt')).toBe('a $x');
+    });
+
     it('never loads remote images', () => {
       const { html } = renderer.render('![Tracker](https://example.com/pixel.png)');
 

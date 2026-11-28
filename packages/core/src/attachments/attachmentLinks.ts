@@ -1,5 +1,5 @@
-/** Characters a Markdown link target cannot hold as they are; other characters, such as `é`, stay. */
-const CHARACTERS_TO_ENCODE = /[ ()<>#%]/g;
+/** Characters a Markdown link target cannot hold as they are, or would read as an entity or math; others, such as `é`, stay. */
+const CHARACTERS_TO_ENCODE = /[ ()<>#%&$]/g;
 const FILE_EXTENSION = /\.[^./\\]+$/;
 const NAME_SEPARATORS = /[-_]+/g;
 const ALT_TEXT_SPECIAL_CHARACTERS = /[\\[\]`&$]/g;
