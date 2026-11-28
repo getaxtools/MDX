@@ -34,6 +34,18 @@ export interface AttachmentCallbacks {
   readonly notify: (key: MessageKey, values?: Readonly<Record<string, string>>) => void;
   /** An Untitled document must be saved before pictures can be copied next to it. */
   readonly askToSaveFirst: () => void;
+  /** Where pictures added to a protected note go, so they stay inside its section. */
+  readonly protectedPictures?: () => ProtectedPictureSink | undefined;
+}
+
+export interface ProtectedPictureSink {
+  pastePicture(location: DocumentLocation, bytes: Uint8Array): Promise<string | undefined>;
+  addDroppedPictures(location: DocumentLocation, paths: readonly string[]): Promise<string[]>;
+}
+
+interface ProtectedNoteTarget {
+  readonly location: DocumentLocation;
+  readonly pictures: ProtectedPictureSink;
 }
 
 interface DocumentTarget {
@@ -56,6 +68,12 @@ export class DocumentAttachments {
   }
 
   async addDroppedPictures({ paths, x, y }: ImagesDrop): Promise<void> {
+    const protectedNote = this.activeProtectedNote();
+    if (protectedNote) {
+      const links = await protectedNote.pictures.addDroppedPictures(protectedNote.location, paths);
+      this.insertLinks(links, protectedNote.location, { x, y });
+      return;
+    }
     const document = this.activeDocumentTarget();
     if (!document) return;
     const links = await Promise.all(
@@ -90,6 +108,8 @@ export class DocumentAttachments {
 
   /** Saves pasted picture bytes and returns the Markdown link to put where the paste was. */
   async pastePicture(bytes: Uint8Array): Promise<string | undefined> {
+    const protectedNote = this.activeProtectedNote();
+    if (protectedNote) return protectedNote.pictures.pastePicture(protectedNote.location, bytes);
     const document = this.activeDocumentTarget();
     if (!document) return undefined;
     const name = pastedImageName(document.location.fileName, new Date());
@@ -106,7 +126,10 @@ export class DocumentAttachments {
       canonicalKey: location.canonicalKey,
       ...(point ? { point } : {}),
     });
-    if (!isInserted) this.callbacks.notify('attachments.linksNotAdded', { fileName: location.fileName });
+    if (isInserted) return;
+    // A protected note's title must not show once the note is no longer on screen.
+    if (isProtectedNoteLocation(location)) this.callbacks.notify('protectedNotes.attachments.linksNotAdded');
+    else this.callbacks.notify('attachments.linksNotAdded', { fileName: location.fileName });
   }
 
   private reportFailures(chosen: readonly ChosenPicture[]): void {
@@ -133,7 +156,9 @@ export class DocumentAttachments {
     const location = this.session.currentState().tabStrip.activeTab()?.location;
     if (!location) return undefined;
     if (isProtectedNoteLocation(location)) {
-      this.callbacks.notify('protectedNotes.attachments.unavailable');
+      this.callbacks.notify(
+        this.callbacks.isEditing() ? 'protectedNotes.attachments.unavailable' : 'attachments.notEditing',
+      );
       return undefined;
     }
     if (isUntitledLocation(location)) {
@@ -145,6 +170,13 @@ export class DocumentAttachments {
       return undefined;
     }
     return this.notesTargetFor(location) ?? this.folderTargetFor(location);
+  }
+
+  private activeProtectedNote(): ProtectedNoteTarget | undefined {
+    const location = this.session.currentState().tabStrip.activeTab()?.location;
+    if (!location || !isProtectedNoteLocation(location) || !this.callbacks.isEditing()) return undefined;
+    const pictures = this.callbacks.protectedPictures?.();
+    return pictures ? { location, pictures } : undefined;
   }
 
   /** A note of the shown Notes workspace keeps its pictures in the attachments folder of its notes folder. */

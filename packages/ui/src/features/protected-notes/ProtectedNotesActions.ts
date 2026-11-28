@@ -14,6 +14,7 @@ import {
   type UnlockResult,
 } from '@mdx/platform';
 import { ProtectedNoteSearch } from './ProtectedNoteSearch';
+import { ProtectedPictures } from './ProtectedPictures';
 import { ProtectedSectionBackups } from './ProtectedSectionBackups';
 import type { ProtectedNotesCommand } from './protectedNotesCommands';
 
@@ -120,11 +121,19 @@ export class ProtectedNotesActions {
   private wrongPasswordsInARow = 0;
   private isAskingToLock = false;
   private readingKey: string | undefined;
+  /** Seals pasted and dropped pictures into the shown section. */
+  readonly pictures: ProtectedPictures;
   private readonly search: ProtectedNoteSearch;
   private readonly backups: ProtectedSectionBackups;
 
   constructor(private readonly dependencies: ProtectedNotesActionsDependencies) {
     const { protectedNotes, showNotice, onChange } = dependencies;
+    this.pictures = new ProtectedPictures({
+      protectedNotes,
+      changeableSection: () => this.changeableSection(),
+      showNotice,
+      now: () => new Date(dependencies.now()),
+    });
     this.search = new ProtectedNoteSearch({
       protectedNotes,
       changeableSection: () => this.changeableSection(),

@@ -4,11 +4,17 @@ import {
   InMemoryAttachments,
   InMemoryDocumentFiles,
   type ChosenPicture,
+  type DocumentLocation,
   InMemoryWorkspaceStore,
   protectedNoteLocation,
 } from '@mdx/platform';
 import { describe, expect, it, vi } from 'vitest';
-import { DocumentAttachments, type AttachmentCallbacks, type LinkPlace } from './DocumentAttachments';
+import {
+  DocumentAttachments,
+  type AttachmentCallbacks,
+  type LinkPlace,
+  type ProtectedPictureSink,
+} from './DocumentAttachments';
 
 const GUIDE = 'C:\\Docs\\Guide.md';
 const NOTES = 'C:\\Docs\\Notes.md';
@@ -30,6 +36,12 @@ async function attachmentsFor({ isUntitled = false, isEditing = true, isProtecte
     );
   }
   const port = new InMemoryAttachments();
+  const sealedPictures = {
+    pastePicture: vi.fn(() => Promise.resolve('![image](Attachments/image.png)')),
+    addDroppedPictures: vi.fn((_location: DocumentLocation, paths: readonly string[]) =>
+      Promise.resolve(paths.map(() => '![a](Attachments/a.png)')),
+    ),
+  } satisfies ProtectedPictureSink;
   const callbacks: AttachmentCallbacks = {
     isEditing: () => isEditing,
     // Like the app, links go in only while their document is still the active one.
@@ -39,9 +51,10 @@ async function attachmentsFor({ isUntitled = false, isEditing = true, isProtecte
     ),
     notify: vi.fn(),
     askToSaveFirst: vi.fn(),
+    protectedPictures: () => sealedPictures,
   };
   const attachments = new DocumentAttachments(session, port, callbacks);
-  return { attachments, port, callbacks, session };
+  return { attachments, port, callbacks, session, sealedPictures };
 }
 
 /** A picture dialog that stays open until the test closes it with the pictures it returns. */
@@ -85,13 +98,64 @@ describe('DocumentAttachments', () => {
     expect(port.saved).toEqual([]);
   });
 
-  it('adds no picture to a protected note, which would leave it outside the section', async () => {
+  it('seals a picture dropped on a protected note into its section, never next to a file', async () => {
+    const { attachments, port, callbacks, sealedPictures } = await attachmentsFor({ isProtected: true });
+
+    await attachments.addDroppedPictures({ paths: ['C:\\Pictures\\a.png'], x: 4, y: 8 });
+
+    expect(sealedPictures.addDroppedPictures).toHaveBeenCalledWith(
+      expect.objectContaining({ fileName: 'Bank details' }),
+      ['C:\\Pictures\\a.png'],
+    );
+    expect(callbacks.insertLinks).toHaveBeenCalledWith(['![a](Attachments/a.png)'], {
+      canonicalKey: `protected:c:\\docs|${'a'.repeat(32)}`,
+      point: { x: 4, y: 8 },
+    });
+    expect(port.saved).toEqual([]);
+  });
+
+  it('names no protected note when its dropped pictures arrive after it stopped being edited', async () => {
+    const { attachments, callbacks, session, sealedPictures } = await attachmentsFor({ isProtected: true });
+    let finishSealing: (links: string[]) => void = () => undefined;
+    sealedPictures.addDroppedPictures.mockReturnValue(new Promise((resolve) => (finishSealing = resolve)));
+
+    const dropping = attachments.addDroppedPictures({ paths: ['C:\\Pictures\\a.png'], x: 0, y: 0 });
+    await session.openDocument(NOTES);
+    finishSealing(['![a](Attachments/a.png)']);
+    await dropping;
+
+    expect(callbacks.insertLinks).toHaveLastReturnedWith(false);
+    expect(callbacks.notify).toHaveBeenCalledExactlyOnceWith('protectedNotes.attachments.linksNotAdded');
+  });
+
+  it('seals a picture pasted into a protected note into its section', async () => {
+    const { attachments, port } = await attachmentsFor({ isProtected: true });
+
+    const link = await attachments.pastePicture(new Uint8Array([1]));
+
+    expect(link).toBe('![image](Attachments/image.png)');
+    expect(port.saved).toEqual([]);
+  });
+
+  it('copies no chosen picture file next to a protected note, which would leave it outside the section', async () => {
     const { attachments, port, callbacks } = await attachmentsFor({ isProtected: true });
 
-    await attachments.addDroppedPictures({ paths: ['C:\\Pictures\\a.png'], x: 0, y: 0 });
+    await attachments.addPictureFiles('Pictures');
 
     expect(callbacks.notify).toHaveBeenCalledWith('protectedNotes.attachments.unavailable');
     expect(port.saved).toEqual([]);
+  });
+
+  it('asks to open the editor before a picture is dropped on a protected note shown as a preview', async () => {
+    const { attachments, callbacks, sealedPictures } = await attachmentsFor({
+      isProtected: true,
+      isEditing: false,
+    });
+
+    await attachments.addDroppedPictures({ paths: ['C:\\Pictures\\a.png'], x: 0, y: 0 });
+
+    expect(callbacks.notify).toHaveBeenCalledWith('attachments.notEditing');
+    expect(sealedPictures.addDroppedPictures).not.toHaveBeenCalled();
   });
 
   it('asks to open the editor when the document is shown as a preview', async () => {

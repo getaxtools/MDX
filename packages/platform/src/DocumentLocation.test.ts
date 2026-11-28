@@ -3,6 +3,8 @@ import {
   hasFile,
   isUntitledLocation,
   isViewLocation,
+  protectedNoteIdOf,
+  protectedNoteLocation,
   untitledLocation,
   viewLocation,
 } from './DocumentLocation';
@@ -30,5 +32,13 @@ describe('document locations', () => {
     expect(hasFile(file)).toBe(true);
     expect(hasFile(untitledLocation(1, 'Untitled-1.md'))).toBe(false);
     expect(hasFile(viewLocation('dashboard', 'Dashboard'))).toBe(false);
+  });
+
+  it('gives the id of a protected note only for the section that holds it', () => {
+    const note = protectedNoteLocation('e:\\journal', 'a'.repeat(32), 'Bank details');
+
+    expect(protectedNoteIdOf(note, 'e:\\journal')).toBe('a'.repeat(32));
+    expect(protectedNoteIdOf(note, 'e:\\jour')).toBeUndefined();
+    expect(protectedNoteIdOf(untitledLocation(1, 'Untitled-1.md'), 'e:\\journal')).toBeUndefined();
   });
 });

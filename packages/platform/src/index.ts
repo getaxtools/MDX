@@ -24,6 +24,7 @@ export {
   isViewLocation,
   isProtectedNoteLocation,
   isProtectedNoteIn,
+  protectedNoteIdOf,
   protectedNoteLocation,
   viewLocation,
   untitledLocation,

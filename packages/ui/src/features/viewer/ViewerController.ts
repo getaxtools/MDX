@@ -1098,6 +1098,7 @@ export class ViewerController {
         this.showNotice('attachments.saveFirst', undefined, [
           { label: translator.translate('menu.file.saveAs'), command: { kind: 'saveDocumentAs' } },
         ]),
+      protectedPictures: () => this.protectedNotesActions?.pictures,
     });
   }
 

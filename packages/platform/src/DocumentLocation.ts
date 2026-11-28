@@ -55,6 +55,12 @@ export function isProtectedNoteIn(location: DocumentLocation, locationKey: strin
   return location.canonicalKey.startsWith(`${PROTECTED_NOTE_KEY_PREFIX}${locationKey}|`);
 }
 
+/** The id of a note of the protected section of the notes location with this canonical key. */
+export function protectedNoteIdOf(location: DocumentLocation, locationKey: string): string | undefined {
+  const prefix = `${PROTECTED_NOTE_KEY_PREFIX}${locationKey}|`;
+  return location.canonicalKey.startsWith(prefix) ? location.canonicalKey.slice(prefix.length) : undefined;
+}
+
 /**
  * Whether a tab shows a plain file on disk, rather than a document not saved yet, a view of the app
  * or a protected note.
