@@ -47,7 +47,11 @@ export function protectedNoteLocation(locationKey: string, noteId: string, title
 }
 
 export function isProtectedNoteLocation(location: DocumentLocation): boolean {
-  return location.canonicalKey.startsWith(PROTECTED_NOTE_KEY_PREFIX);
+  return isProtectedNoteKey(location.canonicalKey);
+}
+
+export function isProtectedNoteKey(canonicalKey: string): boolean {
+  return canonicalKey.startsWith(PROTECTED_NOTE_KEY_PREFIX);
 }
 
 /** Whether a location is a note of the protected section of the notes location with this canonical key. */

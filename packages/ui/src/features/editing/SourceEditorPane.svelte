@@ -27,6 +27,7 @@
   } from '@mdx/editor';
   import { listHiddenCharacters } from '@mdx/core';
   import type { Translator } from '@mdx/i18n';
+  import { isProtectedNoteKey } from '@mdx/platform';
   import { untrack } from 'svelte';
   import type { EditorRequest } from './editingCommands';
   import { editorPhrases } from './editorPhrases';
@@ -141,6 +142,11 @@
     event.preventDefault();
     event.stopPropagation();
     blockMenuRequest = { x: block.x, y: block.y, ...menuBlockAtCaret() };
+  }
+
+  /** Caught before the editor sees it, so a drag never carries a protected note's text out. */
+  function refuseProtectedDrag(event: DragEvent) {
+    if (isProtectedNoteKey(canonicalKey)) event.preventDefault();
   }
 
   function chooseCalloutType(type: CalloutTypeChoice) {
@@ -313,7 +319,13 @@
 
 <!-- The editor inside is the focusable element; this only listens for the block menu keys it lets through. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="source-editor" style:font-size="{zoomPercent}%" bind:this={container} onkeydown={openBlockMenu}>
+<div
+  class="source-editor"
+  style:font-size="{zoomPercent}%"
+  bind:this={container}
+  onkeydown={openBlockMenu}
+  ondragstartcapture={refuseProtectedDrag}
+>
   {#if !editor}
     <p class="loading">{translator.translate('editing.loading')}</p>
   {/if}

@@ -23,6 +23,7 @@ export {
   isUntitledLocation,
   isViewLocation,
   isProtectedNoteLocation,
+  isProtectedNoteKey,
   isProtectedNoteIn,
   protectedNoteIdOf,
   protectedNoteLocation,

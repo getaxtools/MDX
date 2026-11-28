@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   hasFile,
+  isProtectedNoteKey,
   isUntitledLocation,
   isViewLocation,
   protectedNoteIdOf,
@@ -40,5 +41,13 @@ describe('document locations', () => {
     expect(protectedNoteIdOf(note, 'e:\\journal')).toBe('a'.repeat(32));
     expect(protectedNoteIdOf(note, 'e:\\jour')).toBeUndefined();
     expect(protectedNoteIdOf(untitledLocation(1, 'Untitled-1.md'), 'e:\\journal')).toBeUndefined();
+  });
+
+  it('tells the key of a protected note from the key of a file', () => {
+    const note = protectedNoteLocation('e:\\journal', 'a'.repeat(32), 'Bank details');
+
+    expect(isProtectedNoteKey(note.canonicalKey)).toBe(true);
+    expect(isProtectedNoteKey('e:\\journal\\protected notes.md')).toBe(false);
+    expect(isProtectedNoteKey(untitledLocation(1, 'Untitled-1.md').canonicalKey)).toBe(false);
   });
 });

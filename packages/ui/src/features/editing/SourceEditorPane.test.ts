@@ -256,6 +256,31 @@ describe('SourceEditorPane', () => {
     expect(onChange).toHaveBeenLastCalledWith('# Guide\n');
   });
 
+  it('refuses to drag text out of a protected note, so none of it lands in another app', async () => {
+    render(SourceEditorPane, {
+      canonicalKey: `protected:e:\\journal|${'a'.repeat(32)}`,
+      fileName: 'Bank details',
+      text: 'Account 1234\n',
+      zoomPercent: 100,
+      translator: createTranslator(),
+      onChange: vi.fn(),
+    });
+    const textBox = await screen.findByRole('textbox', { name: 'Source of Bank details' }, EDITOR_LOAD_WAIT);
+
+    const wasDragged = await fireEvent.dragStart(within(textBox).getByText('Account 1234'));
+
+    expect(wasDragged).toBe(false);
+  });
+
+  it('lets text be dragged out of a document that is not protected', async () => {
+    renderPane();
+    const textBox = await screen.findByRole('textbox', { name: 'Source of Guide.md' }, EDITOR_LOAD_WAIT);
+
+    const wasDragged = await fireEvent.dragStart(textBox);
+
+    expect(wasDragged).toBe(true);
+  });
+
   it('copies through the copy it was given instead of the browser clipboard', async () => {
     const copiedTexts: string[] = [];
     render(SourceEditorPane, {
