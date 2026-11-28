@@ -1,3 +1,4 @@
+mod device_names;
 mod document_access;
 mod document_error;
 mod document_location;
@@ -7,6 +8,7 @@ mod path_status;
 mod text_decoding;
 mod text_encoding;
 
+pub use device_names::is_reserved_device_name;
 pub use document_access::{DocumentAccessList, is_too_broad_to_grant, names_a_notes_app_folder};
 pub use document_error::DocumentError;
 pub use document_location::{

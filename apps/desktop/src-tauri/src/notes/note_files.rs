@@ -3,17 +3,13 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::documents::{
-    DocumentError, DocumentLocation, canonical_key_of, is_markdown_path, locate_document,
-    location_of_resolved_path,
+    DocumentError, DocumentLocation, canonical_key_of, is_markdown_path, is_reserved_device_name,
+    locate_document, location_of_resolved_path,
 };
 
 const NEW_NOTE_EXTENSION: &str = "md";
 const MAX_NOTE_NAME_CHARACTERS: usize = 200;
 const FORBIDDEN_NAME_CHARACTERS: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
-const RESERVED_DEVICE_NAMES: [&str; 22] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-];
 
 /// A Notes location's folder, resolved once; every path a note command touches must be inside it.
 #[derive(Debug)]
@@ -235,13 +231,6 @@ fn valid_note_name(name: &str) -> Result<String, DocumentError> {
     } else {
         Err(DocumentError::InvalidName)
     }
-}
-
-fn is_reserved_device_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name).trim_end();
-    RESERVED_DEVICE_NAMES
-        .iter()
-        .any(|reserved| reserved.eq_ignore_ascii_case(stem))
 }
 
 fn name_taken_or_other(error: io::Error) -> DocumentError {
