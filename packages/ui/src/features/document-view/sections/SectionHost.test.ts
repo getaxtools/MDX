@@ -48,11 +48,13 @@ function viewLayout(view: View): SectionLayout {
 
 function hostFor(sections: readonly RenderedSection[], view = newView()) {
   const container = document.createElement('article');
-  const decorate = vi.fn();
+  const decorate = vi.fn<(section: HTMLElement, isStillDrawn: () => boolean) => Promise<unknown>>(() =>
+    Promise.resolve(),
+  );
   const host = new SectionHost({ container, sections, layout: viewLayout(view), decorate });
   const drawnTexts = () =>
     [...container.children]
-      .filter((element) => !element.hasAttribute('aria-hidden'))
+      .filter((element) => !element.hasAttribute('data-placeholder'))
       .map((element) => element.querySelector('h2')?.textContent);
   return { host, container, decorate, view, drawnTexts };
 }
@@ -80,7 +82,7 @@ describe('SectionHost', () => {
     expect(drawnTexts().length).toBeLessThanOrEqual(5);
   });
 
-  it('keeps placeholders at the height their sections were drawn at, hidden from assistive technology', () => {
+  it('keeps placeholders at the height their sections were drawn at', () => {
     const { host, container, view } = hostFor(sectionsOf(20));
     host.start();
     view.scrollTop = 15 * SECTION_HEIGHT_PX;
@@ -88,9 +90,54 @@ describe('SectionHost', () => {
 
     const placeholder = container.children[0] as HTMLElement;
 
-    expect(placeholder.getAttribute('aria-hidden')).toBe('true');
+    expect(placeholder.hasAttribute('data-placeholder')).toBe(true);
     expect(placeholder.style.height).toBe(`${String(SECTION_HEIGHT_PX)}px`);
-    expect(placeholder.childNodes).toHaveLength(0);
+  });
+
+  describe('for screen readers', () => {
+    it('placeholders are not read, apart from the headings of their sections', () => {
+      const { sections } = renderer.renderSections('## Part 0\n\nText 0.\n\nText without a heading.', 1);
+      const container = document.createElement('article');
+      const host = new SectionHost({
+        container,
+        sections,
+        layout: { ...viewLayout(newView()), visibleBand: () => ({ top: 100_000, bottom: 100_500 }) },
+        decorate: () => Promise.resolve(),
+      });
+      host.start();
+
+      const [withHeading, paragraph, withoutHeading] = [...container.children];
+
+      expect(withHeading?.textContent).toBe('Part 0');
+      expect(withHeading?.querySelector('p')).toBeNull();
+      expect(paragraph?.getAttribute('aria-hidden')).toBe('true');
+      expect(withoutHeading?.getAttribute('aria-hidden')).toBe('true');
+      expect(withoutHeading?.childNodes).toHaveLength(0);
+    });
+
+    it('light sections keep heading levels and ids', () => {
+      const { sections } = renderer.renderSections('# Top\n\n### Deep *heading*', 1000);
+      const container = document.createElement('article');
+      const host = new SectionHost({
+        container,
+        sections,
+        layout: { ...viewLayout(newView()), visibleBand: () => ({ top: 100_000, bottom: 100_500 }) },
+        decorate: () => Promise.resolve(),
+      });
+      host.start();
+
+      const headings = [...container.querySelectorAll('h1, h3')].map((heading) => [
+        heading.tagName,
+        heading.id,
+        heading.textContent,
+      ]);
+
+      expect(headings).toEqual([
+        ['H1', 'mdx-top', 'Top'],
+        ['H3', 'mdx-deep-heading', 'Deep heading'],
+      ]);
+      expect(container.children[0]?.hasAttribute('data-placeholder')).toBe(true);
+    });
   });
 
   it('stops drawing once stopped', () => {
@@ -117,6 +164,21 @@ describe('SectionHost', () => {
     expect(isStillDrawn()).toBe(false);
   });
 
+  it('keeps every section drawn for printing, even through a scroll, until let go', () => {
+    const { host, view, drawnTexts } = hostFor(sectionsOf(20));
+    host.start();
+    host.drawAll();
+
+    view.scrollTop = 15 * SECTION_HEIGHT_PX;
+    host.update();
+    const drawnWhileHeld = drawnTexts().length;
+    host.letFarSectionsGo();
+
+    expect(drawnWhileHeld).toBe(20);
+    expect(drawnTexts()).not.toContain('Part 0');
+    expect(drawnTexts()).toContain('Part 15');
+  });
+
   it('draws a section asked for, such as the target of a link', () => {
     const { host } = hostFor(sectionsOf(20));
     host.start();
@@ -134,13 +196,13 @@ describe('SectionHost', () => {
       container,
       sections,
       layout: { ...viewLayout(newView()), visibleBand: () => ({ top: 0, bottom: 100 }), heightOf: () => 100 },
-      decorate: () => undefined,
+      decorate: () => Promise.resolve(),
     });
 
     host.start();
     host.update();
 
-    const drawn = [...container.children].map((element) => !element.hasAttribute('aria-hidden'));
+    const drawn = [...container.children].map((element) => !element.hasAttribute('data-placeholder'));
     expect(drawn).toEqual([true, true, true, false, false, false]);
     expect(container.getElementsByTagName('*').length).toBeLessThanOrEqual(MAX_DRAWN_ELEMENTS);
   });
@@ -181,7 +243,7 @@ describe('SectionHost', () => {
 
     const lines = readSourceLineAnchors(container, host.lineCount).map((anchor) => anchor.line);
 
-    expect(container.children[10]?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.children[10]?.hasAttribute('data-placeholder')).toBe(true);
     expect(lines).toContain(sections[10]?.firstLine);
   });
 
@@ -237,6 +299,56 @@ describe('SectionHost', () => {
 
       expect((container.children[0] as HTMLElement).style.height).toBe(
         `${String(SECTION_HEIGHT_PX + 300)}px`,
+      );
+    });
+  });
+
+  describe('a document rendered again', () => {
+    function partsSource(count: number, changed?: { readonly index: number; readonly text: string }) {
+      return Array.from({ length: count }, (_, index) =>
+        index === changed?.index
+          ? changed.text
+          : `## Part ${String(index)}\n\nText of part ${String(index)}.`,
+      ).join('\n\n');
+    }
+
+    it('only changed sections are redrawn', () => {
+      const first = renderer.renderSections(partsSource(20), PART_LENGTH, {
+        includeSourceLines: true,
+      }).sections;
+      const { host, container, decorate } = hostFor(first);
+      host.start();
+      const drawnBefore = [...container.children].filter(
+        (element) => !element.hasAttribute('data-placeholder'),
+      );
+      decorate.mockClear();
+
+      const changed = { index: 1, text: '## Part 1\n\nNew text of part 1.' };
+      host.replaceSections(
+        renderer.renderSections(partsSource(20, changed), PART_LENGTH, { includeSourceLines: true }).sections,
+      );
+
+      expect(container.children[0]).toBe(drawnBefore[0]);
+      expect(container.children[1]?.textContent).toContain('New text of part 1.');
+      expect(decorate).toHaveBeenCalledTimes(1);
+    });
+
+    it('a section kept below a longer one takes its new lines', () => {
+      const first = renderer.renderSections(partsSource(20), PART_LENGTH, {
+        includeSourceLines: true,
+      }).sections;
+      const { host, container } = hostFor(first);
+      host.start();
+      const longer = { index: 0, text: '## Part 0\n\nText of part 0,\nnow on two lines.' };
+      const second = renderer.renderSections(partsSource(20, longer), PART_LENGTH, {
+        includeSourceLines: true,
+      }).sections;
+      host.replaceSections(second);
+
+      const part1 = container.children[1] as HTMLElement;
+      expect(part1.dataset.mdxSourceLine).toBe(String(second[1]?.firstLine));
+      expect(part1.querySelector<HTMLElement>('h2')?.dataset.mdxSourceLine).toBe(
+        String(second[1]?.firstLine),
       );
     });
   });

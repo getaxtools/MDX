@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
+import { MainWindowPage } from '../../pages/MainWindowPage';
 import { privateWorkingSetMegabytes } from '../../support/appMemory';
 import { DesktopApp } from '../../support/DesktopApp';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
@@ -13,6 +14,8 @@ const LARGE_DOCUMENT_BYTES = 1_000_000;
 const LARGE_DOCUMENT_TEXT = largeDocument(LARGE_DOCUMENT_BYTES);
 /** The same kinds of block in a document drawn whole, which tells the cost of length from the cost of the kinds. */
 const SMALL_DOCUMENT = 'ten-kilobytes.md';
+/** The last part's own heading, found nowhere else in the document. */
+const LAST_SECTION_TEXT = `Details of section ${String(LARGE_DOCUMENT_TEXT.match(/^## Section (\d+)$/gm)?.length ?? 0)}`;
 const SMALL_DOCUMENT_TEXT = largeDocument(10_000);
 const HUGE_DOCUMENT = 'ten-megabytes.md';
 const HUGE_DOCUMENT_BYTES = 10_000_000;
@@ -22,9 +25,13 @@ const RESPONSIVE_FRAME_BUDGET_MS = 100;
 const BYTES_PER_MEGABYTE = 1024 * 1024;
 const OPEN_WAIT_MS = 60_000;
 const SETTLE_MS = 10_000;
-/** The app is started with the document, so its first screen may take the cold start and then the open. */
-const COLD_START_BUDGET_MS = 1000;
+/** A 1 MB document is readable within this long of asking for it. */
 const OPEN_BUDGET_MS = 1500;
+/** How far the text being read may move when the document is reloaded around it. */
+const READING_PLACE_TOLERANCE_PX = 30;
+/** Where the heading being read sits below the top of the document area. */
+const READING_TOP_PX = 120;
+const READING_TOP_TOLERANCE_PX = 2;
 const COLLECTIONS = 3;
 const SCROLL_DRAW_WAIT_MS = 5000;
 /**
@@ -66,6 +73,11 @@ describe('Large documents in the preview', () => {
     workspace = undefined;
   }
 
+  function runningWorkspace(): TestWorkspace {
+    if (!workspace) throw new Error('No workspace');
+    return workspace;
+  }
+
   function runningApp(): DesktopApp {
     if (!app) throw new Error('The app is not running');
     return app;
@@ -101,6 +113,18 @@ describe('Large documents in the preview', () => {
     return `private working set of all processes ${memory.privateWorkingSetMegabytes.toFixed(1)} MB, JS heap ${memory.heapMegabytes.toFixed(1)} MB, ${String(memory.elements)} elements`;
   }
 
+  /** Whether a heading with this text is in the page and inside the visible part of the document area. */
+  async function isHeadingOnScreen(text: string): Promise<boolean> {
+    return runningApp().browser.execute((headingText: string) => {
+      const area = document.querySelector('main.document-area')?.getBoundingClientRect();
+      const heading = [...document.querySelectorAll('main article :is(h1, h2, h3, h4, h5, h6)')].find(
+        (element) => element.textContent === headingText,
+      );
+      const box = heading?.getBoundingClientRect();
+      return area !== undefined && box !== undefined && box.top >= area.top && box.bottom <= area.bottom;
+    }, text);
+  }
+
   /**
    * Scrolls the document to a point between its start (0) and its end (1) and gives the time until
    * the text there is drawn: the middle of the screen shows the document, not a placeholder.
@@ -120,7 +144,7 @@ describe('Large documents in the preview', () => {
           const isDrawn = () => {
             const shown = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
             const isPlaceholder =
-              shown?.closest('[aria-hidden="true"]') ?? shown?.matches('.document-sections');
+              shown?.closest('[data-placeholder]') ?? shown?.matches('.document-sections');
             return shown?.closest('article') !== null && !isPlaceholder;
           };
           const check = () => {
@@ -136,20 +160,62 @@ describe('Large documents in the preview', () => {
     );
   }
 
+  /**
+   * Scrolls the first drawn h2 at or below the top of the document area to the reading top, and
+   * tells whether it was already there, so a wait repeats it until drawing nearby stops moving it.
+   */
+  async function isHeadingBroughtToReadingTop(): Promise<boolean> {
+    return runningApp().browser.execute(
+      (readingTop: number, tolerance: number) => {
+        const area = document.querySelector('main.document-area');
+        const areaTop = area?.getBoundingClientRect().top ?? 0;
+        const heading = [...document.querySelectorAll('main article h2')].find(
+          (element) =>
+            element.closest('[data-placeholder]') === null && element.getBoundingClientRect().top >= areaTop,
+        );
+        if (!area || !heading) return false;
+        const offset = heading.getBoundingClientRect().top - areaTop - readingTop;
+        if (Math.abs(offset) <= tolerance) return true;
+        area.scrollBy(0, offset);
+        return false;
+      },
+      READING_TOP_PX,
+      READING_TOP_TOLERANCE_PX,
+    );
+  }
+
   it('a 1 MB document opens within budget', async () => {
-    const launchedAt = Date.now();
-    const { browser } = await launchWith([LARGE_DOCUMENT]);
-    const firstHeading = browser.$('main article h2');
-    await firstHeading.waitForExist({ timeout: OPEN_WAIT_MS });
-    const firstScreenMs = Date.now() - launchedAt;
-    const firstHeadingText = await firstHeading.getText();
+    const { browser } = await launchWith([]);
+    await new MainWindowPage(browser).emptyStateText();
+    const requestedAt = await browser.execute(() => performance.now());
+    // Opened the way Explorer opens it in a running app; the time includes that second process.
+    const handedOver = DesktopApp.launchSecondInstance({
+      workspace: runningWorkspace(),
+      documentFileNames: [LARGE_DOCUMENT],
+    });
+    // Timed in the page, at the first frame with a heading drawn, not its light form in a placeholder.
+    const drawn = await browser.execute(
+      () =>
+        new Promise<{ at: number; text: string }>((resolve) => {
+          const check = () => {
+            const heading = [...document.querySelectorAll('main article h2')].find(
+              (element) => element.closest('[data-placeholder]') === null,
+            );
+            if (heading) resolve({ at: performance.now(), text: heading.textContent });
+            else requestAnimationFrame(check);
+          };
+          check();
+        }),
+    );
+    await handedOver;
+    const firstScreenMs = drawn.at - requestedAt;
     const scrollMs = await scrollUntilDrawnMilliseconds(1);
     record(
-      `a 1 MB document: first screen ${String(firstScreenMs)} ms after the app started; a scroll to the end drawn in ${scrollMs.toFixed(0)} ms`,
+      `a 1 MB document: first screen ${firstScreenMs.toFixed(0)} ms after asking the running app to open it; a scroll to the end drawn in ${scrollMs.toFixed(0)} ms`,
     );
 
-    expect(firstHeadingText).toBe('Section 1');
-    expect(firstScreenMs).toBeLessThan(COLD_START_BUDGET_MS + OPEN_BUDGET_MS);
+    expect(drawn.text).toBe('Section 1');
+    expect(firstScreenMs).toBeLessThan(OPEN_BUDGET_MS);
   });
 
   it('idle memory with a 1 MB document', async () => {
@@ -216,5 +282,66 @@ describe('Large documents in the preview', () => {
     );
 
     expect(longestFrameMs).toBeLessThan(RESPONSIVE_FRAME_BUDGET_MS);
+  });
+
+  it('find reaches a match near the end of a large document', async () => {
+    const { browser } = await launchWith([LARGE_DOCUMENT]);
+    await browser.$('main article h2').waitForExist({ timeout: OPEN_WAIT_MS });
+    const mainWindow = new MainWindowPage(browser);
+
+    await mainWindow.pressShortcut('Ctrl+F');
+    const findBar = browser.$('[role="search"]');
+    await findBar.$('input').waitForDisplayed();
+    await findBar.$('input').setValue(LAST_SECTION_TEXT);
+    await browser.waitUntil(async () => (await findBar.$('[role="status"]').getText()) === '1 of 1');
+
+    await browser.waitUntil(() => isHeadingOnScreen(LAST_SECTION_TEXT));
+    expect(await findAccessibilityViolations(browser)).toEqual([]);
+  });
+
+  it('live reload of a large document keeps the reading place', async () => {
+    const { browser } = await launchWith([LARGE_DOCUMENT]);
+    await browser.$('main article h2').waitForExist({ timeout: OPEN_WAIT_MS });
+    await scrollUntilDrawnMilliseconds(0.5);
+    // The generated sections are about a screen apart, so the next heading may start below the screen.
+    await browser.waitUntil(() => isHeadingBroughtToReadingTop());
+    const headingInView = () =>
+      browser.execute(() => {
+        const areaTop = document.querySelector('main.document-area')?.getBoundingClientRect().top ?? 0;
+        const heading = [...document.querySelectorAll('main article h2')].find(
+          (element) =>
+            element.closest('[data-placeholder]') === null && element.getBoundingClientRect().top >= areaTop,
+        );
+        return {
+          text: heading?.textContent ?? '',
+          top: (heading?.getBoundingClientRect().top ?? 0) - areaTop,
+        };
+      });
+    const before = await headingInView();
+
+    writeFileSync(
+      runningWorkspace().documentPath(LARGE_DOCUMENT),
+      LARGE_DOCUMENT_TEXT.replace(`## ${before.text}\n`, `## ${before.text} changed\n`),
+    );
+    await browser.waitUntil(() => isHeadingOnScreen(`${before.text} changed`), { timeout: OPEN_WAIT_MS });
+    const after = await headingInView();
+
+    expect(after.text).toBe(`${before.text} changed`);
+    expect(Math.abs(after.top - before.top)).toBeLessThan(READING_PLACE_TOLERANCE_PX);
+  });
+
+  it('heading navigation reaches every heading', async () => {
+    const { browser } = await launchWith([LARGE_DOCUMENT]);
+    await browser.$('main article h2').waitForExist({ timeout: OPEN_WAIT_MS });
+
+    // What a screen reader moves through by heading: every heading not hidden from assistive technology.
+    const headings = await browser.execute(
+      () =>
+        [...document.querySelectorAll('main article :is(h1, h2, h3, h4, h5, h6)')].filter(
+          (heading) => heading.closest('[aria-hidden="true"]') === null,
+        ).length,
+    );
+
+    expect(headings).toBe((LARGE_DOCUMENT_TEXT.match(/^#{2,3} /gm) ?? []).length);
   });
 });

@@ -20,7 +20,12 @@
   import type { ExportRequest, LinkedHeadingRequest, SourceRangeRequest } from '../viewer/ViewerController';
   import { keepSourceRangeOutlined } from './outlineSourceRange';
   import { keepHiddenCharactersMarked } from '../prompt-injection/hiddenCharacterMarkers';
-  import { documentClipboardHtml, documentExportHtml, documentPlainText } from './documentClipboardHtml';
+  import {
+    clipboardHtmlOf,
+    documentClipboardHtml,
+    documentExportHtml,
+    documentPlainText,
+  } from './documentClipboardHtml';
   import { enhanceCodeBlocks } from './enhanceCodeBlocks';
   import { findLinkedHeading, linkedHeadingIds } from './findLinkedHeading';
   import { makeUnresolvedNoteLinksFocusable } from './unresolvedNoteLinks';
@@ -29,6 +34,11 @@
   import { headingIdInSourceView, scrollSourceLineToTop } from './sourceViewLines';
   import { SectionHost } from './sections/SectionHost';
   import { pageSectionLayout } from './sections/pageSectionLayout';
+  import {
+    selectedSectionContent,
+    wholeDocumentCopy,
+    type WholeDocumentCopy,
+  } from './sections/wholeDocument';
   import {
     commandForDocumentMenuItem,
     documentContextMenuItems,
@@ -278,11 +288,15 @@
     return () => (isStillShown = false);
   });
 
+  /** The host lives as long as the document is shown; a re-render of it only replaces sections. */
+  const shownDocumentKey = $derived(shownSections ? document?.canonicalKey : undefined);
+
   $effect(() => {
     const container = sectionsElement;
     const area = documentArea;
-    const sections = shownSections;
-    if (!container || !area || !sections) return;
+    const documentKey = shownDocumentKey;
+    const sections = untrack(() => shownSections);
+    if (!container || !area || !sections || documentKey === undefined) return;
     const host = untrack(
       () =>
         new SectionHost({
@@ -317,19 +331,71 @@
     };
   });
 
+  $effect(() => {
+    const sections = shownSections;
+    const host = sectionHost;
+    if (sections && host && host.sections !== sections) untrack(() => host.replaceSections(sections));
+  });
+
   /** What a document drawn whole gets once it is in the page, for each section as it is drawn. */
-  function decorateSection(section: HTMLElement, isStillDrawn: () => boolean) {
+  function decorateSection(section: HTMLElement, isStillDrawn: () => boolean): Promise<unknown> {
     const source = untrack(() => document);
-    if (!source) return;
-    void enhanceCodeBlocks(section, {
+    if (!source) return Promise.resolve();
+    const codeBlocks = enhanceCodeBlocks(section, {
       highlighter: codeHighlighter,
       translator,
       isStillShown: isStillDrawn,
       writeClipboard: (text) => writeClipboardText(text, source),
     });
     showBlockedRemoteImages(section, translator);
-    void richBlocks?.renderInto(section, { isStillShown: isStillDrawn });
+    const formulas = richBlocks?.renderInto(section, { isStillShown: isStillDrawn });
     makeUnresolvedNoteLinksFocusable(section);
+    return Promise.allSettled([codeBlocks, formulas]);
+  }
+
+  /** For a document in sections, the whole of it built off screen; for one drawn whole, the page. */
+  async function exportableDocument(article: HTMLElement): Promise<WholeDocumentCopy> {
+    if (!sectionHost) return { element: article, remove: () => undefined };
+    return wholeDocumentCopy({
+      article,
+      html: sectionHost.wholeHtml(),
+      decorate: (element) => decorateSection(element, () => true),
+    });
+  }
+
+  /** Printing shows every section, then the far-off ones leave the page again. */
+  $effect(() => {
+    const drawAll = () => sectionHost?.drawAll();
+    const returnToPlaceholders = () => sectionHost?.letFarSectionsGo();
+    globalThis.addEventListener('beforeprint', drawAll);
+    globalThis.addEventListener('afterprint', returnToPlaceholders);
+    return () => {
+      globalThis.removeEventListener('beforeprint', drawAll);
+      globalThis.removeEventListener('afterprint', returnToPlaceholders);
+    };
+  });
+
+  /** A request waits for drawing; by then another document may be shown, and the request is dropped. */
+  function isStillShowing(shown: RenderedActiveDocument): boolean {
+    return document?.canonicalKey === shown.canonicalKey;
+  }
+
+  async function printWhenDrawn(): Promise<void> {
+    const shown = document;
+    if (!shown) return;
+    sectionHost?.drawAll();
+    await sectionHost?.decorated();
+    await renderingSettled();
+    if (isStillShowing(shown)) onPrint();
+  }
+
+  /** A selection that reaches across placeholders is copied from the document, not only the page. */
+  function handleCopy(event: ClipboardEvent) {
+    const content = sectionHost ? selectedSectionContent(sectionHost, globalThis.getSelection()) : undefined;
+    if (!content || !event.clipboardData) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', content.text);
+    event.clipboardData.setData('text/html', clipboardHtmlOf(content.html, globalThis.document));
   }
 
   let handledCopyRequest = untrack(() => copyAsHtmlRequest);
@@ -374,40 +440,74 @@
     const request = printRequest;
     if (request === undefined || request === handledPrintRequest) return;
     handledPrintRequest = request;
-    void renderingSettled().then(() => onPrint());
+    void printWhenDrawn();
   });
 
   $effect(() => {
     const request = exportRequest;
     if (request === undefined || request === handledExportRequest) return;
     handledExportRequest = request;
-    void renderingSettled().then(() => exportDocument(request.format));
+    const shown = untrack(() => document);
+    if (!shown) return;
+    void renderingSettled().then(() => exportDocument(shown, request.format));
   });
 
-  function exportDocument(format: ExportFormat) {
-    if (!articleElement || !document) return;
-    const contents =
-      format === 'html'
-        ? standaloneDocumentHtml({
-            title: document.fileName,
-            locale,
-            typography,
-            bodyHtml: documentExportHtml(articleElement),
-          })
-        : documentPlainText(articleElement);
-    onCommand({ kind: 'saveExport', format, contents });
+  async function exportDocument(shown: RenderedActiveDocument, format: ExportFormat) {
+    if (!articleElement || !isStillShowing(shown)) return;
+    const { fileName } = shown;
+    const exported = await exportableDocument(articleElement);
+    try {
+      if (!isStillShowing(shown)) return;
+      const contents =
+        format === 'html'
+          ? standaloneDocumentHtml({
+              title: fileName,
+              locale,
+              typography,
+              bodyHtml: documentExportHtml(exported.element),
+            })
+          : documentPlainText(exported.element);
+      onCommand({ kind: 'saveExport', format, contents });
+    } finally {
+      exported.remove();
+    }
   }
 
   $effect(() => {
     const request = copyAsHtmlRequest;
     if (request === undefined || request === handledCopyRequest) return;
     handledCopyRequest = request;
-    copyAsHtml();
+    void copyAsHtml();
   });
 
-  function copyAsHtml() {
-    if (!articleElement || isSourceView) return;
-    onCommand({ kind: 'copyHtml', html: documentClipboardHtml(articleElement, globalThis.getSelection()) });
+  async function copyAsHtml() {
+    const article = articleElement;
+    const shown = document;
+    if (!article || !shown || isSourceView || isProtectedNoteLocation(shown)) return;
+    const selection = globalThis.getSelection();
+    const acrossSections = sectionHost ? selectedSectionContent(sectionHost, selection) : undefined;
+    if (acrossSections) {
+      onCommand({ kind: 'copyHtml', html: clipboardHtmlOf(acrossSections.html, article.ownerDocument) });
+      return;
+    }
+    const hasSelection =
+      selection !== null && !selection.isCollapsed && article.contains(selection.anchorNode);
+    if (hasSelection) {
+      onCommand({ kind: 'copyHtml', html: documentClipboardHtml(article, selection) });
+      return;
+    }
+    await copyWholeDocumentAsHtml(article, shown);
+  }
+
+  async function copyWholeDocumentAsHtml(article: HTMLElement, shown: RenderedActiveDocument) {
+    const copied = await exportableDocument(article);
+    try {
+      if (isStillShowing(shown)) {
+        onCommand({ kind: 'copyHtml', html: documentClipboardHtml(copied.element, null) });
+      }
+    } finally {
+      copied.remove();
+    }
   }
 
   const PERCENT = 100;
@@ -453,6 +553,11 @@
     };
   }
 
+  function copyAsHtmlFromMenu() {
+    if (document && isProtectedNoteLocation(document)) onCommand({ kind: 'copyAsHtml' });
+    else void copyAsHtml();
+  }
+
   function chooseMenuItem(itemId: DocumentMenuItemId) {
     if (itemId === 'editFormula') {
       editMenuFormula();
@@ -460,7 +565,7 @@
     }
     const command = commandForDocumentMenuItem(itemId);
     if (command) onCommand(command);
-    if (itemId === 'copyAsHtml') copyAsHtml();
+    if (itemId === 'copyAsHtml') copyAsHtmlFromMenu();
     if (itemId === 'copy') copyMenuSelection();
     if (itemId === 'selectAll' && articleElement)
       globalThis.getSelection()?.selectAllChildren(articleElement);
@@ -523,6 +628,7 @@
   {#if document && findRequest !== undefined}
     <FindBar
       searchRoot={articleElement}
+      sections={isSourceView ? undefined : sectionHost}
       contentKey={isSourceView || document.sections ? document.source : document.html}
       focusRequest={findRequest}
       initialQuery={findQuery}
@@ -551,6 +657,7 @@
       onclick={handleClick}
       onkeydown={handleKeydown}
       oncontextmenu={openMenu}
+      oncopy={handleCopy}
     >
       {#if isSourceView}
         <pre class="source-view"><code class="language-markdown">{document.source}</code></pre>

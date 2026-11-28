@@ -21,6 +21,31 @@
   margin-top: 0;
 }
 
+/*
+ * A placeholder keeps its section's headings for screen readers, out of sight on one line. Off
+ * screen it is not laid out at all, but stays in the accessibility tree.
+ */
+.document-section[data-placeholder] {
+  position: relative;
+  content-visibility: auto;
+}
+
+.document-section-headings {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A document in sections keeps its reading place itself; the browser's own anchoring would add to it. */
+.document-area:has(> .rendered-document > .document-sections) {
+  overflow-anchor: none;
+}
+
 .rendered-document :is(h1, h2) {
   letter-spacing: -0.01em;
 }

@@ -1845,11 +1845,10 @@ export class ViewerController {
     this.pendingOutlineRefresh = setTimeout(() => {
       const shown = this.activeDocument;
       if (shown?.canonicalKey !== canonicalKey) return;
-      this.activeDocument = {
-        ...shown,
+      this.activeDocument = withFieldsReplaced(shown, {
         outline: this.dependencies.renderer.outlineOf(text),
         statistics: measureDocument(text, this.dependencies.translator.locale),
-      };
+      });
       this.publish(this.composeSnapshot(this.snapshot.notice));
     }, OUTLINE_REFRESH_DELAY_MS);
   }
@@ -2672,4 +2671,15 @@ function windowDocumentName(document: RenderedActiveDocument, translator: Transl
 
 function writeBrowserClipboardText(text: string): Promise<void> {
   return globalThis.navigator.clipboard.writeText(text);
+}
+
+/** A spread would read the whole HTML of a document in sections; copying the property descriptors keeps it lazy. */
+function withFieldsReplaced(
+  shown: RenderedActiveDocument,
+  fields: Partial<RenderedActiveDocument>,
+): RenderedActiveDocument {
+  return Object.defineProperties(
+    {},
+    { ...Object.getOwnPropertyDescriptors(shown), ...Object.getOwnPropertyDescriptors(fields) },
+  ) as RenderedActiveDocument;
 }

@@ -754,6 +754,27 @@ describe('ViewerController', () => {
       ]);
     });
 
+    it('keeps the outline up to date without making the whole html of a document in sections', async () => {
+      const parts = Array.from(
+        { length: 2000 },
+        (_, index) => `## Part ${String(index)}\n\nText of a part, long enough for sections.`,
+      );
+      const { controller, documentFiles, snapshot } = createViewer({ startupPaths: [GUIDE] });
+      documentFiles.write(GUIDE, parts.join('\n\n'));
+      await controller.start();
+      await controller.execute({ kind: 'toggleEditing' });
+      const sectionHtmlSpies = (snapshot().activeDocument?.sections ?? []).map((section) =>
+        vi.spyOn(section, 'html'),
+      );
+
+      controller.updateEditedText(guideKey, `# Added\n\n${parts.join('\n\n')}`);
+      await vi.advanceTimersByTimeAsync(OUTLINE_REFRESH_DELAY_MS);
+
+      expect(snapshot().activeDocument?.outline).toHaveLength(2001);
+      expect(sectionHtmlSpies.length).toBeGreaterThan(1);
+      expect(sectionHtmlSpies.filter((spy) => spy.mock.calls.length > 0)).toEqual([]);
+    });
+
     it('a section moved in the outline opens the editor with the change unsaved', async () => {
       const viewer = createViewer({ startupPaths: [GUIDE] });
       await viewer.controller.start();

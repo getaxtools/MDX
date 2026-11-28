@@ -10,6 +10,14 @@ export function documentClipboardHtml(article: HTMLElement, selection: Selection
   return container.innerHTML.trim();
 }
 
+/** Copied content, such as a selection across sections, as HTML without the app's own markup. */
+export function clipboardHtmlOf(content: Node, document: Document): string {
+  const container = document.createElement('div');
+  container.append(content);
+  removeAppMarkup(container);
+  return container.innerHTML.trim();
+}
+
 /**
  * The whole rendered document as HTML for a file of its own. Math keeps only its MathML, which
  * browsers draw by themselves; KaTeX's drawn copy needs KaTeX's styles and fonts.
