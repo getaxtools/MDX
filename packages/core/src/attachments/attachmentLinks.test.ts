@@ -119,6 +119,28 @@ describe('attachment links', () => {
     expect(imageMarkdown(String.raw`assets/notes\.png`)).toBe(String.raw`![notes\\](assets/notes/.png)`);
   });
 
+  it('puts a space into the end of a comment or CDATA section in the alt text, so the sanitizer keeps the alt', () => {
+    expect(escapeAltText('a-->b')).toBe('a-- >b');
+    expect(escapeAltText('a--!>b')).toBe('a--! >b');
+    expect(escapeAltText('x]]>y')).toBe(String.raw`x\]\] >y`);
+    expect(escapeAltText('a-->b-->c')).toBe('a-- >b-- >c');
+  });
+
+  it.each(['style', 'script', 'title', 'xmp', 'textarea', 'noscript', 'iframe', 'noembed', 'noframes'])(
+    'puts a space into the closing tag of a raw-text %s element in the alt text, so the sanitizer keeps the alt',
+    (tagName) => {
+      expect(escapeAltText(`a</${tagName}>b`)).toBe(String.raw`a\< /${tagName}>b`);
+    },
+  );
+
+  it('puts a space into the closing tag of a raw-text element written in capitals', () => {
+    expect(escapeAltText('</SCRIPT>')).toBe(String.raw`\< /SCRIPT>`);
+  });
+
+  it('leaves the closing tag of any other element in the alt text as written', () => {
+    expect(escapeAltText('</b>')).toBe(String.raw`\</b>`);
+  });
+
   it('pasted name uses the document name and time', () => {
     expect(pastedImageName('Guide.md', new Date(2026, 10, 13, 9, 5, 7))).toBe(
       'Guide 2026-11-13 09-05-07.png',

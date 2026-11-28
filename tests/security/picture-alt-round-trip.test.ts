@@ -44,6 +44,9 @@ const ALT_FRAGMENTS = [
   ']',
 ];
 
+/** Pieces the sanitizer would refuse in an attribute, so the alt has to break them up to keep them. */
+const SANITIZER_REFUSED_FRAGMENTS = ['-->', '--!>', ']]>', '</style>', '</SCRIPT>'];
+
 const markdownRenderer = createMarkdownRenderer({
   window,
   notes: { resolveWikiLink: (target) => `${target}.md`, unresolvedDescription: 'no note yet' },
@@ -60,7 +63,10 @@ function picturesOf(markdown: string): HTMLImageElement[] {
 }
 
 function hostileAltText(): fc.Arbitrary<string> {
-  const piece = fc.oneof(fc.constantFrom(...ALT_FRAGMENTS), fc.string({ maxLength: 4 }));
+  const piece = fc.oneof(
+    fc.constantFrom(...ALT_FRAGMENTS, ...SANITIZER_REFUSED_FRAGMENTS),
+    fc.string({ maxLength: 4 }),
+  );
   return fc
     .array(fc.tuple(fc.constantFrom('', ' '), piece), { maxLength: 6 })
     .map((spacedPieces) => spacedPieces.flat().join('').trim());
@@ -72,9 +78,14 @@ function renderedLineOf(altText: string, textBefore = 'see'): { alts: string[]; 
   return { alts, textAround: article.textContent.trim() };
 }
 
-function expectedAltOf(altText: string): string {
-  const alt = withoutBackticks(altText);
-  return SANITIZER_REFUSED_ATTRIBUTE_TEXT.test(alt) ? '' : alt;
+function expectReadsBackAsWritten(altText: string, rendered: { alts: string[]; textAround: string }): void {
+  const writtenAlt = withoutBackticks(altText);
+  const [renderedAlt = ''] = rendered.alts;
+
+  expect(rendered.alts).toHaveLength(1);
+  expect(SANITIZER_REFUSED_ATTRIBUTE_TEXT.test(renderedAlt)).toBe(false);
+  expect(renderedAlt.replaceAll(' ', '')).toBe(writtenAlt.replaceAll(' ', ''));
+  if (!SANITIZER_REFUSED_ATTRIBUTE_TEXT.test(writtenAlt)) expect(renderedAlt).toBe(writtenAlt);
 }
 
 function renderedAltOf(altText: string): string[] {
@@ -89,9 +100,10 @@ describe('picture alt round trip', () => {
     },
   );
 
-  it('an alt the sanitizer refuses as attribute text leaves a single picture with no alt', () => {
-    expect(renderedLineOf('x]>y')).toEqual({ alts: [''], textAround: 'see  end' });
-    expect(renderedLineOf('a-->b')).toEqual({ alts: [''], textAround: 'see  end' });
+  it('an alt the sanitizer would refuse as attribute text keeps a single picture with its alt broken up by a space', () => {
+    expect(renderedLineOf('x]>y')).toEqual({ alts: ['x] >y'], textAround: 'see  end' });
+    expect(renderedLineOf('a-->b')).toEqual({ alts: ['a-- >b'], textAround: 'see  end' });
+    expect(renderedLineOf('a</style>b')).toEqual({ alts: ['a< /style>b'], textAround: 'see  end' });
   });
 
   it('a web address in a pasted alt reads back without backslashes', () => {
@@ -111,7 +123,10 @@ describe('picture alt round trip', () => {
     () => {
       fc.assert(
         fc.property(hostileAltText(), (alt) => {
-          expect(renderedLineOf(alt)).toEqual({ alts: [expectedAltOf(alt)], textAround: 'see  end' });
+          const rendered = renderedLineOf(alt);
+
+          expectReadsBackAsWritten(alt, rendered);
+          expect(rendered.textAround).toBe('see  end');
           expect(withoutBackticks(alt).replaceAll(' ', '')).toBe(alt.replaceAll(/[ `]/g, ''));
         }),
         { numRuns: RUNS },
@@ -125,10 +140,10 @@ describe('picture alt round trip', () => {
     () => {
       fc.assert(
         fc.property(hostileAltText(), (alt) => {
-          expect(renderedLineOf(alt, OPEN_CODE_SPAN)).toEqual({
-            alts: [expectedAltOf(alt)],
-            textAround: 'see `open  end',
-          });
+          const rendered = renderedLineOf(alt, OPEN_CODE_SPAN);
+
+          expectReadsBackAsWritten(alt, rendered);
+          expect(rendered.textAround).toBe('see `open  end');
         }),
         { numRuns: RUNS },
       );
