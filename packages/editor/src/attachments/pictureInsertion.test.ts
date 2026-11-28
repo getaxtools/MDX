@@ -94,4 +94,31 @@ describe('picture insertion', () => {
     expect(remotePictureMarkdown('<img src="javascript:alert(1)" alt="x">', parse)).toBeUndefined();
     expect(remotePictureMarkdown('<img src="file:///C:/a.png" alt="x">', parse)).toBeUndefined();
   });
+
+  it('a data or script address in any case is left to the normal paste', () => {
+    expect(
+      remotePictureMarkdown('<img src="data:image/png;base64,iVBORw0KGgo=" alt="x">', parse),
+    ).toBeUndefined();
+    expect(remotePictureMarkdown('<img src="JavaScript:alert(1)" alt="x">', parse)).toBeUndefined();
+    expect(remotePictureMarkdown('<img src=" jAvAsCrIpT:alert(1)" alt="x">', parse)).toBeUndefined();
+  });
+
+  it('a relative address is left to the normal paste, even under a base address in the pasted html', () => {
+    const html =
+      '<base href="https://example.net/"><img src="a.png" alt="x"><img src="//example.net/b.png" alt="y">';
+
+    expect(remotePictureMarkdown(html, parse)).toBeUndefined();
+  });
+
+  it("writes a pasted picture's scheme and host in lower case and keeps its path as written", () => {
+    const html = '<img src="HTTPS://Example.COM/A.png" alt="">';
+
+    expect(remotePictureMarkdown(html, parse)).toBe('![](https://example.com/A.png)');
+  });
+
+  it("encodes a backtick in a pasted picture's fragment, so it cannot start code", () => {
+    const html = '<img src="https://example.com/a.png#part`x`" alt="">';
+
+    expect(remotePictureMarkdown(html, parse)).toBe('![](https://example.com/a.png#part%60x%60)');
+  });
 });

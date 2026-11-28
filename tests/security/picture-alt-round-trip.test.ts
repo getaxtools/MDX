@@ -72,11 +72,12 @@ describe('picture alt round trip', () => {
   });
 
   it(
-    'any mix of hostile pieces reads back as written in a single picture',
+    'any mix of hostile pieces, apart or side by side, reads back as written in a single picture',
     () => {
+      const piece = fc.oneof(fc.constantFrom(...ALT_FRAGMENTS), fc.string({ maxLength: 4 }));
       const altText = fc
-        .array(fc.oneof(fc.constantFrom(...ALT_FRAGMENTS), fc.string({ maxLength: 4 })), { maxLength: 6 })
-        .map((pieces) => pieces.join(' ').trim());
+        .array(fc.tuple(fc.constantFrom('', ' '), piece), { maxLength: 6 })
+        .map((spacedPieces) => spacedPieces.flat().join('').trim());
 
       fc.assert(
         fc.property(altText, (alt) => {
