@@ -11,5 +11,5 @@ export const QUOTE_END_SYNTAX: MarkdownConfig = {
 
 function leavesQuote(context: BlockContext, line: Line): boolean {
   if (continuedQuoteCount(line) >= enclosingQuoteCount(context)) return false;
-  return !continuesQuoteLazily(line.text.slice(line.pos), false);
+  return !continuesQuoteLazily({ content: line.text.slice(line.pos), isAfterEmptyQuoteLine: false });
 }

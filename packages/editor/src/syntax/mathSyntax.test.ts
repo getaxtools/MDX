@@ -304,6 +304,58 @@ describe('the editor and the preview', () => {
     },
   );
 
+  it.each([
+    ['four columns in but one past its text', '1. > $$\n    $$x$$'],
+    ['six columns in but three past its text', '1. > $$\n      $$x$$'],
+    ['four columns in but one past its text with a list', '-  > $$\n    10. $$'],
+    ['in line with its text after a tab', '1. > $$\n\t $$x$$'],
+  ])(
+    'a lazy line of a quote in a list item %s measures its blocks from the item text, as in the preview',
+    (_, doc) => {
+      expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+    },
+  );
+
+  it.each([
+    ['four columns past the item text', '1. > $$\n       $$x$$'],
+    ['in line with the item text', '- > $$\n  $$x$$'],
+    ['left of the item text', '1. > $$\n  $$x$$'],
+  ])('a lazy line of a quote in a list item %s keeps its place, as in the preview', (_, doc) => {
+    expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+  });
+
+  it.each([
+    ['four columns in', '10.  > $$\n    - x$$'],
+    ['after a tab', '  10. >\t$$\n\t-  -$$\n->\tx'],
+  ])(
+    'a list marker %s but left of the item text continues the quote in the item, as in the preview',
+    (_, doc) => {
+      expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+    },
+  );
+
+  it.each([
+    ['an ordered item', '1. - > $$\n    - x$$'],
+    ['a wide ordered item', '10. - > $$\n    - x$$'],
+    ['a bullet item with a wide gap', '- a\n  -   > $$\n    - x$$'],
+  ])(
+    'a list marker under %s fewer than four columns past the text of the item holding the list ends the quote, as in the preview',
+    (_, doc) => {
+      expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+    },
+  );
+
+  it.each([
+    ['two spaces', '> > $$\n>\t  $$x$$'],
+    ['one space', '> > $$\n>\t $$x$$'],
+    ['a quote marker', '-  > $$\n>\t>$$ x\n>\t\t$$x$$\n >\t1. x'],
+  ])(
+    'a lazy line with a tab and %s after the outer marker measures its indent as the preview does',
+    (_, doc) => {
+      expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+    },
+  );
+
   it('display math in a quote closes on a backtick run that is not a fence, as in the preview', () => {
     const doc = '> $$\n```x`$$';
 

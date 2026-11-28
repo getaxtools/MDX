@@ -6,6 +6,7 @@ import {
   continuesQuoteLazily,
   listIndentsBeforeQuotes,
   quoteMarkersOf,
+  type QuoteListIndent,
 } from './quoteRegion';
 import { linesFrom, resultsKeptForRunningParse, type DocumentLine } from './readingAhead';
 
@@ -110,7 +111,7 @@ function parseDisplayMath(context: BlockContext, line: Line): boolean {
 function displayMathClosing(
   context: BlockContext,
   line: Line,
-  listIndentsOf: () => readonly number[],
+  listIndentsOf: () => readonly QuoteListIndent[],
 ): ClosingLine | undefined {
   if (line.indent - line.baseIndent >= CODE_BLOCK_INDENT) return undefined;
   if (!line.text.startsWith(DISPLAY_DELIMITER, line.pos)) return undefined;
@@ -129,13 +130,16 @@ function displayMathClosing(
  * own, so each line keeps its result for the parse: a document that never closes its math is read
  * once per quote level, not once per line.
  */
-function closingInQuotes(lineStart: number, listIndents: readonly number[]): ClosingLine | undefined {
+function closingInQuotes(
+  lineStart: number,
+  listIndents: readonly QuoteListIndent[],
+): ClosingLine | undefined {
   const results = resultsKeptForRunningParse<ClosingLine | null>(closingInQuotes);
   const searchedFrom: string[] = [];
   let closing: ClosingLine | null = null;
   let isAfterEmptyQuoteLine = false;
   for (const next of linesFrom(lineStart)) {
-    const key = [next.from, listIndents.join(','), isAfterEmptyQuoteLine].join(' ');
+    const key = [next.from, listIndentsKey(listIndents), isAfterEmptyQuoteLine].join(' ');
     const known = results.get(key);
     if (known !== undefined) {
       closing = known;
@@ -153,13 +157,19 @@ function closingInQuotes(lineStart: number, listIndents: readonly number[]): Clo
   return closing ?? undefined;
 }
 
+function listIndentsKey(listIndents: readonly QuoteListIndent[]): string {
+  return listIndents
+    .map(({ textIndent, parentTextIndent }) => [parentTextIndent, textIndent].join(':'))
+    .join(',');
+}
+
 type SearchStep =
   | { readonly isEnd: true; readonly closing: ClosingLine | null }
   | { readonly isEnd: false; readonly isEmptyQuoteLine: boolean };
 
 function searchStepAt(
   next: DocumentLine,
-  listIndents: readonly number[],
+  listIndents: readonly QuoteListIndent[],
   isAfterEmptyQuoteLine: boolean,
 ): SearchStep {
   const continued = continuedQuotesOf(next.text, listIndents);
@@ -168,7 +178,11 @@ function searchStepAt(
     (continued.isEndedByOutdentedMarker ||
       !continuesQuote(
         next,
-        { content: continued.content, listIndents: listIndents.slice(0, continued.count) },
+        {
+          content: continued.content,
+          listIndents: listIndents.slice(0, continued.count),
+          isListStartIgnored: continued.isListStartIgnored,
+        },
         isAfterEmptyQuoteLine,
       ));
   if (isOutsideQuotes) return { isEnd: true, closing: null };
@@ -185,7 +199,9 @@ interface LineInQuotes {
   /** The line after the markers of the quotes it continues. */
   readonly content: string;
   /** The list indents before the quotes it continues. */
-  readonly listIndents: readonly number[];
+  readonly listIndents: readonly QuoteListIndent[];
+  /** The line sits where the preview starts no list, so a list marker on it continues the quote. */
+  readonly isListStartIgnored: boolean;
 }
 
 /**
@@ -193,8 +209,8 @@ interface LineInQuotes {
  * preview, which looks for that math's closing line only within the quotes the line itself continues.
  */
 function continuesQuote(next: DocumentLine, inQuotes: LineInQuotes, isAfterEmptyQuoteLine: boolean): boolean {
-  const { content } = inQuotes;
-  if (!continuesQuoteLazily(content, isAfterEmptyQuoteLine)) return false;
+  const { content, isListStartIgnored } = inQuotes;
+  if (!continuesQuoteLazily({ content, isAfterEmptyQuoteLine, isListStartIgnored })) return false;
   const opening = /^ {0,3}\$\$/.exec(content);
   if (!opening) return true;
   if (content.slice(opening[0].length).trimEnd().endsWith(DISPLAY_DELIMITER)) return false;

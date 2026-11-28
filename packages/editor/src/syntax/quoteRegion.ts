@@ -75,11 +75,14 @@ const HTML_BLOCK_NAMES = [
   'track',
   'ul',
 ];
+const LIST_START = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+/** Text this many columns past where its block's text starts is a code block. */
+const CODE_INDENT = 4;
 /** The preview's blocks that end a quote at a line without quote markers, which also end a table at any line. */
 const LINES_THAT_END_A_QUOTE = [
   /^ {0,3}(?:`{3,}[^`]*$|~{3,})/,
   /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/,
-  /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/,
+  LIST_START,
   /^ {0,3}#{1,6}(?:[ \t]|$)/,
   /^ {0,3}<(?:(?:script|pre|style|textarea)(?:\s|>|$)|!--|\?|![A-Za-z]|!\[CDATA\[)/i,
   new RegExp(`^ {0,3}</?(?:${HTML_BLOCK_NAMES.join('|')})(?:\\s|/?>|$)`, 'i'),
@@ -106,30 +109,42 @@ interface OpenBlock {
   readonly from: number;
 }
 
+/** Columns counted from where the text of the quote before the list items starts. */
+export interface QuoteListIndent {
+  /** Where the text of the innermost list item before the quote starts, or 0 without one. */
+  readonly textIndent: number;
+  /** Where the text of the item holding that item starts, or 0 when no item holds it. */
+  readonly parentTextIndent: number;
+}
+
 /**
  * For each quote holding the block being parsed, outermost first, how far in columns the text of the
  * list items between it and the quote before it sits, as the preview measures it. Lezer keeps the
  * list items in its private block stack.
  */
-export function listIndentsBeforeQuotes(context: BlockContext): number[] {
+export function listIndentsBeforeQuotes(context: BlockContext): QuoteListIndent[] {
   const blocks = (context as unknown as { stack?: readonly OpenBlock[] }).stack;
-  const indents: number[] = [];
+  const indents: QuoteListIndent[] = [];
   let lezerIndent = 0;
-  let innermostItem: OpenBlock | undefined;
+  let itemIndents: QuoteListIndent = NO_LIST_INDENT;
   for (let depth = 0; depth < context.depth; depth += 1) {
     const name = context.parentType(depth).name;
     if (name === 'ListItem') {
-      innermostItem = blocks?.[depth];
-      lezerIndent += innermostItem?.value ?? 0;
+      const item = blocks?.[depth];
+      lezerIndent += item?.value ?? 0;
+      const textIndent = (item && previewListIndentOf(item)) ?? lezerIndent;
+      itemIndents = { textIndent, parentTextIndent: itemIndents.textIndent };
     }
     if (name === 'Blockquote') {
-      indents.push(innermostItem ? (previewListIndentOf(innermostItem) ?? lezerIndent) : 0);
+      indents.push(itemIndents);
       lezerIndent = 0;
-      innermostItem = undefined;
+      itemIndents = NO_LIST_INDENT;
     }
   }
   return indents;
 }
+
+const NO_LIST_INDENT: QuoteListIndent = { textIndent: 0, parentTextIndent: 0 };
 
 /** Where a line stands as the preview reads it. */
 interface PreviewPoint {
@@ -238,10 +253,18 @@ function pastBlanks(
 
 export interface ContinuedQuotes {
   readonly count: number;
-  /** The line after the markers of the quotes it continues. */
+  /**
+   * The line after the markers of the quotes it continues. Its leading blanks are measured from the
+   * text of the list item before the next quote, as the preview measures the line's blocks.
+   */
   readonly content: string;
   /** The next marker sits left of its list item's text, which ends that quote. */
   readonly isEndedByOutdentedMarker: boolean;
+  /**
+   * The line's text sits left of the item's text but at least four columns past the text of the item
+   * holding that item's list, where the preview starts no list.
+   */
+  readonly isListStartIgnored: boolean;
 }
 
 /**
@@ -249,20 +272,43 @@ export interface ContinuedQuotes {
  * quote. As in the preview and Lezer, a marker left of its list item's text does not continue it. A
  * tab after a marker counts as one column, as in the preview.
  */
-export function continuedQuotesOf(lineText: string, listIndents: readonly number[]): ContinuedQuotes {
+export function continuedQuotesOf(
+  lineText: string,
+  listIndents: readonly QuoteListIndent[],
+): ContinuedQuotes {
   let position = 0;
   let baseColumn = 0;
   for (const [count, listIndent] of listIndents.entries()) {
     const markerPosition = position + (LEADING_BLANKS.exec(lineText.slice(position))?.[0].length ?? 0);
     const isMarker = lineText[markerPosition] === QUOTE_MARKER;
-    const isOutdented = columnAt(lineText, markerPosition) < baseColumn + listIndent;
+    const isOutdented = columnAt(lineText, markerPosition) < baseColumn + listIndent.textIndent;
     if (!isMarker || isOutdented) {
-      return { count, content: lineText.slice(position), isEndedByOutdentedMarker: isMarker };
+      return { count, isEndedByOutdentedMarker: isMarker, ...lazyTextOf(lineText, count, listIndent) };
     }
     position = markerPosition + quoteMarkerLengthAt(lineText, markerPosition);
     baseColumn = columnAt(lineText, markerPosition) + (position - markerPosition);
   }
-  return { count: listIndents.length, content: lineText.slice(position), isEndedByOutdentedMarker: false };
+  return {
+    count: listIndents.length,
+    content: lineText.slice(position),
+    isEndedByOutdentedMarker: false,
+    isListStartIgnored: false,
+  };
+}
+
+/** The line past the markers of the quotes it continues, read as the preview reads them. */
+function lazyTextOf(
+  lineText: string,
+  quoteCount: number,
+  listIndent: QuoteListIndent,
+): Pick<ContinuedQuotes, 'content' | 'isListStartIgnored'> {
+  let point: PreviewPoint = { ...pastBlanks(lineText, { position: 0, column: 0 }, 0), tabStopShift: 0 };
+  for (let index = 0; index < quoteCount; index += 1) point = pastQuoteMarker(lineText, point);
+  return {
+    content: ' '.repeat(Math.max(0, point.column - listIndent.textIndent)) + lineText.slice(point.position),
+    isListStartIgnored:
+      point.column - listIndent.parentTextIndent >= CODE_INDENT && point.column < listIndent.textIndent,
+  };
 }
 
 /** The marker and the blank after it, which belongs to the marker. */
@@ -296,9 +342,17 @@ export function quoteMarkersOf(lineText: string): QuoteMarkers {
  * A line without the quote's markers still belongs to the quote, as in the preview, unless it is
  * blank, follows an empty quote line or starts a block of its own.
  */
-export function continuesQuoteLazily(content: string, isAfterEmptyQuoteLine: boolean): boolean {
+export function continuesQuoteLazily(lazyLine: LazyLine): boolean {
+  const { content, isAfterEmptyQuoteLine, isListStartIgnored = false } = lazyLine;
   if (isAfterEmptyQuoteLine || content.trim() === '') return false;
-  return !startsBlockThatEndsQuote(content);
+  if (!isListStartIgnored) return !startsBlockThatEndsQuote(content);
+  return !LINES_THAT_END_A_QUOTE.some((pattern) => pattern !== LIST_START && pattern.test(content));
+}
+
+export interface LazyLine {
+  readonly content: string;
+  readonly isAfterEmptyQuoteLine: boolean;
+  readonly isListStartIgnored?: boolean;
 }
 
 /** Fences, rules, lists of any kind, headings and HTML blocks. */
