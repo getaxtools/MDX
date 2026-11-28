@@ -35,7 +35,8 @@ export function findTextRanges(
   return ranges.slice(0, MAX_FIND_MATCHES);
 }
 
-function matchOffsets(text: string, query: string, options: FindOptions): number[] {
+/** Where the query starts in a piece of text, as find in page matches it in one text node. */
+export function matchOffsets(text: string, query: string, options: FindOptions): number[] {
   const [haystack, needle] = options.isCaseSensitive ? [text, query] : caseFolded(text, query);
   const offsets: number[] = [];
   for (
