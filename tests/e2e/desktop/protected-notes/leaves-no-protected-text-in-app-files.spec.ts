@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -41,16 +41,18 @@ describe('leaving no protected text in the files the app writes', () => {
   }
 
   function appFolders(): string[] {
-    return [workspace.profileFolder, workspace.documentsFolder, workspace.homeDocumentsFolder, webviewFolder];
+    return [workspace.rootFolder, webviewFolder];
   }
 
   beforeEach(async () => {
     workspace = TestWorkspace.create();
     webviewFolder = join(tmpdir(), 'mdx-ui-test-webview', `${String(process.pid)}-word-scan`);
     rmSync(webviewFolder, { recursive: true, force: true });
+    const appTempFolder = join(workspace.rootFolder, 'temp');
+    mkdirSync(appTempFolder);
     app = await DesktopApp.launch({
       workspace,
-      environment: { WEBVIEW2_USER_DATA_FOLDER: webviewFolder },
+      environment: { WEBVIEW2_USER_DATA_FOLDER: webviewFolder, TMP: appTempFolder, TEMP: appTempFolder },
     });
     browser = app.browser;
     mainWindow = new MainWindowPage(browser);

@@ -62,7 +62,8 @@ interface SavedAppState {
 
 export class TestWorkspace {
   private constructor(
-    private readonly rootFolder: string,
+    /** Holds the profile, documents and home documents folders, and is removed with them. */
+    readonly rootFolder: string,
     readonly profileFolder: string,
     readonly documentsFolder: string,
   ) {}
