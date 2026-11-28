@@ -1,3 +1,4 @@
+import { isHeldLazily } from './lazyLines';
 import type { BlockContext, LeafBlock, Line, MarkdownConfig } from './markdownParserTypes';
 import { startsBlockThatEndsQuote } from './quoteRegion';
 
@@ -17,10 +18,4 @@ function leavesTable(context: BlockContext, line: Line, leaf: LeafBlock): boolea
 /** Lezer keeps a table's rows on its own leaf parser, which holds an array once the delimiter row matched. */
 function isTable(leaf: LeafBlock): boolean {
   return leaf.parsers.some((parser) => Array.isArray((parser as { rows?: unknown }).rows));
-}
-
-/** Lezer counts the blocks a line continues on the line itself, though its types leave the count out. */
-function isHeldLazily(context: BlockContext, line: Line): boolean {
-  const { depth } = line as Line & { readonly depth?: number };
-  return depth !== undefined && depth < context.depth;
 }
