@@ -221,11 +221,67 @@ describe('the editor and the preview', () => {
     expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
   });
 
+  it.each([
+    ['a bullet', '- > $$\n> $$'],
+    ['a bullet, under two quotes', '- > > $$\n> $$'],
+    ['a bullet inside a quote', '> - > $$\n> > $$'],
+    ['an ordered item', '1. > $$\n > $$'],
+    ['a bullet, with no space after the marker', '- > $$\n >$$'],
+    ['a bullet, by one column', '- > > $$\n > > $$'],
+    ['a bullet with wider text', '-  > $$\n > $$'],
+    ['a bullet, after a line that continues the quote', '- > $$\n> x\n  > $$'],
+    ['a bullet, after an empty quote line', '- > $$\n  >\n> $$'],
+    ['a nested bullet', '- - > $$\n  > $$'],
+    ['a bullet in a quote in a bullet', '- > - > $$\n  > > $$'],
+    ['an ordered item with a two-digit number', '10. > $$\n   > $$'],
+    ['an indented bullet', '  - > $$\n  > $$'],
+    ['a bullet, for math opened further down', '- > a\n  > $$\n> $$'],
+    ['a bullet, for math opened on a lazy line', '- > > $$ a\n  > $$ b\n> x $$'],
+    ['a bullet, for math a lazy line opens', '- > > $$\n  > $$\n> $$'],
+    ['a bullet, for math a lazy line opens before an empty quote line', '- > > $$\n  > $$\n  >\n  > $$'],
+    ['a bullet in a quote in a bullet, for math a lazy line opens', '- > - > $$\n  > $$\n  > > $$'],
+  ])(
+    'a quote marker left of the text of %s ends the quote, so math cannot span it, as in the preview',
+    (_, doc) => {
+      expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+    },
+  );
+
+  it.each([
+    ['a bullet', '- > $$\n  > $$'],
+    ['a bullet, after a lazy line', '- > $$\nx\n  > $$'],
+    ['a bullet, with a tab', '- > $$\n\t> $$'],
+    ['an ordered item', '1. > $$\n   > $$'],
+    ['a nested bullet', '- - > $$\n    > $$'],
+    ['a bullet in a quote in a bullet', '- > - > $$\n  >   > $$'],
+    ['an ordered item with a two-digit number', '10. > $$\n    > $$'],
+    ['an indented bullet', '  - > $$\n    > $$'],
+    ['a bullet inside a quote, with a tab after its marker', '> - > $$\n>\t> $$'],
+    ['a bullet inside a quote, with a tab and a space after its marker', '> - > $$\n>\t > $$'],
+    ['a bullet inside a quote, with tabs after both markers', '>* >  $$\n>\t>\t$$x$$'],
+  ])(
+    'display math in a quote in %s closes on a marker in line with its text, as in the preview',
+    (_, doc) => {
+      expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+    },
+  );
+
   it('a lazy line opening display math continues the quote when the math would close only outside it, as in the preview', () => {
     const doc = '> > $$\n> $$\n- $$';
 
     expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
   });
+
+  it.each([
+    ['a quote', '> $$\n$$\n- $$'],
+    ['a quote in a bullet', '- > $$\n  $$\n- $$'],
+    ['a quote followed by one-line math', '> $$\n$$\n$$x$$'],
+  ])(
+    'a lazy line opening display math in %s leaves the quote when the math closes outside it, as in the preview',
+    (_, doc) => {
+      expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+    },
+  );
 
   it('display math in a quote closes on a backtick run that is not a fence, as in the preview', () => {
     const doc = '> $$\n```x`$$';

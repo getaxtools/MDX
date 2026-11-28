@@ -1,6 +1,10 @@
 import type { BlockContext, Line } from './markdownParserTypes';
 
 const QUOTE_MARKERS = /^(?:[ \t]*>[ \t]?)*/;
+const QUOTE_MARKER = '>';
+const LEADING_BLANKS = /^[ \t]*/;
+const BLANK = /[ \t]/;
+const TAB_WIDTH = 4;
 const HTML_BLOCK_NAMES = [
   'address',
   'article',
@@ -88,6 +92,64 @@ export function enclosingQuoteCount(context: BlockContext): number {
     if (context.parentType(depth).name === 'Blockquote') count += 1;
   }
   return count;
+}
+
+/**
+ * For each quote holding the block being parsed, outermost first, how far in columns the text of the
+ * list items between it and the quote before it sits. Lezer keeps that width in its private block
+ * stack, as the value of each list item.
+ */
+export function listIndentsBeforeQuotes(context: BlockContext): number[] {
+  const blocks = (context as unknown as { stack?: readonly { value: number }[] }).stack;
+  const indents: number[] = [];
+  let indent = 0;
+  for (let depth = 0; depth < context.depth; depth += 1) {
+    const name = context.parentType(depth).name;
+    if (name === 'ListItem') indent += blocks?.[depth]?.value ?? 0;
+    if (name === 'Blockquote') {
+      indents.push(indent);
+      indent = 0;
+    }
+  }
+  return indents;
+}
+
+export interface ContinuedQuotes {
+  readonly count: number;
+  /** The line after the markers of the quotes it continues. */
+  readonly content: string;
+  /** The next marker sits left of its list item's text, which ends that quote. */
+  readonly isEndedByOutdentedMarker: boolean;
+}
+
+/**
+ * How many of the quotes the line continues with its markers, given the list indents before each
+ * quote. As in the preview and Lezer, a marker left of its list item's text does not continue it. A
+ * tab after a marker counts as one column, as in the preview.
+ */
+export function continuedQuotesOf(lineText: string, listIndents: readonly number[]): ContinuedQuotes {
+  let position = 0;
+  let baseColumn = 0;
+  for (const [count, listIndent] of listIndents.entries()) {
+    const markerPosition = position + (LEADING_BLANKS.exec(lineText.slice(position))?.[0].length ?? 0);
+    const isMarker = lineText[markerPosition] === QUOTE_MARKER;
+    const isOutdented = columnAt(lineText, markerPosition) < baseColumn + listIndent;
+    if (!isMarker || isOutdented) {
+      return { count, content: lineText.slice(position), isEndedByOutdentedMarker: isMarker };
+    }
+    position = markerPosition + (BLANK.test(lineText[markerPosition + 1] ?? '') ? 2 : 1);
+    baseColumn = columnAt(lineText, markerPosition) + (position - markerPosition);
+  }
+  return { count: listIndents.length, content: lineText.slice(position), isEndedByOutdentedMarker: false };
+}
+
+/** Lezer's columns: a tab reaches the next multiple of four. */
+function columnAt(lineText: string, position: number): number {
+  let column = 0;
+  for (let index = 0; index < position; index += 1) {
+    column += lineText[index] === '\t' ? TAB_WIDTH - (column % TAB_WIDTH) : 1;
+  }
+  return column;
 }
 
 /**
