@@ -13,6 +13,8 @@ const PASSWORD = 'correct horse battery';
 const PROTECTED_TITLE = 'quokkaledger';
 const PROTECTED_WORD = 'zephyrmarmalade';
 const PLAIN_WORD = 'wombatcabbage';
+/** Written to the webview's own storage, which the app never uses, so finding it proves the scan reads the webview profile. */
+const WEBVIEW_STORAGE_WORD = 'numbatparsnip';
 const LOCKED_FILE_WAIT_MS = 15_000;
 const WEBVIEW_RELEASE_TIMEOUT_MS = 15_000;
 
@@ -45,6 +47,7 @@ describe('leaving no protected text in the files the app writes', () => {
   beforeEach(async () => {
     workspace = TestWorkspace.create();
     webviewFolder = join(tmpdir(), 'mdx-ui-test-webview', `${String(process.pid)}-word-scan`);
+    rmSync(webviewFolder, { recursive: true, force: true });
     app = await DesktopApp.launch({
       workspace,
       environment: { WEBVIEW2_USER_DATA_FOLDER: webviewFolder },
@@ -69,6 +72,10 @@ describe('leaving no protected text in the files the app writes', () => {
     await protectedNotes.createNote(PROTECTED_TITLE);
     await writeAndSave(PROTECTED_WORD, PROTECTED_TITLE);
     await protectedNotes.lockFromHeader();
+    await browser.execute((word) => {
+      localStorage.setItem('word-scan-control', word);
+    }, WEBVIEW_STORAGE_WORD);
+    const wasProfileHeldWhileRunning = existsSync(join(webviewFolder, 'EBWebView', 'lockfile'));
     const hasExitedByItself = await app?.quit();
     app = undefined;
     await waitForWebViewToRelease(webviewFolder, WEBVIEW_RELEASE_TIMEOUT_MS);
@@ -79,10 +86,16 @@ describe('leaving no protected text in the files the app writes', () => {
       LOCKED_FILE_WAIT_MS,
     );
     const plainScan = await scanFilesForWords(appFolders(), [PLAIN_WORD], LOCKED_FILE_WAIT_MS);
+    const webviewStorageScan = await scanFilesForWords(
+      [webviewFolder],
+      [WEBVIEW_STORAGE_WORD],
+      LOCKED_FILE_WAIT_MS,
+    );
 
+    expect(wasProfileHeldWhileRunning).toBe(true);
     expect(hasExitedByItself).toBe(true);
-    expect(existsSync(join(webviewFolder, 'EBWebView'))).toBe(true);
     expect(protectedScan).toEqual({ filesHoldingWords: [], unreadableFiles: [] });
     expect(plainScan.filesHoldingWords.some((file) => file.endsWith('Shopping.md'))).toBe(true);
+    expect(webviewStorageScan.filesHoldingWords).not.toEqual([]);
   });
 });
