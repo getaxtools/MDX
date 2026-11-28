@@ -59,8 +59,15 @@ function picturesOf(markdown: string): HTMLImageElement[] {
   return [...articleOf(markdown).querySelectorAll('img')];
 }
 
-function renderedLineOf(altText: string): { alts: string[]; textAround: string } {
-  const article = articleOf(`see ![${escapeAltText(altText)}](${PICTURE_ADDRESS}) end`);
+function hostileAltText(): fc.Arbitrary<string> {
+  const piece = fc.oneof(fc.constantFrom(...ALT_FRAGMENTS), fc.string({ maxLength: 4 }));
+  return fc
+    .array(fc.tuple(fc.constantFrom('', ' '), piece), { maxLength: 6 })
+    .map((spacedPieces) => spacedPieces.flat().join('').trim());
+}
+
+function renderedLineOf(altText: string, textBefore = 'see'): { alts: string[]; textAround: string } {
+  const article = articleOf(`${textBefore} ![${escapeAltText(altText)}](${PICTURE_ADDRESS}) end`);
   const alts = [...article.querySelectorAll('img')].map((picture) => picture.alt);
   return { alts, textAround: article.textContent.trim() };
 }
@@ -102,15 +109,26 @@ describe('picture alt round trip', () => {
   it(
     'any mix of hostile pieces, apart or side by side, reads back as written, without backticks, in a single picture',
     () => {
-      const piece = fc.oneof(fc.constantFrom(...ALT_FRAGMENTS), fc.string({ maxLength: 4 }));
-      const altText = fc
-        .array(fc.tuple(fc.constantFrom('', ' '), piece), { maxLength: 6 })
-        .map((spacedPieces) => spacedPieces.flat().join('').trim());
-
       fc.assert(
-        fc.property(altText, (alt) => {
+        fc.property(hostileAltText(), (alt) => {
           expect(renderedLineOf(alt)).toEqual({ alts: [expectedAltOf(alt)], textAround: 'see  end' });
           expect(withoutBackticks(alt).replaceAll(' ', '')).toBe(alt.replaceAll(/[ `]/g, ''));
+        }),
+        { numRuns: RUNS },
+      );
+    },
+    PROPERTY_TIMEOUT_MS,
+  );
+
+  it(
+    'any mix of hostile pieces reads back as written, without backticks, in a single picture after a code span opened before it',
+    () => {
+      fc.assert(
+        fc.property(hostileAltText(), (alt) => {
+          expect(renderedLineOf(alt, OPEN_CODE_SPAN)).toEqual({
+            alts: [expectedAltOf(alt)],
+            textAround: 'see `open  end',
+          });
         }),
         { numRuns: RUNS },
       );
