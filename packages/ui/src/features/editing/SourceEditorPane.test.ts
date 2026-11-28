@@ -1,5 +1,5 @@
 import { ViewerSession, type Typography } from '@mdx/core';
-import type { SourceEditor, WrittenLink } from '@mdx/editor';
+import type { RichTextRendering, SourceEditor, WrittenLink } from '@mdx/editor';
 import { createTranslator } from '@mdx/i18n';
 import {
   InMemoryAppState,
@@ -13,12 +13,14 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
 import { openLinkFromEditor } from './editorLinks';
+import { createRichTextRendering } from './richTextRendering';
 import SourceEditorPane from './SourceEditorPane.svelte';
 
 const KEY = 'c:\\docs\\guide.md';
 /** The editor chunk loads and parses in the background, which takes longer on a busy test machine. */
 const EDITOR_LOAD_WAIT = { timeout: 5_000 };
 const ACCOUNT_TEXT_RANGE = { from: { line: 0, column: 0 }, to: { line: 0, column: 'Account 1234'.length } };
+const PROTECTED_KEY = `protected:e:\\journal|${'a'.repeat(32)}`;
 
 function renderPane() {
   const onChange = vi.fn();
@@ -34,9 +36,31 @@ function renderPane() {
   return { props, rerender, onChange };
 }
 
+/** Opens the pane in Source on one line of account text, with that text selected. */
+async function renderSourceWithAccountSelected(canonicalKey: string, fileName: string) {
+  let shownEditor: SourceEditor | undefined;
+  render(SourceEditorPane, {
+    canonicalKey,
+    fileName,
+    text: 'Account 1234\n',
+    zoomPercent: 100,
+    translator: createTranslator(),
+    onChange: vi.fn(),
+    onReady: (editor: SourceEditor | undefined) => (shownEditor = editor),
+  });
+  const textBox = await screen.findByRole('textbox', { name: `Source of ${fileName}` }, EDITOR_LOAD_WAIT);
+  const editor = await vi.waitFor(
+    () => shownEditor ?? Promise.reject(new Error('The editor is not ready')),
+    EDITOR_LOAD_WAIT,
+  );
+  editor.revealRange(ACCOUNT_TEXT_RANGE);
+  return textBox;
+}
+
 interface RichTextPaneOptions {
   readonly typography?: Typography;
   readonly onOpenLink?: (link: WrittenLink) => void;
+  readonly richTextRendering?: RichTextRendering;
 }
 
 /** Opens the pane in Rich text with the caret on a zero-based line. */
@@ -52,6 +76,7 @@ async function renderRichText(text: string, caretLine: number, options: RichText
     translator: createTranslator(),
     onChange: vi.fn(),
     onOpenLink: options.onOpenLink ?? vi.fn(),
+    richTextRendering: options.richTextRendering,
     onReady: (editor: SourceEditor | undefined) => (shownEditor = editor),
   };
   const { rerender } = render(SourceEditorPane, props);
@@ -128,6 +153,14 @@ function forcedColourOf(element: Element): string {
 /** jsdom gives a drag event no data, so the editor would have nothing to fill. */
 function fakeDataTransfer() {
   return { setData: vi.fn(), getData: vi.fn(() => ''), clearData: vi.fn(), effectAllowed: 'all' };
+}
+
+/** A browser lets a picture be dragged by default, which jsdom does not. */
+async function draggablePictureIn(textBox: HTMLElement): Promise<HTMLImageElement> {
+  const picture = await within(textBox).findByRole('img', { name: 'Chart' }, EDITOR_LOAD_WAIT);
+  if (!(picture instanceof HTMLImageElement)) throw new Error('The picture is not an image');
+  picture.draggable = true;
+  return picture;
 }
 
 describe('SourceEditorPane', () => {
@@ -263,22 +296,7 @@ describe('SourceEditorPane', () => {
   });
 
   it('refuses to drag text out of a protected note, so none of it lands in another app', async () => {
-    let shownEditor: SourceEditor | undefined;
-    render(SourceEditorPane, {
-      canonicalKey: `protected:e:\\journal|${'a'.repeat(32)}`,
-      fileName: 'Bank details',
-      text: 'Account 1234\n',
-      zoomPercent: 100,
-      translator: createTranslator(),
-      onChange: vi.fn(),
-      onReady: (editor: SourceEditor | undefined) => (shownEditor = editor),
-    });
-    const textBox = await screen.findByRole('textbox', { name: 'Source of Bank details' }, EDITOR_LOAD_WAIT);
-    const editor = await vi.waitFor(
-      () => shownEditor ?? Promise.reject(new Error('The editor is not ready')),
-      EDITOR_LOAD_WAIT,
-    );
-    editor.revealRange(ACCOUNT_TEXT_RANGE);
+    const textBox = await renderSourceWithAccountSelected(PROTECTED_KEY, 'Bank details');
     const dataTransfer = fakeDataTransfer();
 
     const wasDragged = await fireEvent.dragStart(within(textBox).getByText('Account 1234'), { dataTransfer });
@@ -288,22 +306,7 @@ describe('SourceEditorPane', () => {
   });
 
   it('lets text be dragged out of a document that is not protected', async () => {
-    let shownEditor: SourceEditor | undefined;
-    render(SourceEditorPane, {
-      canonicalKey: KEY,
-      fileName: 'Guide.md',
-      text: 'Account 1234\n',
-      zoomPercent: 100,
-      translator: createTranslator(),
-      onChange: vi.fn(),
-      onReady: (editor: SourceEditor | undefined) => (shownEditor = editor),
-    });
-    const textBox = await screen.findByRole('textbox', { name: 'Source of Guide.md' }, EDITOR_LOAD_WAIT);
-    const editor = await vi.waitFor(
-      () => shownEditor ?? Promise.reject(new Error('The editor is not ready')),
-      EDITOR_LOAD_WAIT,
-    );
-    editor.revealRange(ACCOUNT_TEXT_RANGE);
+    const textBox = await renderSourceWithAccountSelected(KEY, 'Guide.md');
     const dataTransfer = fakeDataTransfer();
 
     const wasDragged = await fireEvent.dragStart(within(textBox).getByText('Account 1234'), { dataTransfer });
@@ -392,10 +395,38 @@ describe('SourceEditorPane', () => {
       });
       const dataTransfer = fakeDataTransfer();
 
-      await rerender({ ...props, canonicalKey: `protected:e:\\journal|${'a'.repeat(32)}` });
+      await rerender({ ...props, canonicalKey: PROTECTED_KEY });
       const wasDragged = await fireEvent.dragStart(within(textBox).getByText('the guide'), { dataTransfer });
 
       expect(wasDraggedWhilePlain).toBe(true);
+      expect(wasDragged).toBe(false);
+      expect(dataTransfer.setData).not.toHaveBeenCalled();
+    });
+
+    it('refuses to drag a picture out once the open document is a protected note', async () => {
+      const preview = createMarkdownRenderer({ window });
+      const assetAddresses = { resolveResourceUrl: (source: string) => `https://asset.localhost/${source}` };
+      const richTextRendering = createRichTextRendering({
+        documentKey: 'guide',
+        keepsRendersPrivate: false,
+        richBlocks: undefined,
+        renderMarkdown: (markdown) => preview.render(markdown, assetAddresses).html,
+        translator: createTranslator(),
+      });
+      const { textBox, props, rerender } = await renderRichText('![Chart](chart.png)\n\nEnd', 2, {
+        richTextRendering,
+      });
+      const plainDataTransfer = fakeDataTransfer();
+      const wasDraggedWhilePlain = await fireEvent.dragStart(await draggablePictureIn(textBox), {
+        dataTransfer: plainDataTransfer,
+      });
+      const dataTransfer = fakeDataTransfer();
+
+      await rerender({ ...props, canonicalKey: PROTECTED_KEY });
+      const wasDragged = await fireEvent.dragStart(await draggablePictureIn(textBox), { dataTransfer });
+
+      expect(wasDraggedWhilePlain).toBe(true);
+      expect(plainDataTransfer.setData).toHaveBeenCalledWith('Text', '![Chart](chart.png)');
       expect(wasDragged).toBe(false);
       expect(dataTransfer.setData).not.toHaveBeenCalled();
     });
