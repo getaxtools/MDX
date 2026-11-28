@@ -1,0 +1,88 @@
+import { existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MainWindowPage } from '../../pages/MainWindowPage';
+import { ProtectedNotesPage } from '../../pages/ProtectedNotesPage';
+import { DesktopApp } from '../../support/DesktopApp';
+import { scanFilesForWords } from '../../support/scanFilesForWords';
+import { TestWorkspace } from '../../support/TestWorkspace';
+import { waitForWebViewToRelease } from '../../support/waitForWebViewToRelease';
+
+const PASSWORD = 'correct horse battery';
+const PROTECTED_TITLE = 'quokkaledger';
+const PROTECTED_WORD = 'zephyrmarmalade';
+const PLAIN_WORD = 'wombatcabbage';
+const LOCKED_FILE_WAIT_MS = 15_000;
+const WEBVIEW_RELEASE_TIMEOUT_MS = 15_000;
+
+describe('leaving no protected text in the files the app writes', () => {
+  let workspace: TestWorkspace;
+  let webviewFolder: string;
+  let app: DesktopApp | undefined;
+  let browser: WebdriverIO.Browser;
+  let mainWindow: MainWindowPage;
+  let protectedNotes: ProtectedNotesPage;
+
+  async function writeAndSave(text: string, tabName: string): Promise<void> {
+    await mainWindow.typeAtEndOfDocument(text);
+    await mainWindow.pressShortcut('Ctrl+S');
+    await mainWindow.waitForSavedTab(tabName);
+  }
+
+  async function createPlainNote(name: string): Promise<void> {
+    await browser.$('button[aria-label="New Note"]').click();
+    const input = browser.$('input[aria-label="Name of the new note"]');
+    await input.setValue(name);
+    await mainWindow.pressKeyOn(input, 'Enter');
+    await mainWindow.waitForActiveTab(`${name}.md`);
+  }
+
+  function appFolders(): string[] {
+    return [workspace.profileFolder, workspace.documentsFolder, workspace.homeDocumentsFolder, webviewFolder];
+  }
+
+  beforeEach(async () => {
+    workspace = TestWorkspace.create();
+    webviewFolder = join(tmpdir(), 'mdx-ui-test-webview', `${String(process.pid)}-word-scan`);
+    app = await DesktopApp.launch({
+      workspace,
+      environment: { WEBVIEW2_USER_DATA_FOLDER: webviewFolder },
+    });
+    browser = app.browser;
+    mainWindow = new MainWindowPage(browser);
+    protectedNotes = new ProtectedNotesPage(browser, mainWindow);
+    await mainWindow.emptyStateText();
+    await protectedNotes.createNotesWorkspace('Journal');
+    await protectedNotes.setUp(PASSWORD);
+  });
+
+  afterEach(async () => {
+    await app?.quit();
+    workspace.remove();
+    rmSync(webviewFolder, { recursive: true, force: true });
+  });
+
+  it('no file in the folders the app writes to holds a protected title or word', async () => {
+    await createPlainNote('Shopping');
+    await writeAndSave(PLAIN_WORD, 'Shopping.md');
+    await protectedNotes.createNote(PROTECTED_TITLE);
+    await writeAndSave(PROTECTED_WORD, PROTECTED_TITLE);
+    await protectedNotes.lockFromHeader();
+    const hasExitedByItself = await app?.quit();
+    app = undefined;
+    await waitForWebViewToRelease(webviewFolder, WEBVIEW_RELEASE_TIMEOUT_MS);
+
+    const protectedScan = await scanFilesForWords(
+      appFolders(),
+      [PROTECTED_TITLE, PROTECTED_WORD],
+      LOCKED_FILE_WAIT_MS,
+    );
+    const plainScan = await scanFilesForWords(appFolders(), [PLAIN_WORD], LOCKED_FILE_WAIT_MS);
+
+    expect(hasExitedByItself).toBe(true);
+    expect(existsSync(join(webviewFolder, 'EBWebView'))).toBe(true);
+    expect(protectedScan).toEqual({ filesHoldingWords: [], unreadableFiles: [] });
+    expect(plainScan.filesHoldingWords.some((file) => file.endsWith('Shopping.md'))).toBe(true);
+  });
+});

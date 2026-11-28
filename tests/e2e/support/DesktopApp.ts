@@ -92,13 +92,15 @@ export class DesktopApp {
     await once(secondInstance, 'exit');
   }
 
-  async quit(): Promise<void> {
-    if (hasExited(this.appProcess)) return;
+  /** Closes the main window and waits for the app to exit: false if it had to be killed instead. */
+  async quit(): Promise<boolean> {
+    if (hasExited(this.appProcess)) return true;
     const exited = once(this.appProcess, 'exit');
     await this.closeMainWindow();
-    if (await exitsWithin(exited, APP_EXIT_TIMEOUT_MS)) return;
+    if (await exitsWithin(exited, APP_EXIT_TIMEOUT_MS)) return true;
     this.appProcess.kill();
     await exited;
+    return false;
   }
 
   /**
