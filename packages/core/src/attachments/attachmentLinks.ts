@@ -2,7 +2,7 @@
 const CHARACTERS_TO_ENCODE = /[ ()<>#%&$]/g;
 const FILE_EXTENSION = /\.[^./\\]+$/;
 const NAME_SEPARATORS = /[-_]+/g;
-const ALT_TEXT_SPECIAL_CHARACTERS = /[\\[\]`&$]/g;
+const ALT_TEXT_SPECIAL_CHARACTERS = /[\\[\]`&$*_~^=<|:]/g;
 const TWO_DIGITS = 2;
 const HEXADECIMAL = 16;
 
@@ -21,7 +21,10 @@ export function altTextOf(fileName: string): string {
   return fileName.replace(FILE_EXTENSION, '').replace(NAME_SEPARATORS, ' ').trim();
 }
 
-/** Alt text that reads back as written: it cannot end the link early or start code, math or an entity. */
+/**
+ * Alt text that reads back as written: it cannot end the link early or start code, math, an entity,
+ * emphasis, a mark, an autolink or a bare web address, or split a table cell.
+ */
 export function escapeAltText(altText: string): string {
   return altText.replace(ALT_TEXT_SPECIAL_CHARACTERS, String.raw`\$&`);
 }

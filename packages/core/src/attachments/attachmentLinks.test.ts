@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { altTextOf, attachmentLinkTarget, imageMarkdown, pastedImageName } from './attachmentLinks';
+import {
+  altTextOf,
+  attachmentLinkTarget,
+  escapeAltText,
+  imageMarkdown,
+  pastedImageName,
+} from './attachmentLinks';
 
 describe('attachment links', () => {
   it('space becomes %20', () => {
@@ -54,6 +60,30 @@ describe('attachment links', () => {
 
   it('escapes a dollar sign in the alt text, so it cannot start inline math that swallows the link', () => {
     expect(imageMarkdown('assets/a $x.png')).toBe(String.raw`![a \$x](assets/a%20%24x.png)`);
+  });
+
+  it('escapes asterisks in the alt text, so they stay as written instead of turning into emphasis', () => {
+    expect(imageMarkdown('assets/5*3*2.png')).toBe(String.raw`![5\*3\*2](assets/5*3*2.png)`);
+  });
+
+  it('escapes tildes, carets and equals signs in the alt text, so they cannot mark up the label', () => {
+    expect(imageMarkdown('assets/H~2~O x^2^ ==a==.png')).toBe(
+      String.raw`![H\~2\~O x\^2\^ \=\=a\=\=](assets/H~2~O%20x^2^%20==a==.png)`,
+    );
+  });
+
+  it('escapes an angle bracket in the alt text, so it cannot start an autolink or a tag', () => {
+    expect(imageMarkdown('assets/<https:y.com>.png')).toBe(
+      String.raw`![\<https\:y.com>](assets/%3Chttps:y.com%3E.png)`,
+    );
+  });
+
+  it('escapes underscores in a pasted alt text, so they cannot turn into emphasis', () => {
+    expect(escapeAltText('a _b_ c')).toBe(String.raw`a \_b\_ c`);
+  });
+
+  it('escapes a pipe in a pasted alt text, so a picture pasted into a table cell cannot split it', () => {
+    expect(escapeAltText('left | right')).toBe(String.raw`left \| right`);
   });
 
   it('escapes a backslash in the alt text, so it cannot escape the closing bracket', () => {
