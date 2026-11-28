@@ -191,6 +191,15 @@ describe('the editor and the preview', () => {
     }
   });
 
+  it.each([
+    ['a list line', '> |---|\n  $$\n- $$'],
+    ['a heading line', '> a\n$$\n# $$'],
+    ['a line of its own', '> a\n$$\nx\n$$'],
+    ['a heading line of the outer quote', '> > a\n> $$\n> # $$'],
+  ])('display math opened on a quote line without its marker closes on %s, as in the preview', (_, doc) => {
+    expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+  });
+
   it(
     'the editor and the preview find the same math ranges in generated documents',
     { timeout: PROPERTY_TEST_TIMEOUT_MS },

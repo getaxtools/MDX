@@ -1,4 +1,4 @@
-import type { BlockContext } from './markdownParserTypes';
+import type { BlockContext, Line } from './markdownParserTypes';
 
 const QUOTE_MARKERS = /^(?:[ \t]*>[ \t]?)*/;
 const HTML_BLOCK_NAMES = [
@@ -88,6 +88,14 @@ export function enclosingQuoteCount(context: BlockContext): number {
     if (context.parentType(depth).name === 'Blockquote') count += 1;
   }
   return count;
+}
+
+/**
+ * How many quotes the line continues with its own markers. Only a continued quote adds a marker to
+ * the line; a quote that opens on it, or one it continues lazily, adds none.
+ */
+export function continuedQuoteCount(line: Line): number {
+  return line.markers.length;
 }
 
 export function quoteMarkersOf(lineText: string): QuoteMarkers {

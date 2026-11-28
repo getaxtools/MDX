@@ -1,6 +1,11 @@
 import { tags } from '@lezer/highlight';
 import type { BlockContext, InlineContext, Line, MarkdownConfig } from './markdownParserTypes';
-import { continuesQuoteLazily, enclosingQuoteCount, quoteMarkersOf } from './quoteRegion';
+import {
+  continuedQuoteCount,
+  continuesQuoteLazily,
+  enclosingQuoteCount,
+  quoteMarkersOf,
+} from './quoteRegion';
 import { linesAfter, linesFrom, type DocumentLine } from './readingAhead';
 
 const DOLLAR = '$';
@@ -32,7 +37,7 @@ export const MATH_SYNTAX: MarkdownConfig = {
     {
       name: 'DisplayMath',
       parse: parseDisplayMath,
-      endLeaf: (context, line) => displayMathClosing(context, line) !== undefined,
+      endLeaf: (context, line) => displayMathClosing(context, line, continuedQuoteCount(line)) !== undefined,
       before: 'FencedCode',
     },
   ],
@@ -79,7 +84,7 @@ function findClosingDisplayDelimiter(source: string, contentStart: number): numb
 }
 
 function parseDisplayMath(context: BlockContext, line: Line): boolean {
-  const closing = displayMathClosing(context, line);
+  const closing = displayMathClosing(context, line, enclosingQuoteCount(context));
   if (!closing) return false;
   const from = context.lineStart + line.pos;
   const marks = [context.elt('MathMark', from, from + DISPLAY_DELIMITER.length)];
@@ -91,26 +96,37 @@ function parseDisplayMath(context: BlockContext, line: Line): boolean {
   return true;
 }
 
-/** A line starting with `$$` opens display math only when a line ending with `$$` closes it. */
-function displayMathClosing(context: BlockContext, line: Line): ClosingLine | undefined {
+/**
+ * A line starting with `$$` opens display math only when a line ending with `$$` closes it, searching
+ * no further than the end of the quotes holding the math. A line ending a paragraph counts only the
+ * quotes it continues: without its marker it has left the quote, as in the preview.
+ */
+function displayMathClosing(
+  context: BlockContext,
+  line: Line,
+  quotesHoldingMath: number,
+): ClosingLine | undefined {
   if (line.indent - line.baseIndent >= CODE_BLOCK_INDENT) return undefined;
   if (!line.text.startsWith(DISPLAY_DELIMITER, line.pos)) return undefined;
   const afterOpening = line.text.slice(line.pos + DISPLAY_DELIMITER.length);
   if (afterOpening.trimEnd().endsWith(DISPLAY_DELIMITER)) return closingIn(context.lineStart, line.text);
-  return closingLineAfter(context, line);
+  return closingLineAfter(context, line, quotesHoldingMath);
 }
 
 /**
  * Like the preview, the search runs to the end of the document, or to the end of the quote that holds
  * the math, a quote line without markers counting as the preview counts it.
  */
-function closingLineAfter(context: BlockContext, line: Line): ClosingLine | undefined {
-  const enclosingQuotes = enclosingQuoteCount(context);
+function closingLineAfter(
+  context: BlockContext,
+  line: Line,
+  quotesHoldingMath: number,
+): ClosingLine | undefined {
   let isAfterEmptyQuoteLine = false;
   for (const next of linesAfter(context, line)) {
     const markers = quoteMarkersOf(next.text);
     const content = next.text.slice(markers.length);
-    if (markers.count < enclosingQuotes && !continuesQuote(next, content, isAfterEmptyQuoteLine))
+    if (markers.count < quotesHoldingMath && !continuesQuote(next, content, isAfterEmptyQuoteLine))
       return undefined;
     if (next.text.trimEnd().endsWith(DISPLAY_DELIMITER)) return closingIn(next.from, next.text);
     isAfterEmptyQuoteLine = content.trim() === '';
