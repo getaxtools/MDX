@@ -67,7 +67,7 @@ const HTML_BLOCK_NAMES = [
 ];
 /** The preview's blocks that end a quote at a line without quote markers: fences, rules, lists, headings, HTML. */
 const LINES_THAT_END_A_QUOTE = [
-  /^ {0,3}(?:`{3,}|~{3,})/,
+  /^ {0,3}(?:`{3,}[^`]*$|~{3,})/,
   /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/,
   /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/,
   /^ {0,3}#{1,6}(?:[ \t]|$)/,

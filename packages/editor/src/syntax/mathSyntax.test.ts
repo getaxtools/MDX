@@ -200,6 +200,23 @@ describe('the editor and the preview', () => {
     expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
   });
 
+  it.each([
+    ['an ordered list not starting at one', '>   $$\n11. $$\n'],
+    ['an empty bullet in a nested quote', '> > $$\n> - \nx $$'],
+    ['an empty ordered item in a nested quote', '> > $$\n> 1. \n> x $$'],
+  ])(
+    'a quote ends at %s on a line without its marker, so math cannot span it, as in the preview',
+    (_, doc) => {
+      expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+    },
+  );
+
+  it('display math in a quote closes on a backtick run that is not a fence, as in the preview', () => {
+    const doc = '> $$\n```x`$$';
+
+    expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+  });
+
   it(
     'the editor and the preview find the same math ranges in generated documents',
     { timeout: PROPERTY_TEST_TIMEOUT_MS },
