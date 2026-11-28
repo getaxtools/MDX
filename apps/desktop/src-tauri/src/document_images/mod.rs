@@ -1,7 +1,8 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use percent_encoding::percent_decode_str;
 use tauri::http::{Request, Response, StatusCode, header};
 
 use crate::documents::{DocumentAccessList, locate_document};
@@ -58,12 +59,23 @@ fn image_request_of(query: &str) -> Option<(String, String)> {
 /// Resolves a relative image reference against the document's folder; only image files qualify.
 fn image_path_for(document: &Path, source: &str) -> Option<PathBuf> {
     let without_suffix = source.split(['?', '#']).next().unwrap_or_default();
-    let relative = Path::new(without_suffix);
-    if without_suffix.is_empty() || relative.is_absolute() || relative.has_root() {
+    let decoded = percent_decode_str(without_suffix).decode_utf8().ok()?;
+    if !is_relative_reference(&decoded) {
         return None;
     }
-    let image_path = document.parent()?.join(relative);
+    let image_path = document.parent()?.join(decoded.as_ref());
     content_type_of(&image_path).map(|_| image_path)
+}
+
+fn is_relative_reference(reference: &str) -> bool {
+    let relative = Path::new(reference);
+    !reference.is_empty()
+        && !reference.contains(['\0', ':'])
+        && !relative.is_absolute()
+        && !relative.has_root()
+        && !relative
+            .components()
+            .any(|component| matches!(component, Component::Prefix(_)))
 }
 
 fn content_type_of(path: &Path) -> Option<&'static str> {
@@ -112,6 +124,7 @@ fn empty_response(status: StatusCode) -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
     fn request_for(document: &Path, source: &str) -> Request<Vec<u8>> {
         let query = form_urlencoded::Serializer::new(String::new())
@@ -194,6 +207,110 @@ mod tests {
         assert_eq!(image_path_for(document, "/etc/image.png"), None);
         assert_eq!(image_path_for(document, ""), None);
         assert_eq!(image_request_of("document=a.md"), None);
+    }
+
+    #[test]
+    fn serves_a_picture_whose_name_is_percent_encoded_in_the_link() {
+        let (folder, document, access) = folder_with_document();
+        fs::write(
+            folder.path().join("images").join("team photo [1].png"),
+            [137, 80, 78, 71],
+        )
+        .unwrap();
+
+        let response = serve_image(
+            &request_for(&document, "images/team%20photo%20%5B1%5D.png"),
+            &access,
+        );
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.body(), &vec![137, 80, 78, 71]);
+    }
+
+    #[test]
+    fn serves_a_picture_whose_name_has_an_encoded_hash_or_question_mark() {
+        let (folder, document, access) = folder_with_document();
+        fs::write(folder.path().join("a#1.png"), [137, 80, 78, 71]).unwrap();
+
+        let response = serve_image(&request_for(&document, "a%231.png?v=2"), &access);
+
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn decodes_the_link_only_once() {
+        let (folder, document, access) = folder_with_document();
+        fs::write(folder.path().join("a%20b.png"), [137, 80, 78, 71]).unwrap();
+
+        let response = serve_image(&request_for(&document, "a%2520b.png"), &access);
+
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_encoded_drive_unc_device_and_rooted_paths() {
+        let document = Path::new(r"C:\Docs\guide.md");
+
+        assert_eq!(image_path_for(document, "C%3Ax.png"), None);
+        assert_eq!(
+            image_path_for(document, "%5C%5Cserver%5Cshare%5Cx.png"),
+            None
+        );
+        assert_eq!(image_path_for(document, "%5C%5C%3F%5CC%3A%5Cx.png"), None);
+        assert_eq!(image_path_for(document, "%2Fetc%2Fimage.png"), None);
+    }
+
+    #[test]
+    fn refuses_alternate_data_streams_null_characters_and_invalid_text() {
+        let document = Path::new("docs").join("guide.md");
+
+        assert_eq!(image_path_for(&document, "x.png%3Ahidden.png"), None);
+        assert_eq!(image_path_for(&document, "x%00.png"), None);
+        assert_eq!(image_path_for(&document, "%FF.png"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn encoding_a_reference_never_changes_where_it_resolves() {
+        let document = Path::new(r"C:\Docs\guide\intro.md");
+        let references = [
+            "images/diagram.png",
+            "../images/logo.svg",
+            "team photo [1].png",
+            r"C:\Windows\image.png",
+            "C:image.png",
+            r"\\server\share\image.png",
+            r"\\?\C:\image.png",
+            "/etc/image.png",
+            "image.png:hidden.png",
+            "image\0.png",
+            "notes.txt",
+        ];
+
+        for reference in references {
+            let encoded = utf8_percent_encode(reference, NON_ALPHANUMERIC).to_string();
+
+            assert_eq!(
+                image_path_for(document, &encoded),
+                image_path_for(document, reference),
+                "{reference}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn resolves_an_encoded_parent_folder_like_a_plain_one() {
+        let image = image_path_for(
+            Path::new(r"C:\Docs\guide\intro.md"),
+            "%2e%2e%2fimages/logo.svg",
+        );
+
+        assert_eq!(
+            image,
+            Some(PathBuf::from(r"C:\Docs\guide\../images/logo.svg"))
+        );
     }
 
     #[cfg(windows)]
