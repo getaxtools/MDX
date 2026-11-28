@@ -140,4 +140,71 @@ describe('ProtectedNotesSection', () => {
 
     expect(screen.queryByRole('button', { name: 'Forget This PC' })).toBeNull();
   });
+
+  it('searches the unlocked section as the user types', async () => {
+    const { onCommand } = renderSection({ ...UNLOCKED_EMPTY, notes: [BANK_DETAILS, PASSPORT] });
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search protected notes' }), 'iban');
+
+    expect(onCommand).toHaveBeenLastCalledWith({ kind: 'searchProtectedNotes', query: 'iban' });
+  });
+
+  it('lists only the notes the search found', () => {
+    renderSection({
+      ...UNLOCKED_EMPTY,
+      notes: [BANK_DETAILS, PASSPORT],
+      search: { query: 'iban', foundNotes: [BANK_DETAILS] },
+    });
+
+    expect(screen.getByRole('button', { name: 'Bank details' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Passport' })).toBeNull();
+  });
+
+  it('says the search is under way, then that nothing matches', async () => {
+    const notes = [BANK_DETAILS, PASSPORT];
+    const { rerender } = render(ProtectedNotesSection, {
+      view: { ...UNLOCKED_EMPTY, notes, search: { query: 'visa' } },
+      translator: createTranslator(),
+      isExpanded: true,
+      onToggleExpanded: vi.fn(),
+      onCommand: vi.fn(),
+    });
+    expect(screen.getByRole('status').textContent).toBe('Searching…');
+
+    await rerender({ view: { ...UNLOCKED_EMPTY, notes, search: { query: 'visa', foundNotes: [] } } });
+
+    expect(screen.getByRole('status').textContent).toBe('No protected note matches.');
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('offers no search while the section has no notes', () => {
+    renderSection(UNLOCKED_EMPTY);
+
+    expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  it('shows the search still in place when the section is shown again', () => {
+    renderSection({
+      ...UNLOCKED_EMPTY,
+      notes: [BANK_DETAILS, PASSPORT],
+      search: { query: 'iban', foundNotes: [BANK_DETAILS] },
+    });
+
+    expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('iban');
+  });
+
+  it('empties the search box when another section is shown', async () => {
+    const notes = [BANK_DETAILS, PASSPORT];
+    const { rerender } = render(ProtectedNotesSection, {
+      view: { ...UNLOCKED_EMPTY, notes, search: { query: 'iban', foundNotes: [BANK_DETAILS] } },
+      translator: createTranslator(),
+      isExpanded: true,
+      onToggleExpanded: vi.fn(),
+      onCommand: vi.fn(),
+    });
+
+    await rerender({ view: { ...UNLOCKED_EMPTY, notes: [PASSPORT] } });
+
+    expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('');
+  });
 });

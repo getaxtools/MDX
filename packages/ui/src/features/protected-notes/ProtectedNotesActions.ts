@@ -13,6 +13,7 @@ import {
   type ProtectedStatus,
   type UnlockResult,
 } from '@mdx/platform';
+import { ProtectedNoteSearch } from './ProtectedNoteSearch';
 import type { ProtectedNotesCommand } from './protectedNotesCommands';
 
 export type ProtectedSectionState = 'notSetUp' | 'locked' | 'unlocked';
@@ -42,6 +43,11 @@ export interface ProtectedNotesView {
   readonly folderWarning?: ProtectedFolderWarning;
   /** Some edits could not be saved before a lock the user asked for, so the user chooses. */
   readonly isAskingToLock?: boolean;
+  /** The search typed in the unlocked section; `foundNotes` is undefined while it is under way. */
+  readonly search?: {
+    readonly query: string;
+    readonly foundNotes?: readonly ProtectedNoteListing[];
+  };
 }
 
 export interface ProtectedNotesActionsDependencies {
@@ -113,8 +119,17 @@ export class ProtectedNotesActions {
   private wrongPasswordsInARow = 0;
   private isAskingToLock = false;
   private readingKey: string | undefined;
+  private readonly search: ProtectedNoteSearch;
 
-  constructor(private readonly dependencies: ProtectedNotesActionsDependencies) {}
+  constructor(private readonly dependencies: ProtectedNotesActionsDependencies) {
+    const { protectedNotes, showNotice, onChange } = dependencies;
+    this.search = new ProtectedNoteSearch({
+      protectedNotes,
+      changeableSection: () => this.changeableSection(),
+      showNotice,
+      onChange,
+    });
+  }
 
   view(): ProtectedNotesView | undefined {
     const { status } = this;
@@ -129,6 +144,7 @@ export class ProtectedNotesActions {
       ...(this.unlockProblem === undefined ? {} : { unlockProblem: this.unlockProblem }),
       ...(this.folderWarning === undefined ? {} : { folderWarning: this.folderWarning }),
       ...(this.isAskingToLock ? { isAskingToLock: true } : {}),
+      ...this.searchPart(),
     };
   }
 
@@ -184,10 +200,25 @@ export class ProtectedNotesActions {
       await this.openNote(noteId);
     },
     createProtectedNote: ({ title }) => this.createNote(title),
+    searchProtectedNotes: ({ query }) => this.search.search(query),
     lockProtectedNotes: () => this.lock(),
     confirmProtectedLock: () => this.confirmLock(),
     cancelProtectedLock: () => this.cancelLock(),
   };
+
+  private searchPart(): Pick<ProtectedNotesView, 'search'> {
+    const query = this.search.query();
+    if (query.trim() === '' || !this.changeableSection()) return {};
+    const foundIds = this.search.foundIds();
+    if (!foundIds) return { search: { query } };
+    return { search: { query, foundNotes: this.notes.filter((note) => foundIds.has(note.noteId)) } };
+  }
+
+  private changeableSection(): ShownSection | undefined {
+    const { section } = this;
+    const isChangeable = this.status?.isUnlocked === true && this.folderWarning === undefined;
+    return section && isChangeable ? section : undefined;
+  }
 
   private recoveryKeyPart(
     status: ProtectedStatus,
@@ -222,6 +253,7 @@ export class ProtectedNotesActions {
     }
     this.status = undefined;
     this.notes = [];
+    this.search.forget();
     this.setUpProblem = undefined;
     this.unlockProblem = undefined;
     this.folderWarning = undefined;
@@ -452,6 +484,7 @@ export class ProtectedNotesActions {
   /** Closes the section's tabs and drops whatever was rendered of them. */
   private async closeNotesOf(section: ShownSection): Promise<void> {
     this.notes = [];
+    this.search.forget();
     this.folderWarning = undefined;
     this.isAskingToLock = false;
     const { session, hasUnsavedProtectedEdits, showNotice } = this.dependencies;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { MessageKey, Translator } from '@mdx/i18n';
+  import { untrack } from 'svelte';
   import type { ProtectedFolderWarning } from '@mdx/platform';
   import ExplorerSectionHeader from '../explorer/ExplorerSectionHeader.svelte';
   import { shortcutLabelFor, tooltipWithShortcut } from '../shortcuts/commandShortcuts';
@@ -31,6 +32,13 @@
 
   let isCreating = $state(false);
   let newTitle = $state('');
+  let searchQuery = $state(untrack(() => view.search?.query ?? ''));
+  const shownNotes = $derived(view.search?.foundNotes ?? view.notes);
+  const isSearchShown = $derived(view.search !== undefined);
+
+  $effect(() => {
+    if (!isSearchShown) searchQuery = '';
+  });
 
   function startCreating() {
     if (!isExpanded) onToggleExpanded();
@@ -137,11 +145,25 @@
             onblur={() => (isCreating = false)}
           />
         {/if}
-        {#if view.notes.length === 0}
+        {#if view.notes.length > 0 || view.search}
+          <input
+            type="search"
+            bind:value={searchQuery}
+            aria-label={translator.translate('protectedNotes.search.label')}
+            autocomplete="off"
+            spellcheck="false"
+            oninput={() => onCommand({ kind: 'searchProtectedNotes', query: searchQuery })}
+          />
+        {/if}
+        {#if view.search && !view.search.foundNotes}
+          <p class="explanation" role="status">{translator.translate('protectedNotes.search.searching')}</p>
+        {:else if view.search?.foundNotes?.length === 0}
+          <p class="explanation" role="status">{translator.translate('protectedNotes.search.noMatch')}</p>
+        {:else if view.notes.length === 0}
           <p class="explanation">{translator.translate('protectedNotes.section.empty')}</p>
         {:else}
           <ul aria-labelledby="protected-notes-heading">
-            {#each view.notes as note (note.noteId)}
+            {#each shownNotes as note (note.noteId)}
               <li>
                 <button
                   class="note"
