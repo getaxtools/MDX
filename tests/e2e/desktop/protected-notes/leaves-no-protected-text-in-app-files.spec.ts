@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { ProtectedNotesPage } from '../../pages/ProtectedNotesPage';
@@ -12,9 +12,11 @@ import { waitForWebViewToRelease } from '../../support/waitForWebViewToRelease';
 const PASSWORD = 'correct horse battery';
 const PROTECTED_TITLE = 'quokkaledger';
 const PROTECTED_WORD = 'zephyrmarmalade';
+const UNSAVED_PROTECTED_WORD = 'bilbycustard';
 const PLAIN_WORD = 'wombatcabbage';
 /** Written to the webview's own storage, which the app never uses, so finding it proves the scan reads the webview profile. */
 const WEBVIEW_STORAGE_WORD = 'numbatparsnip';
+const ENCRYPTED_NOTES_FOLDER = join('.mdx-notes', 'protected', 'notes');
 const LOCKED_FILE_WAIT_MS = 15_000;
 const WEBVIEW_RELEASE_TIMEOUT_MS = 15_000;
 
@@ -38,6 +40,25 @@ describe('leaving no protected text in the files the app writes', () => {
     await input.setValue(name);
     await mainWindow.pressKeyOn(input, 'Enter');
     await mainWindow.waitForActiveTab(`${name}.md`);
+  }
+
+  function readEncryptedNotes(): Map<string, Buffer> {
+    const notes = readdirSync(workspace.rootFolder, { recursive: true, withFileTypes: true }).filter(
+      (entry) =>
+        entry.isFile() &&
+        entry.name.endsWith('.mdxp') &&
+        entry.parentPath.endsWith(`${sep}${ENCRYPTED_NOTES_FOLDER}`),
+    );
+    return new Map(
+      notes.map((entry) => [
+        join(entry.parentPath, entry.name),
+        readFileSync(join(entry.parentPath, entry.name)),
+      ]),
+    );
+  }
+
+  function hasAnyNoteChanged(before: Map<string, Buffer>, after: Map<string, Buffer>): boolean {
+    return [...after].some(([path, bytes]) => !before.get(path)?.equals(bytes));
   }
 
   function appFolders(): string[] {
@@ -75,18 +96,22 @@ describe('leaving no protected text in the files the app writes', () => {
     await writeAndSave(PROTECTED_WORD, PROTECTED_TITLE);
   }
 
-  async function expectQuittingLeavesNoProtectedText(): Promise<void> {
+  async function quitWithoutAsking(): Promise<boolean | undefined> {
+    return app?.quit();
+  }
+
+  async function expectQuittingLeavesNoProtectedText(quitApp = quitWithoutAsking): Promise<void> {
     await browser.execute((word) => {
       localStorage.setItem('word-scan-control', word);
     }, WEBVIEW_STORAGE_WORD);
     const wasProfileHeldWhileRunning = existsSync(join(webviewFolder, 'EBWebView', 'lockfile'));
-    const hasExitedByItself = await app?.quit();
+    const hasExitedByItself = await quitApp();
     app = undefined;
     await waitForWebViewToRelease(webviewFolder, WEBVIEW_RELEASE_TIMEOUT_MS);
 
     const protectedScan = await scanFilesForWords(
       appFolders(),
-      [PROTECTED_TITLE, PROTECTED_WORD],
+      [PROTECTED_TITLE, PROTECTED_WORD, UNSAVED_PROTECTED_WORD],
       LOCKED_FILE_WAIT_MS,
     );
     const plainScan = await scanFilesForWords(appFolders(), [PLAIN_WORD], LOCKED_FILE_WAIT_MS);
@@ -115,5 +140,21 @@ describe('leaving no protected text in the files the app writes', () => {
     await mainWindow.waitForActiveTab(PROTECTED_TITLE);
 
     await expectQuittingLeavesNoProtectedText();
+  });
+
+  it('no file holds a protected title or word after saving an unlocked note on the way out', async () => {
+    await writePlainAndProtectedNotes();
+    await mainWindow.typeAtEndOfDocument(UNSAVED_PROTECTED_WORD);
+    await mainWindow.waitForUnsavedTab(PROTECTED_TITLE);
+    const notesBeforeQuit = readEncryptedNotes();
+
+    await expectQuittingLeavesNoProtectedText(async () => {
+      const quitting = app?.quit();
+      await mainWindow.answerUnsavedChanges('saving.unsavedDialog.save');
+      return quitting;
+    });
+
+    expect(notesBeforeQuit.size).toBeGreaterThan(0);
+    expect(hasAnyNoteChanged(notesBeforeQuit, readEncryptedNotes())).toBe(true);
   });
 });
