@@ -15,7 +15,7 @@
   import type { PropertyFieldsState } from './PropertyEditing';
   import { renderedFormulaAt, type RenderedFormula } from './renderedFormulaAt';
   import { tick, untrack, type Snippet } from 'svelte';
-  import type { DocumentLocation, ExportFormat } from '@mdx/platform';
+  import { isProtectedNoteLocation, type DocumentLocation, type ExportFormat } from '@mdx/platform';
   import { standaloneDocumentHtml } from '../document-export/standaloneDocumentHtml';
   import type { ExportRequest, LinkedHeadingRequest, SourceRangeRequest } from '../viewer/ViewerController';
   import { keepSourceRangeOutlined } from './outlineSourceRange';
@@ -422,16 +422,22 @@
     if (event.key !== 'Enter' || !(event.target instanceof Element)) return;
     if (openUnresolvedNoteLink(event.target)) event.preventDefault();
   }
+
+  /** A protected note's text and pictures leave the window only through the copy warnings. */
+  function refuseProtectedDrag(event: DragEvent) {
+    if (document && isProtectedNoteLocation(document)) event.preventDefault();
+  }
 </script>
 
 <!-- Focusable so keyboard users can scroll a document that has no links or other controls. -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <main
   bind:this={documentArea}
   class="document-area"
   tabindex="0"
   style:--reading-measure={READING_MEASURES[readingWidth]}
   onscroll={reportScroll}
+  ondragstart={refuseProtectedDrag}
 >
   {#if document && findRequest !== undefined}
     <FindBar

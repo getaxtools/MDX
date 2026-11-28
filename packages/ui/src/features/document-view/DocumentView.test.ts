@@ -17,6 +17,8 @@ interface ViewOptions {
   readonly sourceRangeRequest?: SourceRangeRequest;
   readonly onPrint?: () => void;
   readonly onMoveWithWheel?: (event: WheelEvent) => boolean;
+  readonly canonicalKey?: string;
+  readonly frontMatter?: string;
 }
 
 function renderDocument(
@@ -32,28 +34,14 @@ function renderDocument(
     sourceRangeRequest,
     onPrint = () => undefined,
     onMoveWithWheel,
+    canonicalKey = 'a.md',
+    frontMatter,
   }: ViewOptions = {},
 ) {
   const onOpenLink = vi.fn();
   const onCommand = vi.fn();
-  const document =
-    html === undefined
-      ? undefined
-      : {
-          canonicalKey: 'a.md',
-          displayPath: 'a.md',
-          fileName: 'a.md',
-          isUntitled: false,
-          html,
-          outline: [],
-          statistics: { words: 0, characters: 0, readingMinutes: 0 },
-          encoding: 'utf-8',
-          lineEnding: 'lf' as const,
-          scrollRatio: 0.5,
-          source: '# Source',
-        };
   const view = render(DocumentView, {
-    document,
+    document: documentOf(html, { canonicalKey, frontMatter }),
     copyAsHtmlRequest,
     zoomPercent,
     readingWidth,
@@ -69,6 +57,29 @@ function renderDocument(
     ...(onMoveWithWheel ? { onMoveWithWheel } : {}),
   });
   return { onOpenLink, onCommand, rerender: view.rerender };
+}
+
+interface DocumentDetails {
+  readonly canonicalKey: string;
+  readonly frontMatter: string | undefined;
+}
+
+function documentOf(html: string | undefined, { canonicalKey, frontMatter }: DocumentDetails) {
+  if (html === undefined) return undefined;
+  return {
+    ...(frontMatter === undefined ? {} : { frontMatter }),
+    canonicalKey,
+    displayPath: 'a.md',
+    fileName: 'a.md',
+    isUntitled: false,
+    html,
+    outline: [],
+    statistics: { words: 0, characters: 0, readingMinutes: 0 },
+    encoding: 'utf-8',
+    lineEnding: 'lf' as const,
+    scrollRatio: 0.5,
+    source: '# Source',
+  };
 }
 
 describe('DocumentView', () => {
@@ -98,6 +109,37 @@ describe('DocumentView', () => {
 
     expect(wasNotPrevented).toBe(false);
     expect(onOpenLink).toHaveBeenCalledWith({ kind: 'external', href: 'https://example.com' });
+  });
+
+  it('refuses to drag a picture or text out of a protected note, so none of it lands in a file', async () => {
+    renderDocument('<p>Account 1234 <img alt="scan" src="blob:picture-1"></p>', {
+      canonicalKey: `protected:e:\\journal|${'a'.repeat(32)}`,
+    });
+
+    const wasPictureDragged = await fireEvent.dragStart(screen.getByRole('img', { name: 'scan' }));
+    const wasTextDragged = await fireEvent.dragStart(screen.getByText(/Account 1234/));
+
+    expect(wasPictureDragged).toBe(false);
+    expect(wasTextDragged).toBe(false);
+  });
+
+  it("refuses to drag a protected note's property values out", async () => {
+    renderDocument('<p>Body</p>', {
+      canonicalKey: `protected:e:\\journal|${'a'.repeat(32)}`,
+      frontMatter: 'account: 1234-5678',
+    });
+
+    const wasDragged = await fireEvent.dragStart(screen.getByText('1234-5678'));
+
+    expect(wasDragged).toBe(false);
+  });
+
+  it('lets a picture be dragged out of a document that is not protected', async () => {
+    renderDocument('<p><img alt="diagram" src="diagram.png"></p>');
+
+    const wasDragged = await fireEvent.dragStart(screen.getByRole('img', { name: 'diagram' }));
+
+    expect(wasDragged).toBe(true);
   });
 
   it('scrolls to a heading for in-document links', async () => {
