@@ -118,11 +118,25 @@
         <button class="action" onclick={() => onCommand({ kind: 'showProtectedSetUp' })}>
           {translator.translate('protectedNotes.section.protectNotes')}
         </button>
+        <button
+          class="link"
+          disabled={view.isBusy}
+          onclick={() => onCommand({ kind: 'restoreProtectedBackup' })}
+        >
+          {translator.translate('protectedNotes.restore.command')}
+        </button>
       {:else if view.state === 'locked'}
         {#if view.isRecoveryKeyCovered}
           <p class="explanation">{translator.translate('protectedNotes.setUp.recoveryKeyCovered')}</p>
         {/if}
         <ProtectedUnlockPanel {view} {translator} {onCommand} />
+        <button
+          class="link"
+          disabled={view.isBusy}
+          onclick={() => onCommand({ kind: 'backUpProtectedNotes' })}
+        >
+          {translator.translate('protectedNotes.backup.command')}
+        </button>
       {:else if view.folderWarning}
         <div class="folder-warning" role="alert">
           <p>{translator.translate(FOLDER_WARNINGS[view.folderWarning])}</p>
@@ -181,6 +195,13 @@
             {translator.translate('protectedNotes.unlock.forgetThisPc')}
           </button>
         {/if}
+        <button
+          class="link"
+          disabled={view.isBusy}
+          onclick={() => onCommand({ kind: 'backUpProtectedNotes' })}
+        >
+          {translator.translate('protectedNotes.backup.command')}
+        </button>
       {/if}
     </div>
   {/if}

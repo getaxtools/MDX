@@ -16,7 +16,9 @@ export type ProtectedNotesCommand =
   | { readonly kind: 'searchProtectedNotes'; readonly query: string }
   | { readonly kind: 'lockProtectedNotes' }
   | { readonly kind: 'confirmProtectedLock' }
-  | { readonly kind: 'cancelProtectedLock' };
+  | { readonly kind: 'cancelProtectedLock' }
+  | { readonly kind: 'backUpProtectedNotes' }
+  | { readonly kind: 'restoreProtectedBackup' };
 
 const PROTECTED_NOTES_COMMAND_KINDS: ReadonlySet<string> = new Set<ProtectedNotesCommand['kind']>([
   'showProtectedSetUp',
@@ -33,6 +35,8 @@ const PROTECTED_NOTES_COMMAND_KINDS: ReadonlySet<string> = new Set<ProtectedNote
   'lockProtectedNotes',
   'confirmProtectedLock',
   'cancelProtectedLock',
+  'backUpProtectedNotes',
+  'restoreProtectedBackup',
 ]);
 
 export function isProtectedNotesCommand(command: {

@@ -14,6 +14,7 @@ import {
   type UnlockResult,
 } from '@mdx/platform';
 import { ProtectedNoteSearch } from './ProtectedNoteSearch';
+import { ProtectedSectionBackups } from './ProtectedSectionBackups';
 import type { ProtectedNotesCommand } from './protectedNotesCommands';
 
 export type ProtectedSectionState = 'notSetUp' | 'locked' | 'unlocked';
@@ -120,6 +121,7 @@ export class ProtectedNotesActions {
   private isAskingToLock = false;
   private readingKey: string | undefined;
   private readonly search: ProtectedNoteSearch;
+  private readonly backups: ProtectedSectionBackups;
 
   constructor(private readonly dependencies: ProtectedNotesActionsDependencies) {
     const { protectedNotes, showNotice, onChange } = dependencies;
@@ -128,6 +130,13 @@ export class ProtectedNotesActions {
       changeableSection: () => this.changeableSection(),
       showNotice,
       onChange,
+    });
+    this.backups = new ProtectedSectionBackups({
+      protectedNotes,
+      idleSection: () => this.idleSection(),
+      whileBusy: (work) => this.whileBusy(work),
+      readAgain: () => this.refresh(),
+      showNotice,
     });
   }
 
@@ -204,6 +213,8 @@ export class ProtectedNotesActions {
     lockProtectedNotes: () => this.lock(),
     confirmProtectedLock: () => this.confirmLock(),
     cancelProtectedLock: () => this.cancelLock(),
+    backUpProtectedNotes: () => this.backups.backUp(),
+    restoreProtectedBackup: () => this.backups.restore(),
   };
 
   private searchPart(): Pick<ProtectedNotesView, 'search'> {
@@ -218,6 +229,13 @@ export class ProtectedNotesActions {
     const { section } = this;
     const isChangeable = this.status?.isUnlocked === true && this.folderWarning === undefined;
     return section && isChangeable ? section : undefined;
+  }
+
+  private idleSection(): { path: string; isSetUp: boolean; isUnlocked: boolean } | undefined {
+    const { section, status } = this;
+    const isShown = section?.key === this.shownSection()?.key;
+    if (!section || !status || !isShown || this.isBusy) return undefined;
+    return { path: section.path, isSetUp: status.isSetUp, isUnlocked: status.isUnlocked };
   }
 
   private recoveryKeyPart(
