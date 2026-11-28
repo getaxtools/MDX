@@ -7,7 +7,7 @@ import {
   InMemoryDocumentRequests,
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ViewerApp from './ViewerApp.svelte';
@@ -48,7 +48,7 @@ async function openedViewer(path: string) {
 describe('exporting or printing a protected note', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('starts no export until the user accepts an unprotected copy', async () => {
+  it('export confirmation: no file is written until the user accepts an unprotected copy', async () => {
     const { controller, documentExport, translator } = await openedViewer(SECTION_NOTE);
     render(ViewerApp, {
       controller,
@@ -69,6 +69,26 @@ describe('exporting or printing a protected note', () => {
     await user.click(await screen.findByRole('button', { name: 'Export Unprotected Copy' }));
 
     await waitFor(() => expect(documentExport.exported.map((copy) => copy.format)).toEqual(['html']));
+  });
+
+  it.each([
+    { command: { kind: 'exportDocument', format: 'html' } as const, title: 'Export an unprotected copy?' },
+    { command: { kind: 'print' } as const, title: 'Print an unprotected copy?' },
+  ])('the $title warning starts on Cancel', async ({ command, title }) => {
+    const { controller, translator } = await openedViewer(SECTION_NOTE);
+    render(ViewerApp, {
+      controller,
+      translator,
+      platform: 'windows',
+      appInfo: { version: '1.0.0', dataFolder: 'C:\\Data' },
+    });
+
+    await controller.execute(command);
+    const warning = await screen.findByRole('alertdialog', { name: title });
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(warning).getByRole('button', { name: 'Cancel' })),
+    );
   });
 
   it('takes Ctrl+P before any part of the page, so the browser never prints past the warning', async () => {
