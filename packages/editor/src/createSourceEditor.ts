@@ -34,6 +34,7 @@ import { nearestLineStart, pictureLinksAt, remotePictureMarkdown } from './attac
 import { pictureChooserFacet } from './attachments/pictureRequests';
 import { insertPlainText, plainTextPaste } from './attachments/plainTextPaste';
 import { blockMenuOpener } from './blocks/blockHandle';
+import { clipboardWriter } from './clipboard/clipboardWriter';
 import { tableAsTextAtCaret } from './tables/grid/tablesAsText';
 import { formulaPasteState, pasteFormulas } from './formula-paste/formulaPaste';
 import { calloutTypeChange, type CalloutFoldSign } from './rich-text/calloutMarker';
@@ -163,6 +164,11 @@ export interface SourceEditorOptions {
   readonly onChoosePictures?: () => void;
   /** Typing and other changes are refused, as while the notes folder is being moved. */
   readonly isReadOnly?: boolean;
+  /**
+   * Copies and cuts the selection through this instead of the browser's clipboard, as for a
+   * protected note; cut text is removed only once it was copied.
+   */
+  readonly copyText?: (text: string) => Promise<void>;
   /** Opens the block menu at a point, for the block at the caret, from a click on Rich text's block handle. */
   readonly onOpenBlockMenu?: (point: { readonly x: number; readonly y: number }) => void;
   /** Opens the callout type menu from a callout's icon; the choice is written back with `setCalloutType`. */
@@ -736,6 +742,7 @@ function editorExtensions(options: SourceEditorOptions): Extension[] {
     ...editorKeymaps(),
     formulaPasteState(),
     EditorView.domEventHandlers({ paste: (event, view) => pasteInOrder(event, view, options) }),
+    options.copyText ? clipboardWriter(options.copyText) : [],
     EditorView.updateListener.of((update) => reportChanges(update, options)),
   ];
 }

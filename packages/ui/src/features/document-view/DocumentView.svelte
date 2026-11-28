@@ -15,7 +15,7 @@
   import type { PropertyFieldsState } from './PropertyEditing';
   import { renderedFormulaAt, type RenderedFormula } from './renderedFormulaAt';
   import { tick, untrack, type Snippet } from 'svelte';
-  import type { ExportFormat } from '@mdx/platform';
+  import type { DocumentLocation, ExportFormat } from '@mdx/platform';
   import { standaloneDocumentHtml } from '../document-export/standaloneDocumentHtml';
   import type { ExportRequest, LinkedHeadingRequest, SourceRangeRequest } from '../viewer/ViewerController';
   import { keepSourceRangeOutlined } from './outlineSourceRange';
@@ -79,6 +79,8 @@
     footer?: Snippet | undefined;
     /** Whether the properties fields take changes now; see `PropertyFieldsState`. */
     propertyFieldsState?: PropertyFieldsState;
+    /** Copies the text of a code block or of Copy in the menu from the document it was shown for; rejects when it was not copied. */
+    writeClipboardText?: (text: string, source: DocumentLocation) => Promise<void>;
   }
 
   const {
@@ -114,6 +116,7 @@
     shouldRestoreScroll = true,
     footer,
     propertyFieldsState = 'editable',
+    writeClipboardText = (text: string) => globalThis.navigator.clipboard.writeText(text),
   }: Props = $props();
 
   const SCROLL_REPORT_DELAY_MS = 250;
@@ -223,12 +226,13 @@
   $effect(() => {
     const article = articleElement;
     if (!document?.html || !article || (isSourceView && !document.source)) return;
+    const source = document;
     let isStillShown = true;
     pendingCodeBlocks = enhanceCodeBlocks(article, {
       highlighter: codeHighlighter,
       translator,
       isStillShown: () => isStillShown,
-      writeClipboard: (text) => globalThis.navigator.clipboard.writeText(text),
+      writeClipboard: (text) => writeClipboardText(text, source),
     });
     return () => (isStillShown = false);
   });
@@ -339,6 +343,7 @@
         readonly x: number;
         readonly y: number;
         readonly selectedText: string;
+        readonly source: DocumentLocation | undefined;
         readonly formula: RenderedFormula | undefined;
       }
     | undefined = $state();
@@ -362,6 +367,7 @@
     menuRequest = {
       ...contextMenuPosition(event),
       selectedText: globalThis.getSelection()?.toString() ?? '',
+      source: document,
       formula: isSourceView ? undefined : renderedFormulaAt(event.target, articleElement),
     };
   }
@@ -374,10 +380,14 @@
     const command = commandForDocumentMenuItem(itemId);
     if (command) onCommand(command);
     if (itemId === 'copyAsHtml') copyAsHtml();
-    if (itemId === 'copy' && menuRequest?.selectedText)
-      void globalThis.navigator.clipboard.writeText(menuRequest.selectedText);
+    if (itemId === 'copy') copyMenuSelection();
     if (itemId === 'selectAll' && articleElement)
       globalThis.getSelection()?.selectAllChildren(articleElement);
+  }
+
+  function copyMenuSelection() {
+    if (!menuRequest?.selectedText || !menuRequest.source) return;
+    writeClipboardText(menuRequest.selectedText, menuRequest.source).catch(() => undefined);
   }
 
   function editMenuFormula() {

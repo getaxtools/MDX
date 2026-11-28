@@ -184,6 +184,28 @@ describe('InMemoryProtectedNotes', () => {
     return notes;
   }
 
+  it('copies text while unlocked and empties the clipboard when its section locks', async () => {
+    const notes = await withPlainNote();
+
+    await notes.copyText(LOCATION, 'PIN 4821');
+    const whileUnlocked = notes.clipboardText;
+    await notes.lock(LOCATION);
+
+    expect(whileUnlocked).toBe('PIN 4821');
+    expect(notes.clipboardText).toBeUndefined();
+    expect(await failureOf(notes.copyText(LOCATION, 'PIN 4821'))).toBe('locked');
+  });
+
+  it('keeps what another program copied after the protected text when the section locks', async () => {
+    const notes = await withPlainNote();
+    await notes.copyText(LOCATION, 'PIN 4821');
+
+    notes.copyAsAnotherProgram('shopping list');
+    await notes.lockAll();
+
+    expect(notes.clipboardText).toBe('shopping list');
+  });
+
   it('moves a plain note in, after which it is protected and the plain note is gone', async () => {
     const notes = await withPlainNote();
 

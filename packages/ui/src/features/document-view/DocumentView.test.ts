@@ -244,6 +244,48 @@ describe('DocumentView', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('copies the selection from the document the menu was opened on, even after another one is shown', async () => {
+    const writeClipboardText = vi.fn(() => Promise.resolve());
+    const shownDocument = (canonicalKey: string, html: string) => ({
+      canonicalKey,
+      displayPath: canonicalKey,
+      fileName: canonicalKey,
+      isUntitled: false,
+      html,
+      outline: [],
+      statistics: { words: 0, characters: 0, readingMinutes: 0 },
+      encoding: 'utf-8',
+      lineEnding: 'lf' as const,
+      scrollRatio: 0,
+      source: html,
+    });
+    const props = {
+      zoomPercent: 100,
+      readingWidth: 'medium' as const,
+      typography: 'github' as const,
+      translator: createTranslator(),
+      onOpenLink: vi.fn(),
+      onScroll: vi.fn(),
+      onCommand: vi.fn(),
+      writeClipboardText,
+    };
+    const { rerender } = render(DocumentView, {
+      ...props,
+      document: shownDocument('bank.md', '<p>PIN 4821</p>'),
+    });
+    const article = screen.getByRole('article', { name: 'bank.md' });
+    globalThis.getSelection()?.selectAllChildren(article);
+    await fireEvent.contextMenu(article, { clientX: 5, clientY: 5 });
+
+    await rerender({ ...props, document: shownDocument('readme.md', '<p>Chapter one</p>') });
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Copy' }));
+
+    expect(writeClipboardText).toHaveBeenCalledWith(
+      'PIN 4821',
+      expect.objectContaining({ canonicalKey: 'bank.md' }),
+    );
+  });
+
   it('copies the document as HTML from the right-click menu', async () => {
     const { onCommand } = renderDocument('<h1 data-source-line="0">Guide</h1>');
 

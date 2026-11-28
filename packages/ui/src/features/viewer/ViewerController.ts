@@ -162,6 +162,7 @@ import {
 import { commandForMenuItem, type ViewerCommand } from './viewerCommands';
 import { NO_PROTECTED_DOCUMENTS, type ProtectedDocuments } from '../editing/editorSpellCheck';
 import { ProtectedNotesActions, type ProtectedNotesView } from '../protected-notes/ProtectedNotesActions';
+import { ProtectedCopy } from '../protected-notes/ProtectedCopy';
 import {
   isProtectedNotesCommand,
   type ProtectedNotesCommand,
@@ -442,6 +443,7 @@ export class ViewerController {
   private readonly notesActions: NotesActions | undefined;
   private readonly notesIndexActions: NotesIndexActions | undefined;
   private readonly protectedNotesActions: ProtectedNotesActions | undefined;
+  private readonly protectedCopy: ProtectedCopy | undefined;
   private readonly specViewerActions: SpecViewerActions | undefined;
   private readonly specProjectChecks: SpecProjectChecks;
   /** The scan whose documents were last checked for prompt injection without the user asking. */
@@ -521,6 +523,7 @@ export class ViewerController {
     this.notesActions = this.createNotesActions();
     this.notesIndexActions = this.createNotesIndexActions();
     this.protectedNotesActions = this.createProtectedNotesActions();
+    this.protectedCopy = this.createProtectedCopy();
     this.specDocumentRenderings = this.createSpecDocumentRenderings();
     this.specProjectChecks = this.createSpecProjectChecks();
     this.specViewerActions = this.createSpecViewerActions();
@@ -761,6 +764,22 @@ export class ViewerController {
     if (!location || !isProtectedNoteLocation(location)) return false;
     this.showNotice('protectedNotes.output.unavailable');
     return true;
+  }
+
+  private createProtectedCopy(): ProtectedCopy | undefined {
+    const { session, protectedNotes } = this.dependencies;
+    if (!protectedNotes) return undefined;
+    return new ProtectedCopy({
+      activeLocation: () => session.currentState().tabStrip.activeTab()?.location,
+      shownSection: () => {
+        const shown = session.shownWorkspace();
+        const location = shown ? notesLocationOf(shown) : undefined;
+        return location ? { path: location.path, key: location.canonicalKey } : undefined;
+      },
+      protectedNotes,
+      writePlainText: writeBrowserClipboardText,
+      showNotice: (key) => this.showNotice(key),
+    });
   }
 
   private async runProtectedNotesCommand(command: ProtectedNotesCommand): Promise<void> {
@@ -1077,6 +1096,16 @@ export class ViewerController {
           { label: translator.translate('menu.file.saveAs'), command: { kind: 'saveDocumentAs' } },
         ]),
     });
+  }
+
+  /** Copy and cut in a protected note go through its section; any other is left to the browser. */
+  handleClipboardEvent(event: ClipboardEvent): void {
+    void this.protectedCopy?.handleClipboardEvent(event);
+  }
+
+  /** Text a button or menu of `source` copies; rejects when it was not copied. */
+  writeClipboardText(text: string, source: DocumentLocation): Promise<void> {
+    return this.protectedCopy?.writeText(text, source) ?? writeBrowserClipboardText(text);
   }
 
   /** Saves a picture pasted into the editor; undefined when it cannot be added. */
@@ -2536,4 +2565,8 @@ export class ViewerController {
 /** A protected note never puts its title in the window title, which Windows shows in many places. */
 function windowDocumentName(document: RenderedActiveDocument, translator: Translator): string {
   return isProtectedLocation(document) ? translator.translate('window.protectedNote') : document.fileName;
+}
+
+function writeBrowserClipboardText(text: string): Promise<void> {
+  return globalThis.navigator.clipboard.writeText(text);
 }

@@ -222,6 +222,12 @@ export interface ProtectedNotesPort {
   lock(location: string): Promise<void>;
   /** Locks every section once every window has saved what it could, as on sleep or quit. */
   lockAll(): Promise<void>;
+  /**
+   * Puts text copied from one of the section's notes on the clipboard, kept out of clipboard history
+   * and the cloud clipboard, and empties the clipboard when the section locks unless something else
+   * was copied since. Refused with `locked` while it is locked.
+   */
+  copyText(location: string, text: string): Promise<void>;
   list(location: string): Promise<ProtectedNoteSummary[]>;
   /** Resolves to the new note's id. */
   create(location: string, note: NewProtectedNote): Promise<string>;

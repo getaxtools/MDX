@@ -256,6 +256,29 @@ describe('SourceEditorPane', () => {
     expect(onChange).toHaveBeenLastCalledWith('# Guide\n');
   });
 
+  it('copies through the copy it was given instead of the browser clipboard', async () => {
+    const copiedTexts: string[] = [];
+    render(SourceEditorPane, {
+      canonicalKey: KEY,
+      fileName: 'Guide.md',
+      text: '# Guide\n',
+      zoomPercent: 100,
+      translator: createTranslator(),
+      onChange: vi.fn(),
+      copyText: (text: string) => Promise.resolve(void copiedTexts.push(text)),
+    });
+    const textBox = await screen.findByRole('textbox', { name: 'Source of Guide.md' });
+    const copy = new Event('copy', { bubbles: true, cancelable: true });
+    Object.defineProperty(copy, 'clipboardData', {
+      value: { clearData: () => undefined, setData: () => undefined, getData: () => '' },
+    });
+
+    textBox.dispatchEvent(copy);
+
+    expect(copiedTexts).toEqual(['# Guide']);
+    expect(copy.defaultPrevented).toBe(true);
+  });
+
   describe('in Rich text', () => {
     // CodeMirror measures text positions, which jsdom does not lay out.
     beforeEach(() => {

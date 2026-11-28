@@ -120,6 +120,10 @@ export class TauriProtectedNotes implements ProtectedNotesPort {
     return call('protected_lock_all', {});
   }
 
+  copyText(location: string, text: string): Promise<void> {
+    return call('protected_copy_text', { location, text });
+  }
+
   list(location: string): Promise<ProtectedNoteSummary[]> {
     return call('protected_list', { location });
   }

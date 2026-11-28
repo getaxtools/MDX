@@ -515,6 +515,8 @@
   onmouseup={handleMouseUp}
   oncontextmenu={preventBrowserContextMenu}
   onfocus={() => void controller.windowFocused()}
+  oncopy={(event: ClipboardEvent) => controller.handleClipboardEvent(event)}
+  oncut={(event: ClipboardEvent) => controller.handleClipboardEvent(event)}
 />
 
 {#if snapshot}
@@ -808,6 +810,9 @@
                     })}
                     scrollRatio={editedDocument.scrollRatio}
                     {translator}
+                    copyText={controller.isProtectedDocument(editedDocument)
+                      ? (copiedText: string) => controller.writeClipboardText(copiedText, editedDocument)
+                      : undefined}
                     editorRequest={snapshot?.editorRequest}
                     editingMode={snapshot?.editingMode ?? 'source'}
                     slashMenu={{
@@ -853,6 +858,8 @@
                     shouldRestoreScroll={false}
                     {isShowingHiddenCharacters}
                     copyAsHtmlRequest={snapshot?.copyAsHtmlRequest}
+                    writeClipboardText={(text: string, source: DocumentLocation) =>
+                      controller.writeClipboardText(text, source)}
                     onOpenLink={(link: DocumentLink) => void controller.openLink(link)}
                     onCommand={(command: ViewerCommand) => void controller.execute(command)}
                     onEditFormula={editPreviewFormula}
@@ -882,6 +889,8 @@
               findRequest={snapshot.findRequest}
               findQuery={snapshot.findQuery}
               copyAsHtmlRequest={snapshot.copyAsHtmlRequest}
+              writeClipboardText={(text: string, source: DocumentLocation) =>
+                controller.writeClipboardText(text, source)}
               exportRequest={snapshot.exportRequest}
               printRequest={snapshot.printRequest}
               onPrint={() => controller.printShownDocument()}

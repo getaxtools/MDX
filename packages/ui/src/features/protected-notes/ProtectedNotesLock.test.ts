@@ -98,6 +98,25 @@ describe('locking a protected section', () => {
     expect((await protectedNotes.open(JOURNAL, bankId)).text).toBe('PIN 4821');
   });
 
+  it('empties the clipboard of text copied from a protected note when the section locks', async () => {
+    const { controller, protectedNotes } = await startUnlocked();
+    const paragraph = document.createElement('p');
+    paragraph.textContent = 'passport X1234567';
+    document.body.append(paragraph);
+    try {
+      globalThis.getSelection()?.selectAllChildren(paragraph);
+      controller.handleClipboardEvent(new Event('copy', { cancelable: true }) as ClipboardEvent);
+      await vi.waitFor(() => expect(protectedNotes.clipboardText).toBe('passport X1234567'));
+
+      await controller.execute({ kind: 'lockProtectedNotes' });
+
+      expect(protectedNotes.clipboardText).toBeUndefined();
+    } finally {
+      globalThis.getSelection()?.removeAllRanges();
+      paragraph.remove();
+    }
+  });
+
   it('closes the protected tabs when the section locks in another window', async () => {
     const { protectedNotes, snapshot } = await startUnlocked();
 

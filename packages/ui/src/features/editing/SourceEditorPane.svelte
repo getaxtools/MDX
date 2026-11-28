@@ -64,6 +64,8 @@
     markedRanges?: readonly EditorTextRange[];
     /** Typing is refused, as while the notes folder is being moved. */
     isReadOnly?: boolean;
+    /** Copies and cuts through this instead of the browser's clipboard, as for a protected note. */
+    copyText?: ((text: string) => Promise<void>) | undefined;
     onChange: (text: string) => void;
     /** Opens a link, as written, the way the preview opens links. */
     onOpenLink?: (link: WrittenLink) => void;
@@ -102,6 +104,7 @@
     isShowingHiddenCharacters = false,
     markedRanges = [],
     isReadOnly = false,
+    copyText,
     onChange,
     onOpenLink = () => undefined,
     onCaretInLinkChange = () => undefined,
@@ -222,6 +225,7 @@
       findHiddenCharacters: (lineText: string) => listHiddenCharacters(lineText),
       isShowingHiddenCharacters,
       isReadOnly,
+      ...(copyText ? { copyText } : {}),
     }));
   }
 

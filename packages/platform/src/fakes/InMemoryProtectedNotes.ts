@@ -68,6 +68,10 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   chosenFolder: string | undefined = 'D:\\Backups';
   /** Backups by their folder, as they were when made. */
   private readonly backups = new Map<string, Section>();
+  /** What is on the clipboard, by `copyText` or `copyAsAnotherProgram`. */
+  clipboardText: string | undefined;
+  /** The section the clipboard text came from, while it is still on the clipboard. */
+  private clipboardSection: string | undefined;
   private nextNote = 0;
   private recoveryKeyCount = 0;
   private clock = FIRST_TIME_MS;
@@ -179,6 +183,17 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     return Promise.resolve();
   }
 
+  async copyText(location: string, text: string): Promise<void> {
+    await this.unlockedSectionOf(location);
+    this.clipboardText = text;
+    this.clipboardSection = location;
+  }
+
+  copyAsAnotherProgram(text: string): void {
+    this.clipboardText = text;
+    this.clipboardSection = undefined;
+  }
+
   /** Every window that listens saves first, as the native side asks each open window. */
   async saveBeforeLock(location: string): Promise<boolean> {
     return this.askToSave([location]);
@@ -212,6 +227,10 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
 
   private announceLocked(locationKeys: readonly string[]): void {
     if (locationKeys.length === 0) return;
+    if (this.clipboardSection !== undefined && locationKeys.includes(this.clipboardSection)) {
+      this.clipboardText = undefined;
+      this.clipboardSection = undefined;
+    }
     for (const listener of this.lockListeners) listener(locationKeys);
   }
 
