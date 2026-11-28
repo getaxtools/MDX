@@ -19,15 +19,29 @@ type TableParser = LeafBlockParser & { rows?: unknown };
 /**
  * Starts a table only where the preview starts one: its delimiter row must continue every quote and
  * list item that holds the header row, or the two lines stay paragraph text. A header row and its
- * delimiter row also start a table in the middle of a paragraph whose first line has pipes, and a
- * delimiter row may end in blanks after its last pipe.
+ * delimiter row also start a table in the middle of a paragraph whose first line has pipes. A
+ * delimiter row may end in blanks after its last pipe, but not be indented as code.
  */
 export const TABLE_START_SYNTAX: MarkdownConfig = {
   parseBlock: [
     { name: 'TableStart', endLeaf: endsParagraphWhereTableStarts },
+    { name: 'TableDelimiterIndent', leaf: refusesDelimiterRowIndentedAsCode, before: 'Table' },
     { name: 'TableDelimiterBlanks', leaf: readsDelimiterRowWithoutTrailingBlanks, after: 'Table' },
   ],
 };
+
+/** Lezer calls this parser before its own on each line, so its table parser finds no delimiter row there. */
+function refusesDelimiterRowIndentedAsCode(_context: BlockContext, leaf: LeafBlock): LeafBlockParser {
+  let isUnderHeader = true;
+  return {
+    nextLine: (_lineContext, line) => {
+      if (isUnderHeader && isIndentedAsCode(line)) markNoTable(leaf);
+      isUnderHeader = false;
+      return false;
+    },
+    finish: () => false,
+  };
+}
 
 /**
  * Lezer's delimiter row takes no blanks after its last pipe, which the preview trims. Lezer calls
@@ -59,11 +73,15 @@ function isDelimiterRowEndingInBlanks(context: BlockContext, line: Line): boolea
   const trimmedRowText = trimTrailingBlanks(rowText);
   return (
     trimmedRowText !== rowText &&
-    line.indent < line.baseIndent + CODE_BLOCK_INDENT &&
+    !isIndentedAsCode(line) &&
     !isHeldLazily(context, line) &&
     DELIMITER_ROW_START.test(trimmedRowText) &&
     DELIMITER_ROW.test(trimmedRowText)
   );
+}
+
+function isIndentedAsCode(line: Line): boolean {
+  return line.indent >= line.baseIndent + CODE_BLOCK_INDENT;
 }
 
 function withoutTrailingBlanks(line: Line): Line {

@@ -12,6 +12,7 @@ const BLOCK_NODES = new Set([
   'Table',
   'HorizontalRule',
   'SetextHeading2',
+  'CodeBlock',
 ]);
 
 function blocksOf(doc: string): { name: string; text: string }[] {
@@ -99,6 +100,65 @@ describe('where a table ends in the editor syntax tree', () => {
     expect(blocksOf('> a | b\nc')).toEqual([
       { name: 'Blockquote', text: '> a | b\nc' },
       { name: 'Paragraph', text: 'a | b\nc' },
+    ]);
+  });
+});
+
+describe('a table row indented four columns', () => {
+  it('a row indented four columns ends the table and starts a code block, as in the preview', () => {
+    expect(blocksOf('| a |\n| - |\n    | b |')).toEqual([
+      { name: 'Table', text: '| a |\n| - |' },
+      { name: 'CodeBlock', text: '| b |' },
+    ]);
+  });
+
+  it('a row indented with a tab ends the table and starts a code block, as in the preview', () => {
+    expect(blocksOf('| a |\n| - |\n\t| b |')).toEqual([
+      { name: 'Table', text: '| a |\n| - |' },
+      { name: 'CodeBlock', text: '| b |' },
+    ]);
+  });
+
+  it('a row indented three columns stays a row of the table', () => {
+    expect(blocksOf('| a |\n| - |\n   | b |')).toEqual([{ name: 'Table', text: '| a |\n| - |\n   | b |' }]);
+  });
+
+  it('the lines after the code block are no rows of the table, as in the preview', () => {
+    expect(blocksOf('| a |\n| - |\n    | b |\n| c |')).toEqual([
+      { name: 'Table', text: '| a |\n| - |' },
+      { name: 'CodeBlock', text: '| b |' },
+      { name: 'Paragraph', text: '| c |' },
+    ]);
+  });
+
+  it('a row indented four columns inside a quote ends the table, as in the preview', () => {
+    expect(blocksOf('> | a |\n> | - |\n>     | b |')).toEqual([
+      { name: 'Blockquote', text: '> | a |\n> | - |\n>     | b |' },
+      { name: 'Table', text: '| a |\n> | - |' },
+      { name: 'CodeBlock', text: '| b |' },
+    ]);
+  });
+
+  it('a row indented four columns outside the quote ends the table and the quote, as in the preview', () => {
+    expect(blocksOf('> | a |\n> | - |\n    | b |')).toEqual([
+      { name: 'Blockquote', text: '> | a |\n> | - |' },
+      { name: 'Table', text: '| a |\n> | - |' },
+      { name: 'CodeBlock', text: '| b |' },
+    ]);
+  });
+
+  it('a row indented four columns past its list item text ends the table, as in the preview', () => {
+    expect(blocksOf('- | a |\n  | - |\n      | b |')).toEqual([
+      { name: 'BulletList', text: '- | a |\n  | - |\n      | b |' },
+      { name: 'Table', text: '| a |\n  | - |' },
+      { name: 'CodeBlock', text: '| b |' },
+    ]);
+  });
+
+  it('a row indented four columns but only two past its list item text stays a row of the table', () => {
+    expect(blocksOf('- | a |\n  | - |\n    | b |')).toEqual([
+      { name: 'BulletList', text: '- | a |\n  | - |\n    | b |' },
+      { name: 'Table', text: '| a |\n  | - |\n    | b |' },
     ]);
   });
 });

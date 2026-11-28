@@ -260,3 +260,41 @@ describe('a delimiter row with blanks after its last pipe', () => {
     expect(blocksOf('x\n| c |\n|---|\u00a0')).toEqual([{ name: 'Paragraph', text: 'x\n| c |\n|---|\u00a0' }]);
   });
 });
+
+describe('a delimiter row indented four columns', () => {
+  it('a delimiter row indented four columns starts no table, as in the preview', () => {
+    expect(blocksOf('| a |\n    | - |')).toEqual([{ name: 'Paragraph', text: '| a |\n    | - |' }]);
+  });
+
+  it('a delimiter row indented with a tab starts no table, as in the preview', () => {
+    expect(blocksOf('| a |\n\t| - |')).toEqual([{ name: 'Paragraph', text: '| a |\n\t| - |' }]);
+  });
+
+  it('a header row and delimiter row after the refused ones still start a table, as in the preview', () => {
+    expect(blocksOf('| a |\n    | - |\n| b |\n| - |')).toEqual([
+      { name: 'Paragraph', text: '| a |\n    | - |' },
+      { name: 'Table', text: '| b |\n| - |' },
+    ]);
+  });
+
+  it('a delimiter row indented four columns inside a quote starts no table, as in the preview', () => {
+    expect(blocksOf('> | a |\n>     | - |\n> | b |')).toEqual([
+      { name: 'Blockquote', text: '> | a |\n>     | - |\n> | b |' },
+      { name: 'Paragraph', text: '| a |\n>     | - |\n> | b |' },
+    ]);
+  });
+
+  it('a delimiter row indented four columns outside the quote starts no table, as in the preview', () => {
+    expect(blocksOf('> | a |\n    | - |')).toEqual([
+      { name: 'Blockquote', text: '> | a |\n    | - |' },
+      { name: 'Paragraph', text: '| a |\n    | - |' },
+    ]);
+  });
+
+  it('a delimiter row indented four columns past its list item text starts no table, as in the preview', () => {
+    expect(blocksOf('- | a |\n      | - |')).toEqual([
+      { name: 'BulletList', text: '- | a |\n      | - |' },
+      { name: 'Paragraph', text: '| a |\n      | - |' },
+    ]);
+  });
+});
