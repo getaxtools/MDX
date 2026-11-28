@@ -13,6 +13,8 @@ export interface DesktopShellPort {
   toggleFullScreen(): Promise<void>;
   /** The title bar and taskbar text, such as the document and workspace names. */
   setWindowTitle(title: string): Promise<void>;
+  /** Keeps the window out of screenshots, screen recordings and screen sharing, or lets it back in. */
+  setExcludedFromCapture(isExcluded: boolean): Promise<void>;
   /** Opens the operating system's language settings, where spelling languages are installed. */
   openLanguageSettings(): Promise<void>;
 }

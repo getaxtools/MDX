@@ -245,6 +245,19 @@ describe('TauriDesktopShell', () => {
     ]);
   });
 
+  it('marks the window excluded from capture through the backend, and lets it back in', async () => {
+    const calls = mockCommands({ set_window_excluded_from_capture: () => null });
+    const shell = new TauriDesktopShell();
+
+    await shell.setExcludedFromCapture(true);
+    await shell.setExcludedFromCapture(false);
+
+    expect(calls).toEqual([
+      { command: 'set_window_excluded_from_capture', args: { isExcluded: true } },
+      { command: 'set_window_excluded_from_capture', args: { isExcluded: false } },
+    ]);
+  });
+
   it('opens the language settings with a request that names no page', async () => {
     const calls = mockCommands({ open_language_settings: () => null });
 

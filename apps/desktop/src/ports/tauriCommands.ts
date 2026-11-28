@@ -221,6 +221,8 @@ export const tauriCommands = {
   readClipboardText: () => invoke<string>('read_clipboard_text'),
   toggleFullScreen: () => invoke<null>('toggle_full_screen'),
   setWindowTitle: (title: string) => invoke<null>('set_window_title', { title }),
+  setWindowExcludedFromCapture: (isExcluded: boolean) =>
+    invoke<null>('set_window_excluded_from_capture', { isExcluded }),
   pickFolder: () => invoke<DocumentLocation | null>('pick_folder'),
   listFolderContents: (folder: string) => invoke<FolderListing>('list_folder_contents', { folder }),
   findFolderDocuments: (folders: readonly string[]) =>

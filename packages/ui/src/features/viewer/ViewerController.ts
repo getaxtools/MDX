@@ -162,6 +162,7 @@ import {
 import { commandForMenuItem, type ViewerCommand } from './viewerCommands';
 import { NO_PROTECTED_DOCUMENTS, type ProtectedDocuments } from '../editing/editorSpellCheck';
 import { ProtectedNotesActions, type ProtectedNotesView } from '../protected-notes/ProtectedNotesActions';
+import { isProtectedContentShown } from '../protected-notes/protectedContentShown';
 import { ProtectedCopy } from '../protected-notes/ProtectedCopy';
 import {
   isProtectedNotesCommand,
@@ -467,6 +468,8 @@ export class ViewerController {
   private isSourceView = false;
   private shownMenuViewState = '';
   private shownWindowTitle = '';
+  private isWindowExcludedFromCapture: boolean | undefined;
+  private pendingCaptureReturn: object | undefined;
   private shownMenuShortcuts = '';
   private shownRecentFiles: ViewerState['recentFiles'] | undefined;
   private shownRecentWorkspaces = '';
@@ -2552,6 +2555,7 @@ export class ViewerController {
     this.snapshot = snapshot;
     for (const listener of this.listeners) listener(snapshot);
     this.showWindowTitle(snapshot);
+    this.showCaptureExclusion(snapshot);
   }
 
   private showWindowTitle({ activeDocument }: ViewerSnapshot): void {
@@ -2567,6 +2571,47 @@ export class ViewerController {
     if (title === this.shownWindowTitle) return;
     this.shownWindowTitle = title;
     void desktopShell?.setWindowTitle(title);
+  }
+
+  private showCaptureExclusion(snapshot: ViewerSnapshot): void {
+    if (!this.dependencies.desktopShell) return;
+    if (this.isProtectedContentShownIn(snapshot)) {
+      this.pendingCaptureReturn = undefined;
+      this.markExcludedFromCapture(true);
+      return;
+    }
+    if (this.isWindowExcludedFromCapture === false || this.pendingCaptureReturn) return;
+    const captureReturn = {};
+    this.pendingCaptureReturn = captureReturn;
+    const { afterPaint = runAfterNextFrame } = this.dependencies;
+    // The last frame with protected content can still be on screen; capture returns once it is replaced.
+    afterPaint(() =>
+      afterPaint(() => {
+        if (this.pendingCaptureReturn !== captureReturn) return;
+        this.pendingCaptureReturn = undefined;
+        if (!this.isProtectedContentShownIn(this.snapshot)) this.markExcludedFromCapture(false);
+      }),
+    );
+  }
+
+  private isProtectedContentShownIn(snapshot: ViewerSnapshot): boolean {
+    const openLocations = this.dependencies.session
+      .currentState()
+      .tabStrip.tabs()
+      .map((tab) => tab.location);
+    return isProtectedContentShown({
+      isSectionUnlocked: snapshot.protectedNotes?.state === 'unlocked',
+      activeDocument: snapshot.activeDocument,
+      openLocations,
+    });
+  }
+
+  private markExcludedFromCapture(isExcluded: boolean): void {
+    if (isExcluded === this.isWindowExcludedFromCapture) return;
+    this.isWindowExcludedFromCapture = isExcluded;
+    this.dependencies.desktopShell?.setExcludedFromCapture(isExcluded).catch(() => {
+      if (this.isWindowExcludedFromCapture === isExcluded) this.isWindowExcludedFromCapture = undefined;
+    });
   }
 }
 

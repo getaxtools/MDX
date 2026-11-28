@@ -8,6 +8,7 @@ export class InMemoryDesktopShell implements DesktopShellPort {
   isFullScreen = false;
   languageSettingsOpenings = 0;
   windowTitle = '';
+  isExcludedFromCapture = false;
   /** Paths that cannot be shown, such as ones the app was never allowed to open. */
   readonly unrevealablePaths = new Set<string>();
 
@@ -41,6 +42,11 @@ export class InMemoryDesktopShell implements DesktopShellPort {
 
   setWindowTitle(title: string): Promise<void> {
     this.windowTitle = title;
+    return Promise.resolve();
+  }
+
+  setExcludedFromCapture(isExcluded: boolean): Promise<void> {
+    this.isExcludedFromCapture = isExcluded;
     return Promise.resolve();
   }
 

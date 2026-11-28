@@ -32,6 +32,10 @@ export class TauriDesktopShell implements DesktopShellPort {
     await tauriCommands.setWindowTitle(title);
   }
 
+  async setExcludedFromCapture(isExcluded: boolean): Promise<void> {
+    await tauriCommands.setWindowExcludedFromCapture(isExcluded);
+  }
+
   async openLanguageSettings(): Promise<void> {
     await tauriCommands.openLanguageSettings();
   }

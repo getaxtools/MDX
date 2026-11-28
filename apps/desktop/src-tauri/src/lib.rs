@@ -242,6 +242,7 @@ fn with_commands(builder: Builder<Wry>) -> Builder<Wry> {
         commands::file_manager::open_language_settings,
         commands::window::toggle_full_screen,
         commands::window::set_window_title,
+        commands::window::set_window_excluded_from_capture,
         menu::update_view_menu,
         menu::update_menu_language,
         menu::update_menu_shortcuts,

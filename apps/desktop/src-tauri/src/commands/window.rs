@@ -16,6 +16,13 @@ pub fn set_window_title(title: String, window: WebviewWindow) {
     let _ = window.set_title(&displayable_title(&title));
 }
 
+/// Keeps the window out of screenshots, screen recordings and screen sharing while protected
+/// content is on it.
+#[tauri::command]
+pub fn set_window_excluded_from_capture(is_excluded: bool, window: WebviewWindow) {
+    let _ = window.set_content_protected(is_excluded);
+}
+
 /// Control characters would break the title bar; overlong titles are cut on a character boundary.
 fn displayable_title(title: &str) -> String {
     title
