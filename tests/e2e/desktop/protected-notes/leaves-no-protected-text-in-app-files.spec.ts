@@ -4,6 +4,7 @@ import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { ProtectedNotesPage } from '../../pages/ProtectedNotesPage';
+import { webviewProcessCount } from '../../support/appNetworkConnections';
 import { DesktopApp } from '../../support/DesktopApp';
 import { scanFilesForWords } from '../../support/scanFilesForWords';
 import { TestWorkspace } from '../../support/TestWorkspace';
@@ -105,6 +106,7 @@ describe('leaving no protected text in the files the app writes', () => {
       localStorage.setItem('word-scan-control', word);
     }, WEBVIEW_STORAGE_WORD);
     const wasProfileHeldWhileRunning = existsSync(join(webviewFolder, 'EBWebView', 'lockfile'));
+    const hasFoundWebViewProcessesWhileRunning = webviewProcessCount(webviewFolder) > 0;
     const hasExitedByItself = await quitApp();
     app = undefined;
     await waitForWebViewToRelease(webviewFolder, WEBVIEW_RELEASE_TIMEOUT_MS);
@@ -122,6 +124,7 @@ describe('leaving no protected text in the files the app writes', () => {
     );
 
     expect(wasProfileHeldWhileRunning).toBe(true);
+    expect(hasFoundWebViewProcessesWhileRunning).toBe(true);
     expect(hasExitedByItself).toBe(true);
     expect(protectedScan).toEqual({ filesHoldingWords: [], unreadableFiles: [] });
     expect(plainScan.filesHoldingWords.some((file) => file.endsWith('Shopping.md'))).toBe(true);

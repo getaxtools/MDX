@@ -34,15 +34,17 @@ export function outsideConnectionsOfTheApp(webviewDataFolder: string = UI_TEST_A
 /** How many WebView2 processes use the data folder, so a check of their connections is known to see them. */
 export function webviewProcessCount(webviewDataFolder: string = UI_TEST_APP_IDENTIFIER): number {
   const script = [
-    '@(Get-CimInstance Win32_Process | Where-Object {',
+    '@(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {',
     `  $_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -like '*${webviewDataFolder}*'`,
     '}).Count',
   ].join('\n');
   const output = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
     windowsHide: true,
-  });
-  return Number.parseInt(output.trim(), 10) || 0;
+  }).trim();
+  // A count that could not be read must not pass for "no processes left", which callers wait for.
+  if (!/^\d+$/.test(output)) throw new Error(`Could not count WebView2 processes: ${output}`);
+  return Number.parseInt(output, 10);
 }
 
 /**
