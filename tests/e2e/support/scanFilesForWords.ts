@@ -6,9 +6,15 @@ const RETRY_INTERVAL_MS = 250;
 const UPPER_CASE_A = 0x41;
 const UPPER_CASE_Z = 0x5a;
 const TO_LOWER_CASE = 0x20;
+/** Standard and URL-safe Base64 letters. A `+` run, unlike `{4,}`, matches millions of letters without overflowing the stack. */
+const BASE64_RUN = /[A-Za-z0-9+/_-]+/g;
+/** Four Base64 letters encode three bytes. A shorter run decodes to at most two bytes, too few to hold a word. */
+const BASE64_GROUP_LENGTH = 4;
+/** NUL bytes pad ASCII stored as UTF-16, and line breaks wrap long Base64, so both are dropped before looking for runs. */
+const BYTES_INSIDE_BASE64_TEXT = new Set([0x00, 0x0a, 0x0d]);
 
 export interface WordScan {
-  /** Files whose path or bytes hold one of the words, in UTF-8 or UTF-16. */
+  /** Files whose path or bytes hold one of the words, in UTF-8 or UTF-16 of either byte order, plain or in Base64. */
   readonly filesHoldingWords: string[];
   /** Files still locked or unreadable when the wait ran out, so their bytes were never seen. */
   readonly unreadableFiles: string[];
@@ -24,7 +30,7 @@ export async function scanFilesForWords(
   words: readonly string[],
   waitMs: number,
 ): Promise<WordScan> {
-  const patterns = words.flatMap((word) => [Buffer.from(word, 'utf8'), Buffer.from(word, 'utf16le')]);
+  const patterns = words.flatMap(encodingsOf);
   const deadline = Date.now() + waitMs;
   const filesHoldingWords: string[] = [];
   const unreadableFiles: string[] = [];
@@ -32,11 +38,16 @@ export async function scanFilesForWords(
     const bytes = await readWhenFree(path, deadline);
     if (bytes === undefined) {
       unreadableFiles.push(path);
-    } else if (holdsAny(Buffer.from(path.toLowerCase(), 'utf8'), patterns) || holdsAny(bytes, patterns)) {
+    } else if (holdsAny(textsToSearch(path, bytes), patterns)) {
       filesHoldingWords.push(path);
     }
   }
   return { filesHoldingWords, unreadableFiles };
+}
+
+function encodingsOf(word: string): Buffer[] {
+  const utf16LittleEndian = Buffer.from(word, 'utf16le');
+  return [Buffer.from(word, 'utf8'), utf16LittleEndian, Buffer.from(utf16LittleEndian).swap16()];
 }
 
 function filesUnder(folder: string): string[] {
@@ -48,7 +59,7 @@ function filesUnder(folder: string): string[] {
 async function readWhenFree(path: string, deadline: number): Promise<Buffer | undefined> {
   for (;;) {
     try {
-      return lowerCaseAscii(readFileSync(path));
+      return readFileSync(path);
     } catch {
       if (Date.now() >= deadline) return undefined;
       await delay(RETRY_INTERVAL_MS);
@@ -56,14 +67,36 @@ async function readWhenFree(path: string, deadline: number): Promise<Buffer | un
   }
 }
 
-function lowerCaseAscii(bytes: Buffer): Buffer {
-  for (let index = 0; index < bytes.length; index += 1) {
-    const byte = bytes[index] ?? 0;
-    if (byte >= UPPER_CASE_A && byte <= UPPER_CASE_Z) bytes[index] = byte + TO_LOWER_CASE;
-  }
-  return bytes;
+function* textsToSearch(path: string, bytes: Buffer): Generator<Buffer> {
+  yield Buffer.from(path, 'utf8');
+  yield bytes;
+  yield* base64DecodedRunsOf(bytes);
 }
 
-function holdsAny(bytes: Buffer, patterns: readonly Buffer[]): boolean {
-  return patterns.some((pattern) => bytes.includes(pattern));
+/** Base64 may start anywhere in a run glued to other letters, so the run is decoded from each of the first four letters. */
+function* base64DecodedRunsOf(bytes: Buffer): Generator<Buffer> {
+  const letters = Buffer.from(bytes.filter((byte) => !BYTES_INSIDE_BASE64_TEXT.has(byte)));
+  for (const [run] of letters.toString('latin1').matchAll(BASE64_RUN)) {
+    if (run.length < BASE64_GROUP_LENGTH) continue;
+    for (let offset = 0; offset < BASE64_GROUP_LENGTH; offset += 1) {
+      yield Buffer.from(run.slice(offset), 'base64');
+    }
+  }
+}
+
+function holdsAny(texts: Iterable<Buffer>, patterns: readonly Buffer[]): boolean {
+  for (const text of texts) {
+    const lowerCaseText = lowerCaseAscii(text);
+    if (patterns.some((pattern) => lowerCaseText.includes(pattern))) return true;
+  }
+  return false;
+}
+
+function lowerCaseAscii(bytes: Buffer): Buffer {
+  const lowerCaseBytes = Buffer.from(bytes);
+  for (let index = 0; index < lowerCaseBytes.length; index += 1) {
+    const byte = lowerCaseBytes[index] ?? 0;
+    if (byte >= UPPER_CASE_A && byte <= UPPER_CASE_Z) lowerCaseBytes[index] = byte + TO_LOWER_CASE;
+  }
+  return lowerCaseBytes;
 }
