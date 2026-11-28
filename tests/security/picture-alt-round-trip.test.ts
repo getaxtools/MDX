@@ -9,6 +9,9 @@ const RUNS = 300;
 const PROPERTY_TIMEOUT_MS = 60_000;
 const PICTURE_ADDRESS = 'assets/p.png';
 const OPEN_CODE_SPAN = 'see `open';
+/** The sanitizer drops an attribute whose text could end a comment or CDATA section, or close a raw-text element. */
+const SANITIZER_REFUSED_ATTRIBUTE_TEXT =
+  /((--!?|])>)|<\/(style|script|title|xmp|textarea|noscript|iframe|noembed|noframes)/i;
 
 /** Pieces of Markdown, HTML and the app's own syntax that could end a label early or mark it up. */
 const ALT_FRAGMENTS = [
@@ -46,10 +49,25 @@ const markdownRenderer = createMarkdownRenderer({
   notes: { resolveWikiLink: (target) => `${target}.md`, unresolvedDescription: 'no note yet' },
 });
 
-function picturesOf(markdown: string): HTMLImageElement[] {
+function articleOf(markdown: string): HTMLElement {
   const article = document.createElement('article');
   article.innerHTML = markdownRenderer.render(markdown).html;
-  return [...article.querySelectorAll('img')];
+  return article;
+}
+
+function picturesOf(markdown: string): HTMLImageElement[] {
+  return [...articleOf(markdown).querySelectorAll('img')];
+}
+
+function renderedLineOf(altText: string): { alts: string[]; textAround: string } {
+  const article = articleOf(`see ![${escapeAltText(altText)}](${PICTURE_ADDRESS}) end`);
+  const alts = [...article.querySelectorAll('img')].map((picture) => picture.alt);
+  return { alts, textAround: article.textContent.trim() };
+}
+
+function expectedAltOf(altText: string): string {
+  const alt = withoutBackticks(altText);
+  return SANITIZER_REFUSED_ATTRIBUTE_TEXT.test(alt) ? '' : alt;
 }
 
 function renderedAltOf(altText: string): string[] {
@@ -63,6 +81,11 @@ describe('picture alt round trip', () => {
       expect(renderedAltOf(altText)).toEqual([withoutBackticks(altText)]);
     },
   );
+
+  it('an alt the sanitizer refuses as attribute text leaves a single picture with no alt', () => {
+    expect(renderedLineOf('x]>y')).toEqual({ alts: [''], textAround: 'see  end' });
+    expect(renderedLineOf('a-->b')).toEqual({ alts: [''], textAround: 'see  end' });
+  });
 
   it('a web address in a pasted alt reads back without backslashes', () => {
     expect(renderedAltOf('see https://example.com/a_b*c=d here')).toEqual([
@@ -86,7 +109,7 @@ describe('picture alt round trip', () => {
 
       fc.assert(
         fc.property(altText, (alt) => {
-          expect(renderedAltOf(alt)).toEqual([withoutBackticks(alt)]);
+          expect(renderedLineOf(alt)).toEqual({ alts: [expectedAltOf(alt)], textAround: 'see  end' });
           expect(withoutBackticks(alt).replaceAll(' ', '')).toBe(alt.replaceAll(/[ `]/g, ''));
         }),
         { numRuns: RUNS },
