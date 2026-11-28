@@ -2,6 +2,7 @@
 const CHARACTERS_TO_ENCODE = /[ ()<>#%]/g;
 const FILE_EXTENSION = /\.[^./\\]+$/;
 const NAME_SEPARATORS = /[-_]+/g;
+const ALT_TEXT_SPECIAL_CHARACTERS = /[\\[\]`&$]/g;
 const TWO_DIGITS = 2;
 const HEXADECIMAL = 16;
 
@@ -22,7 +23,8 @@ export function altTextOf(fileName: string): string {
 
 export function imageMarkdown(relativePath: string): string {
   const fileName = relativePath.split('/').at(-1) ?? relativePath;
-  return `![${altTextOf(fileName)}](${attachmentLinkTarget(relativePath)})`;
+  const altText = altTextOf(fileName).replace(ALT_TEXT_SPECIAL_CHARACTERS, String.raw`\$&`);
+  return `![${altText}](${attachmentLinkTarget(relativePath)})`;
 }
 
 /** A pasted picture has no name, so it is named after the document and the local time. */
