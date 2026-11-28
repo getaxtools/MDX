@@ -5,7 +5,7 @@ use std::sync::Arc;
 use percent_encoding::percent_decode_str;
 use tauri::http::{Request, Response, StatusCode, header};
 
-use crate::documents::{DocumentAccessList, locate_document};
+use crate::documents::{DocumentAccessList, is_reserved_device_name, locate_document};
 
 pub const IMAGE_PROTOCOL: &str = "mdx-image";
 /// The largest picture the preview shows; pictures added to a document keep to it too.
@@ -73,9 +73,11 @@ fn is_relative_reference(reference: &str) -> bool {
         && !reference.contains(['\0', ':'])
         && !relative.is_absolute()
         && !relative.has_root()
-        && !relative
-            .components()
-            .any(|component| matches!(component, Component::Prefix(_)))
+        && !relative.components().any(|component| match component {
+            Component::Prefix(_) => true,
+            Component::Normal(name) => name.to_str().is_some_and(is_reserved_device_name),
+            _ => false,
+        })
 }
 
 fn content_type_of(path: &Path) -> Option<&'static str> {
@@ -268,6 +270,45 @@ mod tests {
         assert_eq!(image_path_for(&document, "x.png%3Ahidden.png"), None);
         assert_eq!(image_path_for(&document, "x%00.png"), None);
         assert_eq!(image_path_for(&document, "%FF.png"), None);
+    }
+
+    #[test]
+    fn refuses_a_picture_named_after_a_windows_device() {
+        let document = Path::new("docs").join("guide.md");
+
+        for source in [
+            "CON.png",
+            "com1.png",
+            "images/LPT1.jpg",
+            "nul%20.png",
+            "AUX.tar.png",
+            "PRN/diagram.png",
+            "COM%C2%B9.png",
+            "LPT%C2%B2.jpg",
+            "%43ON.png",
+            "CON..png",
+            "COM1%20.png",
+        ] {
+            assert_eq!(image_path_for(&document, source), None, "{source:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_device_name_after_a_backslash() {
+        let document = Path::new(r"C:\Docs\guide.md");
+
+        assert_eq!(image_path_for(document, r"images\LPT1.jpg"), None);
+        assert_eq!(image_path_for(document, "images%5CCOM2.png"), None);
+    }
+
+    #[test]
+    fn serves_a_picture_whose_name_only_starts_like_a_device() {
+        let document = Path::new("docs").join("guide.md");
+
+        for source in ["console.png", "com10.png", "images/nullable.png"] {
+            assert!(image_path_for(&document, source).is_some(), "{source:?}");
+        }
     }
 
     #[cfg(windows)]
