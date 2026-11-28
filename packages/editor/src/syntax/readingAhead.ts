@@ -38,6 +38,28 @@ export const READING_AHEAD: MarkdownConfig = {
   }),
 };
 
+const resultsOfParses = new WeakMap<ParseInput, Map<object, Map<string, unknown>>>();
+
+/**
+ * What a parser read ahead in the parse that is running, kept for that parse alone, whose text does
+ * not change while it runs. Each owner keeps its own results.
+ */
+export function resultsKeptForRunningParse<Result>(owner: object): Map<string, Result> {
+  const input = inputOfRunningParse;
+  if (!input) return new Map();
+  let resultsOfOwners = resultsOfParses.get(input);
+  if (!resultsOfOwners) {
+    resultsOfOwners = new Map();
+    resultsOfParses.set(input, resultsOfOwners);
+  }
+  let results = resultsOfOwners.get(owner);
+  if (!results) {
+    results = new Map();
+    resultsOfOwners.set(owner, results);
+  }
+  return results as Map<string, Result>;
+}
+
 /** The lines after the current one, read only as far as the caller goes. */
 export function linesAfter(context: BlockContext, line: Line): Generator<DocumentLine, void, undefined> {
   return linesFrom(context.lineStart + line.text.length + 1);

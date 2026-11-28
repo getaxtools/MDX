@@ -6,7 +6,7 @@ import {
   enclosingQuoteCount,
   quoteMarkersOf,
 } from './quoteRegion';
-import { linesAfter, linesFrom, type DocumentLine } from './readingAhead';
+import { linesFrom, resultsKeptForRunningParse, type DocumentLine } from './readingAhead';
 
 const DOLLAR = '$';
 const DOLLAR_CODE = DOLLAR.charCodeAt(0);
@@ -110,40 +110,72 @@ function displayMathClosing(
   if (!line.text.startsWith(DISPLAY_DELIMITER, line.pos)) return undefined;
   const afterOpening = line.text.slice(line.pos + DISPLAY_DELIMITER.length);
   if (afterOpening.trimEnd().endsWith(DISPLAY_DELIMITER)) return closingIn(context.lineStart, line.text);
-  return closingLineAfter(context, line, quotesHoldingMath);
+  return closingInQuotes(lineStartAfter(context.lineStart, line.text), quotesHoldingMath);
 }
 
 /**
- * Like the preview, the search runs to the end of the document, or to the end of the quote that holds
- * the math, a quote line without markers counting as the preview counts it.
+ * Like the preview, the search runs to the end of the document, or to the end of the quotes that hold
+ * the math, a quote line without markers counting as the preview counts it. Only an empty line of the
+ * holding quotes themselves ends them at the next line without markers; a nested quote's does not.
+ *
+ * Searches from different lines meet the same lines again, and a lazy `$$` line starts a search of its
+ * own, so each line keeps its result for the parse: a document that never closes its math is read
+ * once per quote level, not once per line.
  */
-function closingLineAfter(
-  context: BlockContext,
-  line: Line,
-  quotesHoldingMath: number,
-): ClosingLine | undefined {
+function closingInQuotes(lineStart: number, quoteCount: number): ClosingLine | undefined {
+  const results = resultsKeptForRunningParse<ClosingLine | null>(closingInQuotes);
+  const searchedFrom: string[] = [];
+  let closing: ClosingLine | null = null;
   let isAfterEmptyQuoteLine = false;
-  for (const next of linesAfter(context, line)) {
-    const markers = quoteMarkersOf(next.text);
-    const content = next.text.slice(markers.length);
-    if (markers.count < quotesHoldingMath && !continuesQuote(next, content, isAfterEmptyQuoteLine))
-      return undefined;
-    if (next.text.trimEnd().endsWith(DISPLAY_DELIMITER)) return closingIn(next.from, next.text);
-    isAfterEmptyQuoteLine = content.trim() === '';
+  for (const next of linesFrom(lineStart)) {
+    const key = [next.from, quoteCount, isAfterEmptyQuoteLine].join(' ');
+    const known = results.get(key);
+    if (known !== undefined) {
+      closing = known;
+      break;
+    }
+    searchedFrom.push(key);
+    const step = searchStepAt(next, quoteCount, isAfterEmptyQuoteLine);
+    if (step.isEnd) {
+      closing = step.closing;
+      break;
+    }
+    isAfterEmptyQuoteLine = step.isEmptyQuoteLine;
   }
-  return undefined;
+  for (const key of searchedFrom) results.set(key, closing);
+  return closing ?? undefined;
 }
 
-/** A `$$` line that opens display math of its own ends the quote instead of continuing it. */
+type SearchStep =
+  | { readonly isEnd: true; readonly closing: ClosingLine | null }
+  | { readonly isEnd: false; readonly isEmptyQuoteLine: boolean };
+
+function searchStepAt(next: DocumentLine, quoteCount: number, isAfterEmptyQuoteLine: boolean): SearchStep {
+  const markers = quoteMarkersOf(next.text);
+  const content = next.text.slice(markers.length);
+  if (markers.count < quoteCount && !continuesQuote(next, content, isAfterEmptyQuoteLine)) {
+    return { isEnd: true, closing: null };
+  }
+  if (next.text.trimEnd().endsWith(DISPLAY_DELIMITER)) {
+    return { isEnd: true, closing: closingIn(next.from, next.text) };
+  }
+  return { isEnd: false, isEmptyQuoteLine: markers.count === quoteCount && content.trim() === '' };
+}
+
+/**
+ * A `$$` line that opens display math of its own ends the quote instead of continuing it, as in the
+ * preview, which looks for that math's closing line only within the quotes the line itself continues.
+ */
 function continuesQuote(next: DocumentLine, content: string, isAfterEmptyQuoteLine: boolean): boolean {
   if (!continuesQuoteLazily(content, isAfterEmptyQuoteLine)) return false;
   const opening = /^ {0,3}\$\$/.exec(content);
   if (!opening) return true;
   if (content.slice(opening[0].length).trimEnd().endsWith(DISPLAY_DELIMITER)) return false;
-  for (const later of linesFrom(next.from + next.text.length + 1)) {
-    if (later.text.trimEnd().endsWith(DISPLAY_DELIMITER)) return false;
-  }
-  return true;
+  return closingInQuotes(lineStartAfter(next.from, next.text), quoteMarkersOf(next.text).count) === undefined;
+}
+
+function lineStartAfter(lineStart: number, lineText: string): number {
+  return lineStart + lineText.length + 1;
 }
 
 function closingIn(lineStart: number, lineText: string): ClosingLine {

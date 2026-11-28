@@ -18,6 +18,8 @@ const PARSE_TIMEOUT_MS = 5000;
 /** The property parses and renders a hundred documents, which takes longer than one test usually may on a busy machine. */
 const PROPERTY_TEST_TIMEOUT_MS = 30_000;
 const MATH_NODES = new Set(['InlineMath', 'DisplayMath']);
+/** Searching again from every line took seconds or more on such a document; one pass per quote level takes milliseconds. */
+const UNCLOSED_MATH_PARSE_BUDGET_MS = 2000;
 
 /** The editor holds every line break as `
 `, so positions in the tree are positions in its text. */
@@ -211,10 +213,36 @@ describe('the editor and the preview', () => {
     },
   );
 
+  it.each([
+    ['an empty line of a nested quote', '> $$\n> > \n$$'],
+    ['a nested quote line with only its marker', '> $$\n> >\n$$'],
+    ['an empty line of a deeper nested quote', '> > $$\n> > >\n> $$'],
+  ])('display math in a quote closes on a line without its marker after %s, as in the preview', (_, doc) => {
+    expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+  });
+
+  it('a lazy line opening display math continues the quote when the math would close only outside it, as in the preview', () => {
+    const doc = '> > $$\n> $$\n- $$';
+
+    expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+  });
+
   it('display math in a quote closes on a backtick run that is not a fence, as in the preview', () => {
     const doc = '> $$\n```x`$$';
 
     expect(editorMathOf(doc)).toEqual(previewMathOf(doc));
+  });
+
+  it('nested quotes full of display math that never closes parse quickly, finding the math the preview finds', () => {
+    const lazyOpenings = ['> > > $$a', '> > $$b', '> $$c', '$$d'];
+    const doc = ['> > > > $$', ...Array.from({ length: 100 }, () => lazyOpenings).flat()].join('\n');
+
+    const startedAt = performance.now();
+    const found = editorMathOf(doc);
+    const elapsedMs = performance.now() - startedAt;
+
+    expect(elapsedMs).toBeLessThan(UNCLOSED_MATH_PARSE_BUDGET_MS);
+    expect(found).toEqual(previewMathOf(doc));
   });
 
   it(
