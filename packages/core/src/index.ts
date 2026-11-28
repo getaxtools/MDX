@@ -152,6 +152,7 @@ export {
 export {
   altTextOf,
   attachmentLinkTarget,
+  escapeAltText,
   imageMarkdown,
   pastedImageName,
 } from './attachments/attachmentLinks';

@@ -48,4 +48,50 @@ describe('picture insertion', () => {
     ).toBeUndefined();
     expect(remotePictureMarkdown('<p>Just text</p>', parse)).toBeUndefined();
   });
+
+  it("escapes a pasted picture's alt text, so it cannot end the link early or start code or math", () => {
+    const html = '<img src="https://example.com/a.png" alt="part ]2 [draft `x` $5 Q&amp;amp;A \\">';
+
+    expect(remotePictureMarkdown(html, parse)).toBe(
+      String.raw`![part \]2 \[draft \`x\` \$5 Q\&amp;A \\](https://example.com/a.png)`,
+    );
+  });
+
+  it("keeps a pasted picture's alt text on one line, so a blank line cannot end the paragraph", () => {
+    const html = '<img src="https://example.com/a.png" alt="  First\n\nSecond\tline ">';
+
+    expect(remotePictureMarkdown(html, parse)).toBe('![First Second line](https://example.com/a.png)');
+  });
+
+  it("escapes parentheses in a pasted picture's address, so they cannot end the link early", () => {
+    const html = '<img src="https://example.com/chart(1).png?x=a)b" alt="Chart">';
+
+    expect(remotePictureMarkdown(html, parse)).toBe(
+      String.raw`![Chart](https://example.com/chart\(1\).png?x=a\)b)`,
+    );
+  });
+
+  it("keeps an ampersand and a dollar sign in a pasted picture's address as written", () => {
+    const html = '<img src="https://example.com/$x.png?w=1&amp;copy=2" alt="">';
+
+    expect(remotePictureMarkdown(html, parse)).toBe(String.raw`![](https://example.com/\$x.png?w=1\&copy=2)`);
+  });
+
+  it("escapes a backslash in a pasted picture's address, so it cannot escape what follows", () => {
+    const html = String.raw`<img src="https://example.com/a.png?q=a\(b" alt="">`;
+
+    expect(remotePictureMarkdown(html, parse)).toBe(String.raw`![](https://example.com/a.png?q=a\\\(b)`);
+  });
+
+  it("encodes spaces, angle brackets and backticks in a pasted picture's address", () => {
+    const html = '<img src="https://example.com/a b.png?q=<c>`d`" alt="">';
+
+    expect(remotePictureMarkdown(html, parse)).toBe('![](https://example.com/a%20b.png?q=%3Cc%3E%60d%60)');
+  });
+
+  it('a picture whose address is not a web address is left to the normal paste', () => {
+    expect(remotePictureMarkdown('<img src="https://" alt="x">', parse)).toBeUndefined();
+    expect(remotePictureMarkdown('<img src="javascript:alert(1)" alt="x">', parse)).toBeUndefined();
+    expect(remotePictureMarkdown('<img src="file:///C:/a.png" alt="x">', parse)).toBeUndefined();
+  });
 });

@@ -21,10 +21,14 @@ export function altTextOf(fileName: string): string {
   return fileName.replace(FILE_EXTENSION, '').replace(NAME_SEPARATORS, ' ').trim();
 }
 
+/** Alt text that reads back as written: it cannot end the link early or start code, math or an entity. */
+export function escapeAltText(altText: string): string {
+  return altText.replace(ALT_TEXT_SPECIAL_CHARACTERS, String.raw`\$&`);
+}
+
 export function imageMarkdown(relativePath: string): string {
   const fileName = relativePath.split('/').at(-1) ?? relativePath;
-  const altText = altTextOf(fileName).replace(ALT_TEXT_SPECIAL_CHARACTERS, String.raw`\$&`);
-  return `![${altText}](${attachmentLinkTarget(relativePath)})`;
+  return `![${escapeAltText(altTextOf(fileName))}](${attachmentLinkTarget(relativePath)})`;
 }
 
 /** A pasted picture has no name, so it is named after the document and the local time. */
