@@ -393,6 +393,15 @@ const PROTECTED_NOTES_SETTINGS: readonly SettingDefinition[] = [
     commandFor: (minutes) =>
       isProtectedIdleLockMinutes(minutes) ? { kind: 'setProtectedIdleLockMinutes', minutes } : undefined,
   },
+  {
+    id: 'protectedHiddenFromCapture',
+    kind: 'toggle',
+    section: 'protectedNotes',
+    labelKey: 'settings.protectedHiddenFromCapture.label',
+    descriptionKey: 'settings.protectedHiddenFromCapture.description',
+    isOnIn: (settings) => settings.isProtectedContentHiddenFromCapture,
+    toggleCommand: { kind: 'toggleProtectedContentHiddenFromCapture' },
+  },
 ];
 
 const ctrlWheelSetting: ChoiceSetting = {

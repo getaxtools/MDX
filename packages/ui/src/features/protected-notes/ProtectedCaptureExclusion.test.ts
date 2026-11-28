@@ -89,6 +89,8 @@ async function startInLockedJournal() {
     controller.execute({ kind: 'unlockProtectedSection', password: PASSWORD, shouldRemember: false });
   const openBankDetails = () => controller.execute({ kind: 'openProtectedNote', noteId: bankId });
   const lock = () => controller.execute({ kind: 'lockProtectedNotes' });
+  const toggleHidingFromCapture = () =>
+    controller.execute({ kind: 'toggleProtectedContentHiddenFromCapture' });
   return {
     controller,
     desktopShell,
@@ -97,6 +99,7 @@ async function startInLockedJournal() {
     paintNextFrame,
     unlock,
     lock,
+    toggleHidingFromCapture,
     openBankDetails,
   };
 }
@@ -192,6 +195,44 @@ describe('excluding the window from screen capture', () => {
     paintNextFrame();
 
     expect(desktopShell.isExcludedFromCapture).toBe(false);
+  });
+
+  it('leaves the window in screen capture while hiding protected notes from capture is turned off', async () => {
+    const { desktopShell, unlock, toggleHidingFromCapture, openBankDetails } = await startInLockedJournal();
+    await toggleHidingFromCapture();
+
+    await unlock();
+    await openBankDetails();
+
+    expect(desktopShell.isExcludedFromCapture).toBe(false);
+    expect(desktopShell.captureRequests).toEqual([]);
+  });
+
+  it('lets the window back into screen capture once hiding is turned off while a protected note shows', async () => {
+    const { desktopShell, paintNextFrame, unlock, toggleHidingFromCapture, openBankDetails } =
+      await startInLockedJournal();
+    await unlock();
+    await openBankDetails();
+
+    await toggleHidingFromCapture();
+    paintNextFrame();
+    paintNextFrame();
+
+    expect(desktopShell.isExcludedFromCapture).toBe(false);
+    expect(desktopShell.captureRequests).toEqual([true, false]);
+  });
+
+  it('takes the window out of screen capture at once when hiding is turned back on', async () => {
+    const { desktopShell, paintNextFrame, unlock, toggleHidingFromCapture } = await startInLockedJournal();
+    await unlock();
+    await toggleHidingFromCapture();
+    paintNextFrame();
+    paintNextFrame();
+
+    await toggleHidingFromCapture();
+
+    expect(desktopShell.isExcludedFromCapture).toBe(true);
+    expect(desktopShell.captureRequests).toEqual([true, false, true]);
   });
 
   it('asks again to mark the window after an attempt that failed', async () => {

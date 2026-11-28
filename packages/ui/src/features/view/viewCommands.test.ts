@@ -40,6 +40,7 @@ describe('view commands', () => {
       automaticInjectionCheck: 'agentContext',
       ctrlWheelAction: 'moveBetweenFiles',
       protectedIdleLockMinutes: 10,
+      isProtectedContentHiddenFromCapture: true,
     });
     expect(applyViewCommand(withoutSidebar, { kind: 'resetZoom' }).zoomPercent).toBe(100);
     expect(applyViewCommand(withoutSidebar, { kind: 'zoomOut' }).zoomPercent).toBe(100);
@@ -160,6 +161,16 @@ describe('view commands', () => {
     );
 
     expect(kept).toEqual([10, 10, 10, 10]);
+  });
+
+  it('turns keeping protected content out of screen capture off and on again', () => {
+    const shownToCapture = applyViewCommand(DEFAULT_VIEW_SETTINGS, {
+      kind: 'toggleProtectedContentHiddenFromCapture',
+    });
+    const hiddenAgain = applyViewCommand(shownToCapture, { kind: 'toggleProtectedContentHiddenFromCapture' });
+
+    expect(shownToCapture.isProtectedContentHiddenFromCapture).toBe(false);
+    expect(hiddenAgain.isProtectedContentHiddenFromCapture).toBe(true);
   });
 
   it('asks before updating note links until asking is turned off', () => {

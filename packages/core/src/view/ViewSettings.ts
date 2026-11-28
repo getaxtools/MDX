@@ -64,6 +64,8 @@ export interface ViewSettings {
   readonly automaticInjectionCheck: AutomaticInjectionCheck;
   readonly ctrlWheelAction: CtrlWheelAction;
   readonly protectedIdleLockMinutes: ProtectedIdleLockMinutes;
+  /** While protected content is on screen, screenshots, recordings and screen sharing leave the window out. */
+  readonly isProtectedContentHiddenFromCapture: boolean;
 }
 
 export const THEME_PREFERENCES: readonly ThemePreference[] = [
@@ -159,6 +161,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   automaticInjectionCheck: 'agentContext',
   ctrlWheelAction: 'moveBetweenFiles',
   protectedIdleLockMinutes: DEFAULT_PROTECTED_IDLE_LOCK_MINUTES,
+  isProtectedContentHiddenFromCapture: true,
 };
 
 export const VIEW_SETTING_FIELDS: ReadonlySet<string> = new Set(Object.keys(DEFAULT_VIEW_SETTINGS));
@@ -301,9 +304,10 @@ type FeatureSettings = KindSwitcherSettings &
     | 'automaticInjectionCheck'
     | 'ctrlWheelAction'
     | 'protectedIdleLockMinutes'
+    | 'isProtectedContentHiddenFromCapture'
   >;
 
-/** The settings of the control wheel, editing, notes, the injection check, Ctrl with the wheel and the idle lock. */
+/** The settings of the control wheel, editing, notes, the injection check, Ctrl with the wheel and protected notes. */
 function parseFeatureSettings(saved: Record<string, unknown>): FeatureSettings {
   return {
     ...parseKindSwitcherSettings(saved),
@@ -312,6 +316,7 @@ function parseFeatureSettings(saved: Record<string, unknown>): FeatureSettings {
     ...parseInjectionCheckSettings(saved),
     ...parseCtrlWheelSetting(saved),
     protectedIdleLockMinutes: parseProtectedIdleLockMinutes(saved.protectedIdleLockMinutes),
+    isProtectedContentHiddenFromCapture: saved.isProtectedContentHiddenFromCapture !== false,
   };
 }
 

@@ -312,6 +312,21 @@ describe('SettingsDialog', () => {
       await userEvent.click(neverBox());
       expect(onCommand).toHaveBeenCalledWith({ kind: 'setProtectedIdleLockMinutes', minutes: 10 });
     });
+
+    it('hiding protected notes from screen capture is on by default and turned off with its checkbox', async () => {
+      const { onCommand } = renderSettings();
+      const hiddenFromCapture = section().getByRole<HTMLInputElement>('checkbox', {
+        name: 'Hide protected notes from screen capture',
+      });
+
+      expect(hiddenFromCapture.checked).toBe(true);
+      await userEvent.click(hiddenFromCapture);
+
+      expect(hiddenFromCapture.getAttribute('aria-describedby')).toBe(
+        'setting-protectedHiddenFromCapture-description',
+      );
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'toggleProtectedContentHiddenFromCapture' });
+    });
   });
 
   it('closes with Escape', async () => {

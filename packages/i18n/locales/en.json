@@ -1570,5 +1570,7 @@
   "settings.protectedIdleLock.label": "Minutes without input before locking",
   "settings.protectedIdleLock.description": "Unlocked protected notes lock after this many minutes with no input in MDX, from 1 to 120.",
   "settings.protectedIdleLock.never": "Never lock when idle",
+  "settings.protectedHiddenFromCapture.label": "Hide protected notes from screen capture",
+  "settings.protectedHiddenFromCapture.description": "While protected notes are on screen, screenshots, recordings and screen sharing leave the MDX window out.",
   "help.shortcuts.altGrLayouts": "On keyboard layouts where AltGr types letters, a Ctrl+Alt shortcut such as Ctrl+Alt+L may type a letter instead. Lock protected notes with their Lock button or the command palette then."
 }

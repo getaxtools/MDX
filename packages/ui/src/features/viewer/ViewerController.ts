@@ -2575,7 +2575,7 @@ export class ViewerController {
 
   private showCaptureExclusion(snapshot: ViewerSnapshot): void {
     if (!this.dependencies.desktopShell) return;
-    if (this.isProtectedContentShownIn(snapshot)) {
+    if (this.isHiddenFromCaptureIn(snapshot)) {
       this.pendingCaptureReturn = undefined;
       this.markExcludedFromCapture(true);
       return;
@@ -2589,9 +2589,14 @@ export class ViewerController {
       afterPaint(() => {
         if (this.pendingCaptureReturn !== captureReturn) return;
         this.pendingCaptureReturn = undefined;
-        if (!this.isProtectedContentShownIn(this.snapshot)) this.markExcludedFromCapture(false);
+        if (!this.isHiddenFromCaptureIn(this.snapshot)) this.markExcludedFromCapture(false);
       }),
     );
+  }
+
+  private isHiddenFromCaptureIn(snapshot: ViewerSnapshot): boolean {
+    const { viewSettings } = this.dependencies.session.currentState();
+    return viewSettings.isProtectedContentHiddenFromCapture && this.isProtectedContentShownIn(snapshot);
   }
 
   private isProtectedContentShownIn(snapshot: ViewerSnapshot): boolean {

@@ -99,6 +99,7 @@ describe.each(PROFILE_VERSIONS)('the frozen %s profile', (version) => {
     const restored = await storage.restore();
 
     expect(restored.viewSettings.protectedIdleLockMinutes).toBe(10);
+    expect(restored.viewSettings.isProtectedContentHiddenFromCapture).toBe(true);
   });
 
   it('moves the earlier state into the default workspace and leaves the earlier file as it was', async () => {

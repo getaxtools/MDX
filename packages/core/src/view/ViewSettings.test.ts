@@ -55,6 +55,7 @@ describe('view settings', () => {
       automaticInjectionCheck: 'agentContext',
       ctrlWheelAction: 'moveBetweenFiles',
       protectedIdleLockMinutes: 10,
+      isProtectedContentHiddenFromCapture: true,
     });
   });
 
@@ -123,6 +124,7 @@ describe('view settings', () => {
       automaticInjectionCheck: 'off',
       ctrlWheelAction: 'zoom',
       protectedIdleLockMinutes: 45,
+      isProtectedContentHiddenFromCapture: false,
     };
 
     expect(parseViewSettings(saved)).toEqual(saved);
@@ -199,6 +201,25 @@ describe('view settings', () => {
       );
 
       expect(parseViewSettings(saved).protectedIdleLockMinutes).toBe('never');
+    });
+  });
+
+  describe('keeping protected content out of screen capture', () => {
+    it('only a saved false turns it off', () => {
+      const restored = [false, true, undefined, 'false', 0, null].map(
+        (isProtectedContentHiddenFromCapture) =>
+          parseViewSettings({ isProtectedContentHiddenFromCapture }).isProtectedContentHiddenFromCapture,
+      );
+
+      expect(restored).toEqual([false, true, true, true, true, true]);
+    });
+
+    it('the setting survives a restart', () => {
+      const saved: unknown = JSON.parse(
+        JSON.stringify({ ...DEFAULT_VIEW_SETTINGS, isProtectedContentHiddenFromCapture: false }),
+      );
+
+      expect(parseViewSettings(saved).isProtectedContentHiddenFromCapture).toBe(false);
     });
   });
 

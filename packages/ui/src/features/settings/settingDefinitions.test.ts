@@ -135,6 +135,27 @@ describe('matchingSettings', () => {
     expect(found('never')).toContain('protectedIdleLock');
   });
 
+  it('keeping protected content out of screen capture is a protected notes toggle, on by default', () => {
+    const hiddenFromCapture = settingWithId('protectedHiddenFromCapture');
+    if (hiddenFromCapture.kind !== 'toggle' || !isViewCommand(hiddenFromCapture.toggleCommand)) {
+      throw new Error('protectedHiddenFromCapture');
+    }
+
+    const turnedOff = applyViewCommand(DEFAULT_VIEW_SETTINGS, hiddenFromCapture.toggleCommand);
+
+    expect(hiddenFromCapture.section).toBe('protectedNotes');
+    expect(hiddenFromCapture.isOnIn(DEFAULT_VIEW_SETTINGS)).toBe(true);
+    expect(hiddenFromCapture.isOnIn(turnedOff)).toBe(false);
+  });
+
+  it('finds keeping protected content out of capture by searching for screenshot, capture or sharing', () => {
+    const found = (query: string) => matchingSettings(query, translator).map((setting) => setting.id);
+
+    expect(found('screenshot')).toContain('protectedHiddenFromCapture');
+    expect(found('capture')).toContain('protectedHiddenFromCapture');
+    expect(found('sharing')).toContain('protectedHiddenFromCapture');
+  });
+
   it('lists every setting for an empty query', () => {
     expect(idsFor('  ')).toHaveLength(SETTING_DEFINITIONS.length);
   });
