@@ -5,7 +5,10 @@ import {
   escapeAltText,
   imageMarkdown,
   pastedImageName,
+  withoutBackticks,
 } from './attachmentLinks';
+
+const LONG_SPACE_RUN = 300_000;
 
 describe('attachment links', () => {
   it('space becomes %20', () => {
@@ -56,6 +59,28 @@ describe('attachment links', () => {
 
   it('drops backticks from the alt text, so they cannot close a code span opened earlier in the paragraph', () => {
     expect(imageMarkdown('assets/a`b ``c``.png')).toBe('![ab c](assets/a%60b%20%60%60c%60%60.png)');
+  });
+
+  it('keeps one space where a dropped backtick stood between words', () => {
+    expect(withoutBackticks('run ` now')).toBe('run now');
+    expect(withoutBackticks('run `` ` now')).toBe('run now');
+    expect(withoutBackticks('run `npm test` now')).toBe('run npm test now');
+  });
+
+  it('leaves no space where a dropped backtick stood inside a word or at an end', () => {
+    expect(withoutBackticks('a`b')).toBe('ab');
+    expect(withoutBackticks('` run `')).toBe('run');
+    expect(withoutBackticks('``c``')).toBe('c');
+  });
+
+  it('keeps spaces that stand away from backticks as written', () => {
+    expect(withoutBackticks(' a  b ')).toBe(' a  b ');
+  });
+
+  it('reads a very long run of spaces in one pass', () => {
+    const longSpaces = ' '.repeat(LONG_SPACE_RUN);
+
+    expect(withoutBackticks(`a${longSpaces}b \` c`)).toBe(`a${longSpaces}b c`);
   });
 
   it('escapes an ampersand in the alt text, so an entity name in a file name stays as written', () => {

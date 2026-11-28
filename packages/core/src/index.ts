@@ -155,6 +155,7 @@ export {
   escapeAltText,
   imageMarkdown,
   pastedImageName,
+  withoutBackticks,
 } from './attachments/attachmentLinks';
 export {
   clearWordGoal,

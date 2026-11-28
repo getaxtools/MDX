@@ -1,4 +1,4 @@
-import { escapeAltText, imageMarkdown, pastedImageName } from '@mdx/core';
+import { escapeAltText, imageMarkdown, pastedImageName, withoutBackticks } from '@mdx/core';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -52,10 +52,6 @@ function picturesOf(markdown: string): HTMLImageElement[] {
   return [...article.querySelectorAll('img')];
 }
 
-function withoutBackticks(altText: string): string {
-  return altText.replaceAll('`', '');
-}
-
 function renderedAltOf(altText: string): string[] {
   return picturesOf(`see ![${escapeAltText(altText)}](${PICTURE_ADDRESS}) end`).map((picture) => picture.alt);
 }
@@ -91,6 +87,7 @@ describe('picture alt round trip', () => {
       fc.assert(
         fc.property(altText, (alt) => {
           expect(renderedAltOf(alt)).toEqual([withoutBackticks(alt)]);
+          expect(withoutBackticks(alt).replaceAll(' ', '')).toBe(alt.replaceAll(/[ `]/g, ''));
         }),
         { numRuns: RUNS },
       );

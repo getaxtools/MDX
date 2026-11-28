@@ -6,7 +6,7 @@ const CHARACTERS_TO_ENCODE = /[ ()<>#%&$`]/g;
 const FILE_EXTENSION = /\.[^./\\]+$/;
 const NAME_SEPARATORS = /[-_]+/g;
 const ALT_TEXT_SPECIAL_CHARACTERS = /[\\[\]&$*_~^=<|:]/g;
-const BACKTICK = /`/g;
+const SPACES_AND_BACKTICKS = /[ `]+/g;
 const TWO_DIGITS = 2;
 const HEXADECIMAL = 16;
 
@@ -31,7 +31,16 @@ export function altTextOf(fileName: string): string {
  * not escaped, because a backslash does not stop one closing a code span opened earlier in the paragraph.
  */
 export function escapeAltText(altText: string): string {
-  return altText.replace(BACKTICK, '').replace(ALT_TEXT_SPECIAL_CHARACTERS, String.raw`\$&`);
+  return withoutBackticks(altText).replace(ALT_TEXT_SPECIAL_CHARACTERS, String.raw`\$&`);
+}
+
+/** Alt text with its backticks left out, keeping one space where they stood between words. */
+export function withoutBackticks(altText: string): string {
+  return altText.replace(SPACES_AND_BACKTICKS, (run, offset: number) => {
+    if (!run.includes('`')) return run;
+    const isAtAnEnd = offset === 0 || offset + run.length === altText.length;
+    return run.includes(' ') && !isAtAnEnd ? ' ' : '';
+  });
 }
 
 export function imageMarkdown(relativePath: string): string {
