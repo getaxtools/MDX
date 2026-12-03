@@ -67,3 +67,8 @@ export function kindDescriptionOf(kindId: WorkspaceKindId, translator: Translato
 export function kindColourOf(kindId: WorkspaceKindId): string {
   return `var(${KIND_COLOUR_TOKENS[kindId]})`;
 }
+
+/** The kind's text colour as a CSS value that follows the current theme. */
+export function kindTextColourOf(kindId: WorkspaceKindId): string {
+  return `var(${KIND_TEXT_COLOUR_TOKENS[kindId]})`;
+}

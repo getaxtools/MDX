@@ -283,6 +283,18 @@ describe('WorkspaceKindsPage', () => {
     expect(within(specViewer).getByRole('button', { name: 'Spec viewer' })).toHaveProperty('disabled', true);
   });
 
+  it('contrast theme marks the active card without colour', () => {
+    renderPage(ALL_KINDS_ON);
+
+    const checkedStatuses = screen
+      .getAllByRole('listitem')
+      .filter((card) => card.querySelector('.status svg') !== null)
+      .map((card) => card.getAttribute('aria-labelledby'));
+
+    expect(checkedStatuses).toEqual(['kind-card-markdownViewer-name']);
+    expect(within(cardOf('Markdown viewer')).getByText('Active')).toBeTruthy();
+  });
+
   it('opens Settings', async () => {
     const { onCommand } = renderPage(ALL_KINDS_ON);
 

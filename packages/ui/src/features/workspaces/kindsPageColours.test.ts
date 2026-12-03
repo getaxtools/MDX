@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WORKSPACE_KINDS } from '@mdx/core';
 import { describe, expect, it } from 'vitest';
-import { contrastRatio, rgbOf } from '../../tokens/contrastRatio';
+import { contrastRatio, laidOver, rgbOf } from '../../tokens/contrastRatio';
 import { APP_THEMES, ThemeTokenSheet, type AppTheme } from '../../tokens/ThemeTokenSheet';
 import { KIND_COLOUR_TOKENS, KIND_TEXT_COLOUR_TOKENS } from '../control-wheel/kindPresentation';
 
@@ -14,6 +14,9 @@ const MIN_GRAPHIC_CONTRAST = 3;
 const CARD_SURFACE = '--color-surface-raised';
 const OFF_TRACK_OUTLINE = '--color-text-secondary';
 const ON_TRACK_KNOB = '--color-accent-text';
+const PILL_TEXT = '--color-text';
+const PLANNED_STATUS_TEXT = '--color-text-secondary';
+const PILL_TINT_OPACITY = 0.06;
 
 interface ColourPair {
   readonly theme: AppTheme;
@@ -53,11 +56,39 @@ function pairsOnCardsIn(theme: AppTheme): ColourPair[] {
   ];
 }
 
+function pillTextRatioIn(theme: AppTheme): number {
+  const text = rgbOf(TOKENS.tokenOf(theme, PILL_TEXT));
+  const pill = laidOver(text, PILL_TINT_OPACITY, rgbOf(TOKENS.tokenOf(theme, CARD_SURFACE)));
+  return contrastRatio(text, pill);
+}
+
 describe('workspace kinds page colours', () => {
   it('kind text colours reach 4.5:1 and switch tracks 3:1 in every theme', () => {
     const shortfalls = APP_THEMES.flatMap(pairsOnCardsIn)
       .map((pair) => ({ ...pair, ratio: ratioOf(pair) }))
       .filter(({ ratio, minimum }) => ratio < minimum);
+
+    expect(shortfalls).toEqual([]);
+  });
+
+  it('planned status text reaches 4.5:1 on the card in every theme', () => {
+    const shortfalls = APP_THEMES.map((theme) => ({
+      theme,
+      ratio: ratioOf({
+        theme,
+        foreground: PLANNED_STATUS_TEXT,
+        background: CARD_SURFACE,
+        minimum: MIN_TEXT_CONTRAST,
+      }),
+    })).filter(({ ratio }) => ratio < MIN_TEXT_CONTRAST);
+
+    expect(shortfalls).toEqual([]);
+  });
+
+  it('status and shortcut text reach 4.5:1 on their tinted pill in every theme', () => {
+    const shortfalls = APP_THEMES.map((theme) => ({ theme, ratio: pillTextRatioIn(theme) })).filter(
+      ({ ratio }) => ratio < MIN_TEXT_CONTRAST,
+    );
 
     expect(shortfalls).toEqual([]);
   });
