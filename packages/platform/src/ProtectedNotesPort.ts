@@ -23,6 +23,7 @@ export const PROTECTED_NOTES_FAILURES = [
   'reencryptionUnverifiable',
   'plainNoteChanged',
   'plainNoteChangedCopyKept',
+  'noteOpenElsewhere',
 ] as const;
 
 export type ProtectedNotesFailure = (typeof PROTECTED_NOTES_FAILURES)[number];
@@ -155,6 +156,8 @@ export interface MoveInResult {
   readonly noteId: string;
   /** The plain note could not be deleted, so it is still there; the window says so. */
   readonly isPlainCopyKept: boolean;
+  /** The search index could not be rewritten, so it may still hold the note's words. */
+  readonly isIndexCopyKept?: boolean;
 }
 
 /** A protected note to write out as a plain note, after the user confirmed it will not be protected. */
@@ -241,7 +244,8 @@ export interface ProtectedNotesPort {
    * and the plain note, read again with writers kept out, still holds them; otherwise the move is
    * undone and refused with `plainNoteChanged`, or `plainNoteChangedCopyKept` when the protected copy
    * could not be removed again. Refused with `invalidRequest` while a folder warning
-   * waits. The window closes any tab of the plain note first.
+   * waits, and with `noteOpenElsewhere` while another window has the plain note open. The window
+   * closes its own tab of the plain note first.
    */
   moveIn(location: string, move: ProtectedMoveIn): Promise<MoveInResult>;
   /**

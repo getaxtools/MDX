@@ -255,6 +255,12 @@ export class NotesActions {
     this.noteList = undefined;
   }
 
+  /** Another part of the app added or removed notes, so the tree and the note list are read again. */
+  notesChangedElsewhere(): void {
+    this.forgetNoteList();
+    this.changed();
+  }
+
   /** A link to a note that does not exist yet offers to create it next to the linking note. */
   offerNoteFor(target: string, linkingNote: DocumentLocation): void {
     const name = target.split('/').at(-1)?.trim() ?? '';

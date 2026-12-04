@@ -22,6 +22,7 @@ use crate::documents::{
     is_markdown_path, locate_document, write_bytes_atomically,
 };
 use crate::notes::{NotesRoot, create_note};
+use crate::notes_index::NotesIndexes;
 use crate::notes_location::{NOTES_APP_FOLDER, read_marker};
 use crate::protected_clipboard::clear_clipboard_after_lock;
 use crate::protected_idle_lock::{
@@ -344,6 +345,8 @@ pub enum ProtectedCommandError {
     PlainNoteChanged,
     #[error("the plain note changed while it was moved, and its protected copy stayed")]
     PlainNoteChangedCopyKept,
+    #[error("the note is open in another window")]
+    NoteOpenElsewhere,
 }
 
 impl From<ProtectedError> for ProtectedCommandError {
@@ -934,6 +937,8 @@ pub struct MoveInAnswer {
     note_id: String,
     /// The plain note could not be deleted, so it is still there and the window says so.
     is_plain_copy_kept: bool,
+    /// The search index could not be rewritten, so it may still hold the note's words.
+    is_index_copy_kept: bool,
 }
 
 /// A protected note to write out as a plain note in a folder of the notes location, after the user
@@ -993,6 +998,7 @@ impl ProtectedNotes {
         Ok(MoveInAnswer {
             note_id,
             is_plain_copy_kept,
+            is_index_copy_kept: false,
         })
     }
 
@@ -1091,8 +1097,39 @@ pub async fn protected_move_in(
     window: WebviewWindow,
 ) -> Answer<MoveInAnswer> {
     let place = writable_section_place(&window, &location)?;
+    let windows = window.state::<Arc<OpenWindows>>();
+    if windows.is_open_in_another(&canonical_key_of(&request.note), window.label()) {
+        return Err(ProtectedCommandError::NoteOpenElsewhere);
+    }
     let state = state_of(&window);
-    run_blocking(move || state.move_in(&place, &request, &delete_if_unchanged)).await?
+    let indexes = Arc::clone(&window.state::<Arc<NotesIndexes>>());
+    run_blocking(move || move_in_and_erase(&state, &place, &request, &indexes)).await?
+}
+
+/// Moves a plain note in and, once its file is gone, erases it from the location's search index.
+fn move_in_and_erase(
+    state: &ProtectedNotes,
+    place: &SectionPlace,
+    request: &ProtectedMoveIn,
+    indexes: &NotesIndexes,
+) -> Answer<MoveInAnswer> {
+    let note_path = path_inside_location(place, &request.note);
+    let location_ids = indexes.shown_at(&place.notes_folder);
+    let mut answer = state.move_in(place, request, &delete_if_unchanged)?;
+    if !answer.is_plain_copy_kept {
+        // With no shown index there is nothing to rewrite, so an older index file may keep it.
+        answer.is_index_copy_kept = location_ids.is_empty()
+            || note_path.is_none_or(|path| indexes.erase_note(&location_ids, &path).is_err());
+    }
+    Ok(answer)
+}
+
+/// The note's path as the search index keeps it: inside the location, with forward slashes.
+fn path_inside_location(place: &SectionPlace, note: &str) -> Option<String> {
+    let root = dunce::canonicalize(&place.notes_folder).ok()?;
+    let plain = dunce::canonicalize(note).ok()?;
+    let inside = plain.strip_prefix(root).ok()?;
+    Some(inside.to_string_lossy().replace('\\', "/"))
 }
 
 /// Writes a protected note out as a plain note after the user confirmed it will not be protected,

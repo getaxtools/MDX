@@ -11,7 +11,7 @@ use serde::Serialize;
 use super::excluded_paths::ExcludedPaths;
 use super::index_build::{BuildProgress, DiskNoteFolder, NoteChange, reconcile_index};
 use super::index_store::{
-    IndexError, IndexOpening, NotesIndex, index_file_path, remove_index_files_in,
+    IndexError, IndexOpening, NotesIndex, erase_note, index_file_path, remove_index_files_in,
 };
 use super::link_updates::{LinkUpdatePlan, NoteMove, plan_link_updates};
 use super::note_links::{
@@ -139,6 +139,24 @@ impl NotesIndexes {
             let _ = thread.join();
         }
         remove_index_files_in(&self.index_folder)
+    }
+
+    /// The ids of the shown locations whose folder this is.
+    pub fn shown_at(&self, root: &Path) -> Vec<String> {
+        let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        self.lock_shown()
+            .iter()
+            .filter(|(_, location)| location.root == root)
+            .map(|(location_id, _)| location_id.clone())
+            .collect()
+    }
+
+    /// Erases a note, by its path inside the location, from these locations' index files.
+    pub fn erase_note(&self, location_ids: &[String], note_path: &str) -> Result<(), IndexError> {
+        for location_id in location_ids {
+            erase_note(&index_file_path(&self.index_folder, location_id), note_path)?;
+        }
+        Ok(())
     }
 
     /// Reconciles again, for a location that reports no changes, when the window gets the focus.

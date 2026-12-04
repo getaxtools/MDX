@@ -24,6 +24,10 @@ export class DocumentNavigation {
     this.history = NavigationHistory.empty();
   }
 
+  forget(canonicalKey: string): void {
+    this.history = this.history.without(canonicalKey);
+  }
+
   goBack(): Promise<void> {
     return this.go(this.history.back((location) => this.canShow(location)));
   }

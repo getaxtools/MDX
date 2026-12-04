@@ -13,18 +13,26 @@ export type NoteTreeMenuItemId =
   | 'export'
   | 'exportAsHtml'
   | 'print'
+  | 'moveIntoProtected'
   | 'delete'
   | PathMenuItemId;
 
 type MenuItems = ContextMenuItem<NoteTreeMenuItemId>[];
 
+export interface NoteTreeMenuOptions {
+  readonly hasCutNote: boolean;
+  /** Protected Notes are unlocked, so a note without child notes can move into them. */
+  readonly canMoveIntoProtected?: boolean;
+}
+
 /** New Note in a folder or under a note, Rename and Cut for notes, and Paste once a note is cut. */
 export function noteTreeMenuItems(
   node: NoteTreeNode,
-  { hasCutNote }: { readonly hasCutNote: boolean },
+  { hasCutNote, canMoveIntoProtected = false }: NoteTreeMenuOptions,
   translator: Translator,
 ): MenuItems {
   const isNote = node.note !== undefined;
+  const canMoveIn = isNote && node.folder === undefined && canMoveIntoProtected;
   return [
     {
       id: 'newNote',
@@ -34,6 +42,7 @@ export function noteTreeMenuItems(
     ...pasteItems({ isNote, hasCutNote }, translator),
     ...exportItems(isNote, translator),
     ...pathMenuItems(translator),
+    ...(canMoveIn ? [moveIntoProtectedItem(translator)] : []),
     ...(isNote ? [deleteItem(translator)] : []),
   ];
 }
@@ -51,6 +60,14 @@ function exportItems(isNote: boolean, translator: Translator): MenuItems {
     { id: 'exportAsHtml', label: translator.translate('notes.tree.exportAsHtml') },
     { id: 'print', label: translator.translate('notes.tree.print') },
   ];
+}
+
+function moveIntoProtectedItem(translator: Translator): ContextMenuItem<NoteTreeMenuItemId> {
+  return {
+    id: 'moveIntoProtected',
+    label: translator.translate('notes.tree.moveIntoProtected'),
+    hasSeparatorBefore: true,
+  };
 }
 
 function deleteItem(translator: Translator): ContextMenuItem<NoteTreeMenuItemId> {

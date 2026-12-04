@@ -1145,6 +1145,19 @@
       onCancel={() => void controller.execute({ kind: 'cancelProtectedLock' })}
     />
   {/if}
+  {#if snapshot.protectedNotes?.movingIn}
+    <ConfirmDialog
+      {translator}
+      title={translator.translate('protectedNotes.moveIn.title', {
+        fileName: snapshot.protectedNotes.movingIn,
+      })}
+      message={translator.translate('protectedNotes.moveIn.message')}
+      confirmLabel={translator.translate('protectedNotes.moveIn.confirm')}
+      cancelLabel={translator.translate('protectedNotes.moveIn.cancel')}
+      onConfirm={() => void controller.execute({ kind: 'confirmProtectedMoveIn' })}
+      onCancel={() => void controller.execute({ kind: 'cancelProtectedMoveIn' })}
+    />
+  {/if}
   {#if snapshot.notesMoveDialog}
     <NotesMoveDialog
       dialog={snapshot.notesMoveDialog}

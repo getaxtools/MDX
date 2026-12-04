@@ -1,3 +1,5 @@
+import type { DocumentLocation } from '@mdx/platform';
+
 export type ProtectedNotesCommand =
   | { readonly kind: 'showProtectedSetUp' }
   | { readonly kind: 'setUpProtectedSection'; readonly password: string }
@@ -17,6 +19,9 @@ export type ProtectedNotesCommand =
   | { readonly kind: 'lockProtectedNotes' }
   | { readonly kind: 'confirmProtectedLock' }
   | { readonly kind: 'cancelProtectedLock' }
+  | { readonly kind: 'showProtectedMoveIn'; readonly note: DocumentLocation }
+  | { readonly kind: 'confirmProtectedMoveIn' }
+  | { readonly kind: 'cancelProtectedMoveIn' }
   | { readonly kind: 'backUpProtectedNotes' }
   | { readonly kind: 'restoreProtectedBackup' };
 
@@ -35,6 +40,9 @@ const PROTECTED_NOTES_COMMAND_KINDS: ReadonlySet<string> = new Set<ProtectedNote
   'lockProtectedNotes',
   'confirmProtectedLock',
   'cancelProtectedLock',
+  'showProtectedMoveIn',
+  'confirmProtectedMoveIn',
+  'cancelProtectedMoveIn',
   'backUpProtectedNotes',
   'restoreProtectedBackup',
 ]);

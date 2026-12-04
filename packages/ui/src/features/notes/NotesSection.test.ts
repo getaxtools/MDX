@@ -10,7 +10,11 @@ import { NoteTreeMemory } from './NoteTreeMemory';
 const JOURNAL = 'E:\\Journal';
 const INBOX = 'E:\\Journal\\Inbox.md';
 
-function renderTree({ isDeletionConfirmed = true, memory = new NoteTreeMemory() } = {}) {
+function renderTree({
+  isDeletionConfirmed = true,
+  memory = new NoteTreeMemory(),
+  canMoveIntoProtected = false,
+} = {}) {
   const noteFiles = new InMemoryNoteFiles({
     folders: ['E:\\Journal\\Projects', 'E:\\Journal\\Daily'],
     notes: ['E:\\Journal\\Projects.md', 'E:\\Journal\\Projects\\Plan.md', 'E:\\Journal\\Inbox.md'],
@@ -30,6 +34,7 @@ function renderTree({ isDeletionConfirmed = true, memory = new NoteTreeMemory() 
     onOpenDocument,
     onCommand,
     memory,
+    canMoveIntoProtected,
   });
   const row = (name: string) => screen.findByRole('treeitem', { name });
   return { noteFiles, onCommand, onOpenDocument, row, rerender, unmount };
@@ -168,6 +173,36 @@ describe('NotesSection', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new note' }), 'Today{Enter}');
 
     expect(onCommand).toHaveBeenCalledWith({ kind: 'createNote', parent: JOURNAL, name: 'Today' });
+  });
+
+  it('a note without child notes can be moved into Protected Notes while they are unlocked', async () => {
+    const { row, onCommand } = renderTree({ canMoveIntoProtected: true });
+    (await row('Inbox')).focus();
+
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move into Protected Notes…' }));
+
+    expect(onCommand).toHaveBeenCalledWith({
+      kind: 'showProtectedMoveIn',
+      note: expect.objectContaining({ displayPath: INBOX }) as unknown,
+    });
+  });
+
+  it('a note with child notes, or any note while Protected Notes are locked, cannot be moved in', async () => {
+    const unlocked = renderTree({ canMoveIntoProtected: true });
+    (await unlocked.row('Projects')).focus();
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+    const parentNoteItems = screen.getAllByRole('menuitem').map((item) => item.textContent);
+    await userEvent.keyboard('{Escape}');
+    unlocked.unmount();
+    const locked = renderTree();
+    (await locked.row('Inbox')).focus();
+
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+    const lockedItems = screen.getAllByRole('menuitem').map((item) => item.textContent);
+
+    expect(parentNoteItems.join()).not.toMatch(/Protected Notes/);
+    expect(lockedItems.join()).not.toMatch(/Protected Notes/);
   });
 
   it('the menu of a note offers a child note, rename, cut and paste', async () => {

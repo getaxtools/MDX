@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use super::*;
+use crate::notes_index::{ExcludedPaths, IndexEvent, NotesIndexes, NotesLocationToShow};
 use crate::secrets::InMemoryDeviceSecrets;
 
 const PASSWORD: &str = "correct horse battery";
@@ -169,6 +170,79 @@ fn a_plain_note_renamed_while_it_moves_undoes_the_move() {
     assert_eq!(failed.err(), Some(ProtectedCommandError::PlainNoteChanged));
     assert!(renamed.exists());
     assert!(opened.notes.list(&opened.place).unwrap().is_empty());
+}
+
+#[test]
+fn a_move_in_erases_the_note_from_the_search_index_of_its_location() {
+    let opened = opened();
+    let plain = opened.notes_folder.join("Bank details.md");
+    let index_folder = tempfile::tempdir().unwrap();
+    let indexes = NotesIndexes::new(index_folder.path().to_path_buf());
+    show_and_wait_until_built(&indexes, &opened.notes_folder);
+
+    let answer = move_in_and_erase(
+        &opened.notes,
+        &opened.place,
+        &move_in_request(&plain, true),
+        &indexes,
+    )
+    .unwrap();
+
+    assert!(!answer.is_index_copy_kept);
+    assert!(
+        indexes
+            .search("location-1", "second")
+            .unwrap()
+            .unwrap()
+            .hits
+            .is_empty()
+    );
+    for entry in fs::read_dir(index_folder.path()).unwrap() {
+        let bytes = fs::read(entry.unwrap().path()).unwrap();
+        let text = String::from_utf8_lossy(&bytes).to_lowercase();
+        assert!(!text.contains("bank"));
+        assert!(!text.contains("4821"));
+    }
+}
+
+#[test]
+fn a_move_in_without_a_shown_index_does_not_claim_the_index_was_cleared() {
+    let opened = opened();
+    let plain = opened.notes_folder.join("Bank details.md");
+    let index_folder = tempfile::tempdir().unwrap();
+    let indexes = NotesIndexes::new(index_folder.path().to_path_buf());
+
+    let answer = move_in_and_erase(
+        &opened.notes,
+        &opened.place,
+        &move_in_request(&plain, true),
+        &indexes,
+    )
+    .unwrap();
+
+    assert!(answer.is_index_copy_kept);
+}
+
+fn show_and_wait_until_built(indexes: &NotesIndexes, root: &Path) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let location = NotesLocationToShow {
+        root: root.to_path_buf(),
+        location_id: "location-1".to_owned(),
+        excluded: ExcludedPaths::new(&[]).unwrap(),
+    };
+    indexes
+        .show("main", location, move |event, _| {
+            let _ = sender.send(event);
+        })
+        .unwrap();
+    loop {
+        let event = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        if matches!(event, IndexEvent::Status(status) if !status.is_building) {
+            return;
+        }
+    }
 }
 
 #[test]

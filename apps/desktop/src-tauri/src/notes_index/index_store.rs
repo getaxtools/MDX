@@ -1,7 +1,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 
 use super::front_matter::FrontMatter;
 use super::note_extraction::{ExtractedNote, LinkKind};
@@ -13,6 +16,8 @@ const MARKDOWN_EXTENSIONS: [&str; 5] = [".md", ".markdown", ".mdown", ".mkd", ".
 const ALIASES_PROPERTY: &str = "aliases";
 /// 8 MB, in KiB as a negative number as SQLite reads it; a large notes folder's index outgrows the 2 MB default.
 const PAGE_CACHE_KIB: i64 = -8_192;
+/// How long erasing a note waits for a reconcile that is writing.
+const ERASE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error)]
 pub enum IndexError {
@@ -20,6 +25,8 @@ pub enum IndexError {
     Database(#[from] rusqlite::Error),
     #[error("the notes index file could not be changed: {0}")]
     File(#[from] std::io::Error),
+    #[error("the notes index log could not be emptied")]
+    LogInUse,
 }
 
 /// How an index was found when it was opened.
@@ -353,10 +360,36 @@ fn create(file_path: &Path) -> Result<Connection, IndexError> {
 
 fn configure(connection: &Connection) -> Result<(), rusqlite::Error> {
     connection.pragma_update(None, "foreign_keys", true)?;
+    // Deleted rows are overwritten, as a note may have left for the protected section.
+    connection.pragma_update(None, "secure_delete", true)?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
     connection.pragma_update(None, "cache_size", PAGE_CACHE_KIB)?;
     connection
         .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))?;
+    Ok(())
+}
+
+/// Removes a note from an index and rewrites the file, so neither free pages, the search terms nor
+/// the log keep its name or words.
+pub fn erase_note(file_path: &Path, note_path: &str) -> Result<(), IndexError> {
+    let mut connection = Connection::open_with_flags(file_path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    connection.busy_timeout(ERASE_BUSY_TIMEOUT)?;
+    configure(&connection)?;
+    // Taken for writing at once: a transaction that reads first is refused instead of waiting.
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    remove_note(&transaction, note_path)?;
+    // A contentless table only marks its deleted rows; merging its segments drops their terms.
+    transaction.execute(
+        "INSERT INTO section_terms (section_terms) VALUES ('optimize')",
+        [],
+    )?;
+    transaction.commit()?;
+    connection.execute_batch("VACUUM")?;
+    let is_log_still_in_use: bool =
+        connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+    if is_log_still_in_use {
+        return Err(IndexError::LogInUse);
+    }
     Ok(())
 }
 
@@ -504,6 +537,32 @@ mod tests {
                 row.get(0)
             })
             .unwrap()
+    }
+
+    #[test]
+    fn erasing_a_note_waits_for_a_write_that_is_under_way() {
+        let folder = tempfile::tempdir().unwrap();
+        let file_path = index_file_path(folder.path(), "location-1");
+        let (mut index, _) = NotesIndex::open(&file_path).unwrap();
+        index_note(&mut index, "Bank.md", "# Bank");
+        let (started, writing) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            let transaction = index.transaction().unwrap();
+            transaction
+                .execute("UPDATE notes SET size_bytes = 9", [])
+                .unwrap();
+            started.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            transaction.commit().unwrap();
+            index
+        });
+        writing.recv().unwrap();
+
+        let erased = erase_note(&file_path, "Bank.md");
+        let index = writer.join().unwrap();
+
+        erased.unwrap();
+        assert_eq!(count(&index, "notes"), 0);
     }
 
     #[test]

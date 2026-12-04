@@ -193,6 +193,20 @@ impl OpenWindows {
         })
     }
 
+    /// Whether a window other than this one has the document in a tab.
+    pub fn is_open_in_another(&self, document_key: &str, except: &str) -> bool {
+        self.with(|windows| {
+            windows.open.iter().any(|window| {
+                window.label != except
+                    && window
+                        .report
+                        .open_document_keys
+                        .iter()
+                        .any(|key| key == document_key)
+            })
+        })
+    }
+
     pub fn route(&self, document_key: &str) -> FileRoute {
         self.with(|windows| {
             let routable: Vec<RoutableWindow<'_>> = windows
@@ -244,6 +258,22 @@ mod tests {
 
         assert_eq!(windows.others_showing("handbook", "main"), vec!["window-2"]);
         assert!(windows.others_showing("reading", "window-3").is_empty());
+    }
+
+    #[test]
+    fn a_document_counts_as_open_elsewhere_only_in_another_window() {
+        let windows = OpenWindows::default();
+        windows.add("main", "journal");
+        windows.add("window-2", "journal");
+        let open = WindowReport {
+            open_document_keys: vec!["bank.md".to_owned()],
+            ..report("journal")
+        };
+        windows.report("window-2", open);
+
+        assert!(windows.is_open_in_another("bank.md", "main"));
+        assert!(!windows.is_open_in_another("bank.md", "window-2"));
+        assert!(!windows.is_open_in_another("plan.md", "main"));
     }
 
     #[test]

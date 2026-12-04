@@ -162,6 +162,8 @@
         {onShowFolder}
         {onOpenDocument}
         onCommand={onNotesCommand}
+        canMoveIntoProtected={protectedNotes?.state === 'unlocked' &&
+          protectedNotes.folderWarning === undefined}
         memory={noteTreeMemory}
       />
     {:else if specProjects}

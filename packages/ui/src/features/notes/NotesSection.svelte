@@ -13,6 +13,7 @@
     type PathMenuItemId,
   } from '../file-paths/pathCommands';
   import ExplorerSectionHeader from '../explorer/ExplorerSectionHeader.svelte';
+  import type { ProtectedNotesCommand } from '../protected-notes/protectedNotesCommands';
   import type { NotesCommand } from './NotesActions';
   import NoteTreeLevel from './NoteTreeLevel.svelte';
   import { NoteTreeMemory } from './NoteTreeMemory';
@@ -32,7 +33,9 @@
     onListFolder: (folderPath: string) => Promise<FolderListing>;
     onShowFolder: (folderPath: string) => () => void;
     onOpenDocument: (documentPath: string) => void;
-    onCommand: (command: NotesCommand | PathCommand) => Promise<void> | void;
+    onCommand: (command: NotesCommand | PathCommand | ProtectedNotesCommand) => Promise<void> | void;
+    /** Protected Notes are unlocked, so the menu of a note without child notes offers moving it in. */
+    canMoveIntoProtected?: boolean;
     /** What the tree has expanded and listed, kept while the side bar is hidden. */
     memory?: NoteTreeMemory;
   }
@@ -50,6 +53,7 @@
     onShowFolder,
     onOpenDocument,
     onCommand,
+    canMoveIntoProtected = false,
     memory = new NoteTreeMemory(),
   }: Props = $props();
 
@@ -186,6 +190,9 @@
       print: () => {
         if (note) void onCommand({ kind: 'printNote', note });
       },
+      moveIntoProtected: () => {
+        if (note) void onCommand({ kind: 'showProtectedMoveIn', note });
+      },
       delete: () => requestDeletion(node),
     };
     actions[itemId]();
@@ -298,7 +305,11 @@
 {#if menuRequest}
   <ContextMenu
     label={translator.translate('notes.tree.contextMenu.label', { name: menuRequest.node.name })}
-    items={noteTreeMenuItems(menuRequest.node, { hasCutNote: cutNote !== undefined }, translator)}
+    items={noteTreeMenuItems(
+      menuRequest.node,
+      { hasCutNote: cutNote !== undefined, canMoveIntoProtected },
+      translator,
+    )}
     position={menuRequest}
     onChoose={chooseMenuItem}
     onClose={closeMenu}
