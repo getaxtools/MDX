@@ -41,6 +41,7 @@ import {
 } from '../workspace-kinds/workspaceKinds';
 import { WorkspaceKindsState } from '../workspace-kinds/WorkspaceKindsState';
 import type { NewerSavedState, ViewerState } from './persistedAppState';
+import { withoutDocument } from './withoutDocument';
 import { DEFAULT_WORKSPACE_ID, MAIN_WINDOW_ID } from '../workspaces/storedViewerState';
 import { LegacyStateStorage, type ViewerStateStorage } from '../workspaces/ViewerStateStorage';
 import type {
@@ -151,6 +152,7 @@ export class ViewerSession {
   private readonly kindRegistry: readonly WorkspaceKind[];
   private readonly storage: ViewerStateStorage;
   private readonly workspaceStorage: WorkspaceStateStorage | undefined;
+  private readonly keysHeldClosed = new Set<string>();
   /** The shown state of the last state asked for, so it keeps its identity between changes. */
   private shownState: { readonly source: ViewerState; readonly shown: ViewerState } | undefined;
 
@@ -328,6 +330,8 @@ export class ViewerSession {
    */
   async openDocument(path: string): Promise<OpenedDocument> {
     const document = this.alreadyOpenDocument(path) ?? (await this.dependencies.documentFiles.open(path));
+    if (this.keysHeldClosed.has(document.location.canonicalKey))
+      throw new DocumentOpenError('beingMoved', document.location.displayPath);
     this.openedDocuments.set(document.location.canonicalKey, document);
     this.replaceState({
       ...this.state,
@@ -335,6 +339,29 @@ export class ViewerSession {
       recentFiles: this.state.recentFiles.add(document.location, this.dependencies.now()),
     });
     return document;
+  }
+
+  /** Refuses to open a document, as while it moves elsewhere; the returned call lets it open again. */
+  holdDocumentClosed(canonicalKey: string): () => void {
+    this.keysHeldClosed.add(canonicalKey);
+    return () => this.keysHeldClosed.delete(canonicalKey);
+  }
+
+  /**
+   * Closes a document that no longer exists under its path and drops it from everything that would
+   * name it: closed tabs, recent files, favourites, word goal and ignored warnings, here and in the
+   * other workspaces.
+   */
+  async forgetDocument(canonicalKey: string): Promise<void> {
+    this.openedDocuments.delete(canonicalKey);
+    this.chosenEncodings.delete(canonicalKey);
+    this.replaceState(withoutDocument(this.state, canonicalKey));
+    try {
+      await this.workspaceStorage?.forgetDocumentElsewhere(canonicalKey, this.state);
+    } finally {
+      // A workspace switched to meanwhile may have been loaded before it was cleared.
+      this.replaceState(withoutDocument(this.state, canonicalKey));
+    }
   }
 
   /** Opens or focuses a tab that shows a view of the app; it reads nothing and stays out of recent files. */
@@ -450,7 +477,8 @@ export class ViewerSession {
   async reloadDocuments(displayPaths: readonly string[]): Promise<void> {
     const changedTabs = this.state.tabStrip
       .tabs()
-      .filter((tab) => hasFile(tab.location) && displayPaths.includes(tab.location.displayPath));
+      .filter((tab) => hasFile(tab.location) && displayPaths.includes(tab.location.displayPath))
+      .filter((tab) => !this.keysHeldClosed.has(tab.location.canonicalKey));
     if (changedTabs.length === 0) return;
     for (const { location } of changedTabs) {
       try {
@@ -473,7 +501,7 @@ export class ViewerSession {
     const tab = this.state.tabStrip
       .tabs()
       .find((candidate) => candidate.location.canonicalKey === canonicalKey);
-    if (!tab || !hasFile(tab.location)) return;
+    if (!tab || !hasFile(tab.location) || this.keysHeldClosed.has(canonicalKey)) return;
     const document = await this.dependencies.documentFiles.open(tab.location.displayPath, encoding);
     if (encoding === undefined) this.chosenEncodings.delete(canonicalKey);
     else this.chosenEncodings.set(canonicalKey, encoding);

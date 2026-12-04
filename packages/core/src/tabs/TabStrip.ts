@@ -119,6 +119,14 @@ export class TabStrip {
     return new TabStrip(reopened.orderedTabs, keyOf(lastClosedTab), olderClosedTabs);
   }
 
+  /** Stops offering a closed document again, as when it no longer exists under its path. */
+  forgetClosed(canonicalKey: string): TabStrip {
+    const kept = this.recentlyClosed.filter((tab) => keyOf(tab) !== canonicalKey);
+    return kept.length === this.recentlyClosed.length
+      ? this
+      : new TabStrip(this.orderedTabs, this.activeKey, kept);
+  }
+
   move(canonicalKey: string, toIndex: number): TabStrip {
     const movingTab = this.orderedTabs.find((tab) => keyOf(tab) === canonicalKey);
     if (!movingTab) return this;

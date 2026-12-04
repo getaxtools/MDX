@@ -125,6 +125,22 @@ describe('InjectionIgnoreList', () => {
     expect(shownAgain.isEmpty()).toBe(true);
   });
 
+  it('forgets the entries of one document and keeps the others', () => {
+    const { finding } = zeroWidthFinding();
+    const otherKey = 'c:\\docs\\guide.md';
+    const list = InjectionIgnoreList.empty()
+      .add(ignoreEntryFor(finding, 'finding', { text: SECRET_TEXT, documentKey: DOCUMENT_KEY, now: NOW }))
+      .add(
+        ignoreEntryFor(finding, 'ruleInDocument', { text: SECRET_TEXT, documentKey: DOCUMENT_KEY, now: NOW }),
+      )
+      .add(ignoreEntryFor(finding, 'finding', { text: SECRET_TEXT, documentKey: otherKey, now: NOW }));
+
+    const kept = list.withoutDocument(DOCUMENT_KEY);
+
+    expect(kept.entries().map((entry) => entry.documentKey)).toEqual([otherKey]);
+    expect(kept.withoutDocument(DOCUMENT_KEY)).toBe(kept);
+  });
+
   it('never takes ignore entries from a workspace file', () => {
     const written = writeWorkspaceFile(
       {

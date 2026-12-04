@@ -12,6 +12,7 @@ import {
   type ViewerState,
 } from '../session/persistedAppState';
 import { unknownFieldsOf } from '../session/savedValues';
+import { withoutDocument } from '../session/withoutDocument';
 import { UnknownSavedFields } from '../session/UnknownSavedFields';
 import { VIEW_SETTING_FIELDS } from '../view/ViewSettings';
 import {
@@ -205,6 +206,63 @@ export class WorkspaceStateStorage implements ViewerStateStorage {
     return { ...current, ...stateFieldsOf(listName, reloaded) };
   }
 
+  /**
+   * Drops a document from the lists, and this window's tabs, of every workspace that is not shown.
+   * A workspace that cannot be saved does not stop the others; the first failure is thrown at the end.
+   */
+  async forgetDocumentElsewhere(canonicalKey: string, current: ViewerState): Promise<void> {
+    if (this.isOnEarlierState) return;
+    const failures: unknown[] = [];
+    const shownAtStart = this.shownWorkspaceId;
+    for (const { id } of this.registry.workspaces()) {
+      if (id === shownAtStart) continue;
+      await this.forgetDocumentIn(id, canonicalKey, current).catch((error: unknown) => failures.push(error));
+    }
+    if (shownAtStart !== DEFAULT_WORKSPACE_ID)
+      await this.forgetInEarlierVersionCopy(canonicalKey).catch((error: unknown) => failures.push(error));
+    if (failures.length > 0) throw failures[0];
+  }
+
+  private async forgetDocumentIn(
+    workspaceId: string,
+    canonicalKey: string,
+    current: ViewerState,
+  ): Promise<void> {
+    const { workspaceStore, windowId, kindRegistry } = this.options;
+    const contents = await workspaceStore.loadWorkspace(workspaceId, windowId);
+    if (!contents) return;
+    const { lists, windowSession } = contents;
+    const { appValues } = storedViewerStateOf(current);
+    const stored = viewerStateFrom({ lists, windowSession, appValues }, kindRegistry);
+    const before = storedViewerStateOf(stored);
+    const after = storedViewerStateOf(withoutDocument(stored, canonicalKey));
+    for (const listName of WORKSPACE_LIST_NAMES) {
+      if (isSameJson(before.lists[listName], after.lists[listName])) continue;
+      await workspaceStore.saveList(workspaceId, listName, after.lists[listName]);
+    }
+    if (!isSameJson(before.windowSession, after.windowSession))
+      await workspaceStore.saveWindowSession(windowId, workspaceId, after.windowSession);
+  }
+
+  /**
+   * The state file earlier versions read is written only while the Default workspace is shown, so a
+   * copy still naming the document, even in an app-wide value alone, is rewritten here.
+   */
+  private async forgetInEarlierVersionCopy(canonicalKey: string): Promise<void> {
+    const { appState, kindRegistry } = this.options;
+    const earlierState = await appState.load();
+    if (earlierState === undefined) return;
+    const earlier = restoreAppState(earlierState, kindRegistry);
+    if (earlier.wasReset) return;
+    const forgotten = withoutDocument(earlier, canonicalKey);
+    if (isSameJson(storedViewerStateOf(earlier), storedViewerStateOf(forgotten))) return;
+    // A copy an earlier version changed keeps differing from the stored hash, so it is still taken over.
+    const appValues = await this.options.workspaceStore.loadAppValues();
+    const isOurCopy = hashOf(JSON.stringify(earlierState)) === appValues[EARLIER_VERSION_COPY_HASH_KEY];
+    if (isOurCopy) await this.writeEarlierVersionCopy(forgotten);
+    else await this.writeEarlierVersionState(forgotten);
+  }
+
   /** Reads the registry again, such as after another window deleted a workspace. */
   async reloadRegistry(): Promise<void> {
     this.registry = WorkspaceRegistry.fromStored(await this.options.workspaceStore.loadRegistry());
@@ -364,6 +422,10 @@ export class WorkspaceStateStorage implements ViewerStateStorage {
       lastShownAtMs: this.options.now(),
     };
   }
+}
+
+function isSameJson(first: unknown, second: unknown): boolean {
+  return JSON.stringify(first) === JSON.stringify(second);
 }
 
 /** The parts of the viewer state a stored list is read into. */

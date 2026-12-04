@@ -78,6 +78,12 @@ export class InjectionIgnoreList {
     return kept.length === this.ignoreEntries.length ? this : new InjectionIgnoreList(kept);
   }
 
+  /** Drops every entry of one document, as when the document stops existing under its key. */
+  withoutDocument(documentKey: string): InjectionIgnoreList {
+    const kept = this.ignoreEntries.filter((entry) => entry.documentKey !== documentKey);
+    return kept.length === this.ignoreEntries.length ? this : new InjectionIgnoreList(kept);
+  }
+
   /** What is saved, and what a move into a workspace's own state takes over unchanged. */
   toSaved(): readonly IgnoreEntry[] {
     return this.ignoreEntries;

@@ -14,7 +14,8 @@ export type DocumentOpenFailure =
   | 'invalidName'
   | 'sourceOverlapsLocation'
   | 'destinationOverlapsLocation'
-  | 'importRunning';
+  | 'importRunning'
+  | 'beingMoved';
 
 const DOCUMENT_OPEN_FAILURES: readonly string[] = [
   'notFound',
@@ -33,6 +34,7 @@ const DOCUMENT_OPEN_FAILURES: readonly string[] = [
   'sourceOverlapsLocation',
   'destinationOverlapsLocation',
   'importRunning',
+  'beingMoved',
 ];
 
 export function isDocumentOpenFailure(value: unknown): value is DocumentOpenFailure {
