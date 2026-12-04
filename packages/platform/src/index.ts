@@ -181,6 +181,7 @@ export {
   ProtectedNotesError,
   type AddedProtectedAttachment,
   type MoveInResult,
+  type MoveOutResult,
   type NewProtectedNote,
   type PasswordChange,
   type PasswordChangeResult,

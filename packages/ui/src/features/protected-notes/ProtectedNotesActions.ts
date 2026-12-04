@@ -13,6 +13,7 @@ import {
   type ProtectedStatus,
   type UnlockResult,
 } from '@mdx/platform';
+import { ProtectedNoteMoveOut } from './ProtectedNoteMoveOut';
 import { ProtectedNoteMoves } from './ProtectedNoteMoves';
 import { ProtectedNoteSearch } from './ProtectedNoteSearch';
 import { ProtectedPictures } from './ProtectedPictures';
@@ -54,6 +55,8 @@ export interface ProtectedNotesView {
   };
   /** The file name of a plain note waiting for the user to confirm its move into the section. */
   readonly movingIn?: string;
+  /** The title of a protected note waiting for the user to confirm its move out of the section. */
+  readonly movingOut?: string;
 }
 
 export interface ProtectedNotesActionsDependencies {
@@ -71,8 +74,8 @@ export interface ProtectedNotesActionsDependencies {
   /** Starts editing the active document, as a new note is opened for typing. */
   readonly startEditing: () => void;
   readonly hasUnsavedEdits: (canonicalKey: string) => boolean;
-  /** A plain note moved into the section, so nothing may lead back to its path. */
-  readonly onPlainNoteGone: (canonicalKey: string) => void;
+  /** A note moved into or out of the section, so nothing may lead back to where it was. */
+  readonly onDocumentGone: (canonicalKey: string) => void;
   /** A plain note moved into the section, so the notes tree is read again. */
   readonly onNotesChanged: () => void;
   /** Waits before a password is tried again; a real timer unless a test sets it. */
@@ -136,6 +139,7 @@ export class ProtectedNotesActions {
   private readingKey: string | undefined;
   private forgettingRenders: Promise<void> = Promise.resolve();
   private readonly moves: ProtectedNoteMoves;
+  private readonly moveOut: ProtectedNoteMoveOut;
   /** Seals pasted and dropped pictures into the shown section. */
   readonly pictures: ProtectedPictures;
   /** Shows the section's pictures from memory, never from a file. */
@@ -145,10 +149,11 @@ export class ProtectedNotesActions {
 
   constructor(private readonly dependencies: ProtectedNotesActionsDependencies) {
     const { protectedNotes, showNotice, onChange } = dependencies;
-    this.moves = new ProtectedNoteMoves({
-      ...dependencies,
-      changeableSection: () => this.changeableSection(),
-      relistNotes: (section) => this.relistAfterMove(section),
+    this.moves = new ProtectedNoteMoves(this.moveDependencies());
+    this.moveOut = new ProtectedNoteMoveOut({
+      ...this.moveDependencies(),
+      listedNote: (noteId) => this.notes.find((note) => note.noteId === noteId),
+      openNote: (noteId) => this.openNote(noteId),
     });
     this.pictureUrls = new ProtectedPictureUrls({
       protectedNotes,
@@ -192,7 +197,7 @@ export class ProtectedNotesActions {
       ...(this.folderWarning === undefined ? {} : { folderWarning: this.folderWarning }),
       ...(this.isAskingToLock ? { isAskingToLock: true } : {}),
       ...this.searchPart(),
-      ...this.movingInPart(),
+      ...this.movingPart(),
     };
   }
 
@@ -255,13 +260,28 @@ export class ProtectedNotesActions {
     showProtectedMoveIn: ({ note }) => this.moves.showMoveIn(note),
     confirmProtectedMoveIn: () => this.moves.confirmMoveIn(),
     cancelProtectedMoveIn: () => this.moves.cancelMoveIn(),
+    showProtectedMoveOut: ({ noteId }) => this.moveOut.show(noteId),
+    confirmProtectedMoveOut: () => this.moveOut.confirm(),
+    cancelProtectedMoveOut: () => this.moveOut.cancel(),
     backUpProtectedNotes: () => this.backups.backUp(),
     restoreProtectedBackup: () => this.backups.restore(),
   };
 
-  private movingInPart(): Pick<ProtectedNotesView, 'movingIn'> {
+  private moveDependencies() {
+    return {
+      ...this.dependencies,
+      changeableSection: () => this.changeableSection(),
+      relistNotes: (section: ShownSection) => this.relistAfterMove(section),
+    };
+  }
+
+  private movingPart(): Pick<ProtectedNotesView, 'movingIn' | 'movingOut'> {
     const movingIn = this.moves.movingInName();
-    return movingIn === undefined ? {} : { movingIn };
+    const movingOut = this.moveOut.askedTitle();
+    return {
+      ...(movingIn === undefined ? {} : { movingIn }),
+      ...(movingOut === undefined ? {} : { movingOut }),
+    };
   }
 
   private searchPart(): Pick<ProtectedNotesView, 'search'> {
@@ -325,6 +345,7 @@ export class ProtectedNotesActions {
     this.folderWarning = undefined;
     this.wrongPasswordsInARow = 0;
     this.moves.forget();
+    this.moveOut.forget();
   }
 
   /** A section that cannot be read stays unknown and is read again on the next change. */
@@ -445,11 +466,17 @@ export class ProtectedNotesActions {
     this.dependencies.onChange();
   }
 
+  /** The note's listing, unless a folder warning waits or the note is moving out. */
+  private openableListing(noteId: string): ProtectedNoteListing | undefined {
+    if (this.folderWarning !== undefined || !this.moveOut.allowsOpening(noteId)) return undefined;
+    return this.notes.find((note) => note.noteId === noteId);
+  }
+
   /** Resolves to whether the note is shown in its tab. */
   private async openNote(noteId: string): Promise<boolean> {
     const { section } = this;
-    const listing = this.notes.find((note) => note.noteId === noteId);
-    if (!section || !listing || this.folderWarning !== undefined) return false;
+    const listing = this.openableListing(noteId);
+    if (!section || !listing) return false;
     const location = protectedNoteLocation(section.key, noteId, listing.title);
     const { session, protectedNotes } = this.dependencies;
     if (session.currentState().tabStrip.isOpen(location.canonicalKey)) {
@@ -459,6 +486,8 @@ export class ProtectedNotesActions {
     try {
       const opened = await protectedNotes.open(section.path, noteId);
       if (this.section !== section || this.status?.isUnlocked !== true) return false;
+      // A move out may have started while the note was read.
+      if (!this.openableListing(noteId)) return false;
       session.openProtectedNote(this.documentOf(location, opened), (text) =>
         this.saveNote(section, noteId, { ...opened, text }),
       );
@@ -563,6 +592,7 @@ export class ProtectedNotesActions {
     this.folderWarning = undefined;
     this.isAskingToLock = false;
     this.moves.forget();
+    this.moveOut.forget();
     const { session, hasUnsavedProtectedEdits, showNotice } = this.dependencies;
     if (hasUnsavedProtectedEdits()) showNotice('protectedNotes.lock.editsLost');
     const closingKeys = session

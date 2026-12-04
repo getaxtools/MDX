@@ -1,8 +1,8 @@
-import type { DocumentLocation } from '../DocumentLocation';
 import {
   ProtectedNotesError,
   type AddedProtectedAttachment,
   type MoveInResult,
+  type MoveOutResult,
   type NewProtectedNote,
   type PasswordChange,
   type PasswordChangeResult,
@@ -263,7 +263,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   async moveOut(
     location: string,
     { noteId, intoFolder, isConfirmed }: ProtectedMoveOut,
-  ): Promise<DocumentLocation> {
+  ): Promise<MoveOutResult> {
     if (!isConfirmed || !NOTE_ID.test(noteId)) return refused('invalidRequest');
     if (intoFolder !== location && !intoFolder.startsWith(`${location}\\`)) return refused('accessDenied');
     const section = await this.unlockedSectionOf(location);
@@ -273,7 +273,8 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     if (path === undefined) return refused('invalidRequest');
     this.plainNotes.set(path, note.text);
     section.notes.delete(noteId);
-    return { canonicalKey: path.toLowerCase(), displayPath: path, fileName: fileNameOf(path) };
+    const plain = { canonicalKey: path.toLowerCase(), displayPath: path, fileName: fileNameOf(path) };
+    return { note: plain, isProtectedCopyKept: false };
   }
 
   async addPastedAttachment(

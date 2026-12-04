@@ -338,11 +338,145 @@ fn a_moved_out_note_is_a_new_plain_note_with_the_same_bytes_and_leaves_the_secti
         .unwrap();
 
     assert_eq!(refused.err(), Some(ProtectedCommandError::InvalidRequest));
-    assert_eq!(written.file_name, "Bank details 2.md");
-    assert_eq!(fs::read(&written.display_path).unwrap(), BYTES);
+    assert!(!written.is_protected_copy_kept);
+    assert_eq!(written.note.file_name, "Bank details 2.md");
+    assert_eq!(fs::read(&written.note.display_path).unwrap(), BYTES);
     assert_eq!(fs::read(&plain).unwrap(), b"a new note took the name");
     assert!(opened.notes.list(&opened.place).unwrap().is_empty());
     drop(opened.folder);
+}
+
+/// The section with `Bank details.md` moved into it.
+fn moved_in() -> (Opened, String) {
+    let opened = opened();
+    let plain = opened.notes_folder.join("Bank details.md");
+    let note_id = opened
+        .notes
+        .move_in(
+            &opened.place,
+            &move_in_request(&plain, true),
+            &delete_if_unchanged,
+        )
+        .unwrap()
+        .note_id;
+    (opened, note_id)
+}
+
+#[test]
+fn a_protected_note_saved_while_it_moves_out_stays_and_its_plain_copy_is_removed() {
+    let (opened, note_id) = moved_in();
+    let later = ProtectedNoteEdit {
+        note_id: note_id.clone(),
+        text: "PIN 9999".to_owned(),
+        encoding: "UTF-8".to_owned(),
+        has_byte_order_mark: false,
+    };
+
+    let moved = opened.notes.move_out_writing(
+        &opened.place,
+        &move_out_request(&note_id, &opened.notes_folder, true),
+        &|root, into, title, bytes| {
+            let written = write_plain_note(root, into, title, bytes);
+            opened.notes.save(&opened.place, &later, 2).unwrap();
+            written
+        },
+    );
+
+    assert_eq!(
+        moved.err(),
+        Some(ProtectedCommandError::ProtectedNoteChanged)
+    );
+    assert!(!opened.notes_folder.join("Bank details.md").exists());
+    assert_eq!(
+        opened.notes.open(&opened.place, &note_id).unwrap().text,
+        "PIN 9999"
+    );
+}
+
+#[test]
+fn a_move_out_that_cannot_remove_the_protected_note_keeps_the_plain_copy_and_says_so() {
+    let (opened, note_id) = moved_in();
+
+    let moved = opened
+        .notes
+        .move_out_writing(
+            &opened.place,
+            &move_out_request(&note_id, &opened.notes_folder, true),
+            &|root, into, title, bytes| {
+                let written = write_plain_note(root, into, title, bytes);
+                let _ = opened.notes.lock(&opened.place);
+                written
+            },
+        )
+        .unwrap();
+
+    assert!(moved.is_protected_copy_kept);
+    assert_eq!(fs::read(&moved.note.display_path).unwrap(), BYTES);
+}
+
+#[test]
+fn a_stopped_move_out_whose_plain_copy_changed_keeps_it_and_says_so() {
+    let (opened, note_id) = moved_in();
+    let later = ProtectedNoteEdit {
+        note_id: note_id.clone(),
+        text: "PIN 9999".to_owned(),
+        encoding: "UTF-8".to_owned(),
+        has_byte_order_mark: false,
+    };
+
+    let moved = opened.notes.move_out_writing(
+        &opened.place,
+        &move_out_request(&note_id, &opened.notes_folder, true),
+        &|root, into, title, bytes| {
+            let written = write_plain_note(root, into, title, bytes)?;
+            fs::write(written.path(), b"typed into the plain copy").unwrap();
+            opened.notes.save(&opened.place, &later, 2).unwrap();
+            Ok(written)
+        },
+    );
+
+    assert_eq!(
+        moved.err(),
+        Some(ProtectedCommandError::ProtectedNoteChangedCopyKept)
+    );
+    assert_eq!(
+        fs::read(opened.notes_folder.join("Bank details.md")).unwrap(),
+        b"typed into the plain copy"
+    );
+}
+
+#[test]
+fn a_protected_note_already_gone_is_not_said_to_be_kept() {
+    let (opened, note_id) = moved_in();
+    let request = move_out_request(&note_id, &opened.notes_folder, true);
+
+    let moved = opened
+        .notes
+        .move_out_writing(&opened.place, &request, &|root, into, title, bytes| {
+            let written = write_plain_note(root, into, title, bytes);
+            opened.notes.move_out(&opened.place, &request).unwrap();
+            written
+        })
+        .unwrap();
+
+    assert!(!moved.is_protected_copy_kept);
+}
+
+#[test]
+fn nothing_moves_out_while_a_folder_warning_waits() {
+    let (opened, note_id) = moved_in();
+    opened
+        .notes
+        .awaiting()
+        .insert(opened.place.location_key.clone());
+
+    let moved = opened.notes.move_out(
+        &opened.place,
+        &move_out_request(&note_id, &opened.notes_folder, true),
+    );
+
+    assert_eq!(moved.err(), Some(ProtectedCommandError::InvalidRequest));
+    assert!(!opened.notes_folder.join("Bank details.md").exists());
 }
 
 #[test]

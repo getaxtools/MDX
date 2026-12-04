@@ -22,6 +22,9 @@ export type ProtectedNotesCommand =
   | { readonly kind: 'showProtectedMoveIn'; readonly note: DocumentLocation }
   | { readonly kind: 'confirmProtectedMoveIn' }
   | { readonly kind: 'cancelProtectedMoveIn' }
+  | { readonly kind: 'showProtectedMoveOut'; readonly noteId: string }
+  | { readonly kind: 'confirmProtectedMoveOut' }
+  | { readonly kind: 'cancelProtectedMoveOut' }
   | { readonly kind: 'backUpProtectedNotes' }
   | { readonly kind: 'restoreProtectedBackup' };
 
@@ -43,6 +46,9 @@ const PROTECTED_NOTES_COMMAND_KINDS: ReadonlySet<string> = new Set<ProtectedNote
   'showProtectedMoveIn',
   'confirmProtectedMoveIn',
   'cancelProtectedMoveIn',
+  'showProtectedMoveOut',
+  'confirmProtectedMoveOut',
+  'cancelProtectedMoveOut',
   'backUpProtectedNotes',
   'restoreProtectedBackup',
 ]);

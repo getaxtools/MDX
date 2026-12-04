@@ -2,6 +2,12 @@
   import type { MessageKey, Translator } from '@mdx/i18n';
   import { untrack } from 'svelte';
   import type { ProtectedFolderWarning } from '@mdx/platform';
+  import ContextMenu from '../../components/ContextMenu.svelte';
+  import {
+    contextMenuPosition,
+    isContextMenuKey,
+    type ContextMenuRequest,
+  } from '../../components/ContextMenuItem';
   import ExplorerSectionHeader from '../explorer/ExplorerSectionHeader.svelte';
   import { shortcutLabelFor, tooltipWithShortcut } from '../shortcuts/commandShortcuts';
   import type { ViewerCommand } from '../viewer/viewerCommands';
@@ -39,6 +45,32 @@
   $effect(() => {
     if (!isSearchShown) searchQuery = '';
   });
+
+  type NoteListing = ProtectedNotesView['notes'][number];
+
+  let menuRequest: (ContextMenuRequest & { readonly note: NoteListing }) | undefined = $state();
+  let menuReturnFocus: HTMLElement | undefined;
+
+  // A menu whose note left the list, as on a lock, must not come back when it is listed again.
+  $effect(() => {
+    if (menuRequest && !view.notes.some((note) => note.noteId === menuRequest?.note.noteId))
+      menuRequest = undefined;
+  });
+
+  function openMenu(event: MouseEvent | KeyboardEvent, note: NoteListing) {
+    event.preventDefault();
+    menuReturnFocus = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
+    menuRequest = { note, ...contextMenuPosition(event) };
+  }
+
+  function closeMenu() {
+    menuRequest = undefined;
+    menuReturnFocus?.focus();
+  }
+
+  function moveOutFromMenu() {
+    if (menuRequest) onCommand({ kind: 'showProtectedMoveOut', noteId: menuRequest.note.noteId });
+  }
 
   function startCreating() {
     if (!isExpanded) onToggleExpanded();
@@ -183,6 +215,10 @@
                   class="note"
                   aria-current={note.canonicalKey === activeDocumentKey ? 'page' : undefined}
                   onclick={() => onCommand({ kind: 'openProtectedNote', noteId: note.noteId })}
+                  oncontextmenu={(event) => openMenu(event, note)}
+                  onkeydown={(event) => {
+                    if (isContextMenuKey(event)) openMenu(event, note);
+                  }}
                 >
                   {note.title}
                 </button>
@@ -206,6 +242,15 @@
     </div>
   {/if}
 </section>
+{#if menuRequest}
+  <ContextMenu
+    label={translator.translate('protectedNotes.section.menuLabel', { name: menuRequest.note.title })}
+    items={[{ id: 'moveOut', label: translator.translate('protectedNotes.moveOut.menuItem') }]}
+    position={menuRequest}
+    onChoose={moveOutFromMenu}
+    onClose={closeMenu}
+  />
+{/if}
 
 <style>
   .body {

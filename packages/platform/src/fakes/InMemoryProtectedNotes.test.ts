@@ -228,8 +228,8 @@ describe('InMemoryProtectedNotes', () => {
 
     const written = await notes.moveOut(LOCATION, { noteId, intoFolder: LOCATION, isConfirmed: true });
 
-    expect(written.fileName).toBe('Bank details 2.md');
-    expect(notes.plainNotes.get(written.displayPath)).toBe('PIN 4821\r\n');
+    expect(written.note.fileName).toBe('Bank details 2.md');
+    expect(notes.plainNotes.get(written.note.displayPath)).toBe('PIN 4821\r\n');
     expect(await notes.list(LOCATION)).toEqual([]);
   });
 

@@ -21,8 +21,8 @@ export interface ProtectedNoteMovesDependencies {
   /** The section only while it is unlocked and no folder warning waits. */
   readonly changeableSection: () => ChangeableSection | undefined;
   readonly relistNotes: (section: ChangeableSection) => Promise<void>;
-  /** The plain note is gone from under its path, so nothing may lead back to it. */
-  readonly onPlainNoteGone: (canonicalKey: string) => void;
+  /** The note is gone from under its path, so nothing may lead back to it. */
+  readonly onDocumentGone: (canonicalKey: string) => void;
   /** The plain notes changed, so the notes tree is read again. */
   readonly onNotesChanged: () => void;
   readonly onChange: () => void;
@@ -114,7 +114,7 @@ export class ProtectedNoteMoves {
       const notice = LISTS_KEPT_NOTICES[outcome];
       if (notice) showNotice(notice, { fileName: note.fileName });
     });
-    this.dependencies.onPlainNoteGone(note.canonicalKey);
+    this.dependencies.onDocumentGone(note.canonicalKey);
     await forgetRenders();
   }
 

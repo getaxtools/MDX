@@ -2,8 +2,8 @@ import {
   isProtectedNotesFailure,
   ProtectedNotesError,
   type AddedProtectedAttachment,
-  type DocumentLocation,
   type MoveInResult,
+  type MoveOutResult,
   type NewProtectedNote,
   type PasswordChange,
   type PasswordChangeResult,
@@ -155,10 +155,7 @@ export class TauriProtectedNotes implements ProtectedNotesPort {
     });
   }
 
-  moveOut(
-    location: string,
-    { noteId, intoFolder, isConfirmed }: ProtectedMoveOut,
-  ): Promise<DocumentLocation> {
+  moveOut(location: string, { noteId, intoFolder, isConfirmed }: ProtectedMoveOut): Promise<MoveOutResult> {
     return call('protected_move_out', {
       location,
       request: { noteId, intoFolder, confirmed: isConfirmed },

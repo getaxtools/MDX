@@ -26,7 +26,7 @@ const PASSPORT = {
 
 function renderSection(view: ProtectedNotesView) {
   const onCommand = vi.fn<(command: ViewerCommand) => void>();
-  render(ProtectedNotesSection, {
+  const { rerender } = render(ProtectedNotesSection, {
     view,
     translator: createTranslator(),
     isExpanded: true,
@@ -34,7 +34,7 @@ function renderSection(view: ProtectedNotesView) {
     activeDocumentKey: BANK_DETAILS.canonicalKey,
     onCommand,
   });
-  return { onCommand };
+  return { onCommand, rerender };
 }
 
 describe('ProtectedNotesSection', () => {
@@ -68,6 +68,45 @@ describe('ProtectedNotesSection', () => {
 
     expect(onCommand).toHaveBeenCalledWith({ kind: 'openProtectedNote', noteId: PASSPORT.noteId });
     expect(screen.getByRole('button', { name: 'Bank details' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('offers to move a protected note out from its row menu', async () => {
+    const { onCommand } = renderSection({ ...UNLOCKED_EMPTY, notes: [BANK_DETAILS, PASSPORT] });
+
+    await userEvent.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByRole('button', { name: 'Passport' }),
+    });
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move Out of Protected Notes…' }));
+
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'showProtectedMoveOut', noteId: PASSPORT.noteId });
+    expect(onCommand).not.toHaveBeenCalledWith({ kind: 'openProtectedNote', noteId: PASSPORT.noteId });
+  });
+
+  it('opens the row menu from the keyboard and gives the focus back when it closes', async () => {
+    renderSection({ ...UNLOCKED_EMPTY, notes: [BANK_DETAILS] });
+    const row = screen.getByRole('button', { name: 'Bank details' });
+    row.focus();
+
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+    expect(screen.getByRole('menu', { name: 'Actions for Bank details' })).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('closes the row menu when its note is no longer listed, as on a lock', async () => {
+    const { rerender } = renderSection({ ...UNLOCKED_EMPTY, notes: [BANK_DETAILS] });
+    screen.getByRole('button', { name: 'Bank details' }).focus();
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+
+    await rerender({ view: UNLOCKED_EMPTY });
+    const whileUnlisted = screen.queryByRole('menu');
+    await rerender({ view: { ...UNLOCKED_EMPTY, notes: [BANK_DETAILS] } });
+
+    expect(whileUnlisted).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('creates a protected note with the typed title', async () => {

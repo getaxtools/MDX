@@ -24,6 +24,8 @@ export const PROTECTED_NOTES_FAILURES = [
   'plainNoteChanged',
   'plainNoteChangedCopyKept',
   'noteOpenElsewhere',
+  'protectedNoteChanged',
+  'protectedNoteChangedCopyKept',
 ] as const;
 
 export type ProtectedNotesFailure = (typeof PROTECTED_NOTES_FAILURES)[number];
@@ -160,6 +162,13 @@ export interface MoveInResult {
   readonly isIndexCopyKept?: boolean;
 }
 
+export interface MoveOutResult {
+  /** The new plain note. */
+  readonly note: DocumentLocation;
+  /** The protected note could not be removed, so it is still there beside the plain copy. */
+  readonly isProtectedCopyKept: boolean;
+}
+
 /** A protected note to write out as a plain note, after the user confirmed it will not be protected. */
 export interface ProtectedMoveOut {
   readonly noteId: string;
@@ -250,9 +259,10 @@ export interface ProtectedNotesPort {
   moveIn(location: string, move: ProtectedMoveIn): Promise<MoveInResult>;
   /**
    * Writes a protected note out as a new plain note, never over another, and then removes it from
-   * the section; resolves to the plain note.
+   * the section. When the note was saved again meanwhile, the plain copy is removed and the move
+   * refused with `protectedNoteChanged`, or `protectedNoteChangedCopyKept` when it stayed.
    */
-  moveOut(location: string, move: ProtectedMoveOut): Promise<DocumentLocation>;
+  moveOut(location: string, move: ProtectedMoveOut): Promise<MoveOutResult>;
   /**
    * Seals pasted picture bytes as an attachment of the section, named after `name` with the
    * extension the bytes show; nothing is written outside the section.

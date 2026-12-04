@@ -159,8 +159,12 @@ export class ProtectedNotesPage {
     );
   }
 
+  noteRow(title: string): ChainablePromiseElement {
+    return this.section().$('ul').$(`button=${title}`);
+  }
+
   async openNote(title: string): Promise<void> {
-    await this.section().$('ul').$(`button=${title}`).click();
+    await this.noteRow(title).click();
     await this.mainWindow.waitForActiveTab(title);
   }
 

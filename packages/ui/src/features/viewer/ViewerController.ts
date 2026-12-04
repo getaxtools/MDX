@@ -755,7 +755,7 @@ export class ViewerController {
       startEditing: () => this.editingActions.startEditingActiveDocument(),
       hasUnsavedEdits: (canonicalKey) => this.editing.hasUnsavedChanges(canonicalKey),
       onNotesChanged: () => this.notesActions?.notesChangedElsewhere(),
-      onPlainNoteGone: (canonicalKey) => this.navigation.forget(canonicalKey),
+      onDocumentGone: (canonicalKey) => this.navigation.forget(canonicalKey),
       wait: (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
       now: () => (this.dependencies.now ?? (() => new Date()))().getTime(),
       objectUrls: this.dependencies.objectUrls ?? BROWSER_OBJECT_URLS,

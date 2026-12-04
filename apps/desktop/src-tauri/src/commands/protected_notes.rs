@@ -347,6 +347,10 @@ pub enum ProtectedCommandError {
     PlainNoteChangedCopyKept,
     #[error("the note is open in another window")]
     NoteOpenElsewhere,
+    #[error("the protected note changed while it was moved out")]
+    ProtectedNoteChanged,
+    #[error("the protected note changed while it was moved out, and the plain copy stayed")]
+    ProtectedNoteChangedCopyKept,
 }
 
 impl From<ProtectedError> for ProtectedCommandError {
@@ -951,6 +955,26 @@ pub struct ProtectedMoveOut {
     confirmed: bool,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveOutAnswer {
+    note: DocumentLocation,
+    /// The protected note could not be removed, so it is still there beside the plain copy.
+    is_protected_copy_kept: bool,
+}
+
+/// Writes a plain note with a title and its bytes into a folder of the notes location.
+type PlainWriter<'writer> =
+    dyn Fn(&NotesRoot, &Path, &str, &[u8]) -> Answer<DocumentLocation> + 'writer;
+
+/// Removes the plain copy of a move out that cannot finish, and says why it stopped.
+fn undone_move_out(written: &DocumentLocation, bytes: &[u8]) -> ProtectedCommandError {
+    match delete_if_unchanged(&written.path(), bytes) {
+        Ok(PlainDeletion::Deleted) => ProtectedCommandError::ProtectedNoteChanged,
+        _ => ProtectedCommandError::ProtectedNoteChangedCopyKept,
+    }
+}
+
 /// Names a plain note written out may take: its title, then numbered, then a plain name when the
 /// title cannot be a file name.
 const MAX_NAME_ATTEMPTS: usize = 20;
@@ -1012,21 +1036,44 @@ impl ProtectedNotes {
 
     /// Writes a protected note out as a new plain note, never over another, checks it reads back
     /// the same, and only then removes the protected note.
-    fn move_out(
+    fn move_out(&self, place: &SectionPlace, request: &ProtectedMoveOut) -> Answer<MoveOutAnswer> {
+        self.move_out_writing(place, request, &write_plain_note)
+    }
+
+    fn move_out_writing(
         &self,
         place: &SectionPlace,
         request: &ProtectedMoveOut,
-    ) -> Answer<DocumentLocation> {
-        if !request.confirmed {
+        write_plain: &PlainWriter<'_>,
+    ) -> Answer<MoveOutAnswer> {
+        if !request.confirmed || self.awaiting().contains(&place.location_key) {
             return Err(ProtectedCommandError::InvalidRequest);
         }
         let note_id = validated_note_id(&request.note_id)?;
         let root = NotesRoot::new(&place.notes_folder)?;
         let into = root.resolve_inside(Path::new(&request.into_folder))?;
         let taken = self.with_section(place, |section| Ok(section.take_out(note_id)?))?;
-        let written = write_plain_note(&root, &into, &taken.title, &taken.bytes)?;
-        self.with_section(place, |section| Ok(section.remove(note_id)?))?;
-        Ok(written)
+        let written = write_plain(&root, &into, &taken.title, &taken.bytes)?;
+        // Compared and removed under one hold of the section, so no save can slip in between.
+        let removal = self.with_section(place, |section| {
+            if section.take_out(note_id)?.bytes != taken.bytes {
+                return Err(ProtectedCommandError::ProtectedNoteChanged);
+            }
+            Ok(section.remove(note_id)?)
+        });
+        match removal {
+            Err(ProtectedCommandError::ProtectedNoteChanged) => {
+                Err(undone_move_out(&written, &taken.bytes))
+            }
+            removal => Ok(MoveOutAnswer {
+                note: written,
+                // Another window may have moved it out meanwhile; then nothing protected is left.
+                is_protected_copy_kept: !matches!(
+                    removal,
+                    Ok(()) | Err(ProtectedCommandError::NotFound)
+                ),
+            }),
+        }
     }
 }
 
@@ -1139,7 +1186,7 @@ pub async fn protected_move_out(
     location: String,
     request: ProtectedMoveOut,
     window: WebviewWindow,
-) -> Answer<DocumentLocation> {
+) -> Answer<MoveOutAnswer> {
     let place = writable_section_place(&window, &location)?;
     let state = state_of(&window);
     run_blocking(move || state.move_out(&place, &request)).await?
