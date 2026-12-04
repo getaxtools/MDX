@@ -1,4 +1,6 @@
-use std::path::{Component, Path, PathBuf};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 
 use percent_encoding::percent_decode_str;
@@ -14,6 +16,9 @@ use crate::documents::{
 
 const MAX_LINK_CHARACTERS: usize = 4_096;
 const EXTERNAL_SCHEMES: [&str; 3] = ["http://", "https://", "mailto:"];
+const MAX_LINK_HOPS: usize = 32;
+/// The longest path Windows takes, shared by every hop so a link that keeps growing ends early.
+const MAX_FOLLOWED_PATH_LENGTH: usize = 32_767;
 
 /// Resolves a link such as `../guide/intro.md` in an open document to the linked document's path and
 /// grants its folder. With `expected_target`, the link must still lead to that document, the one the user
@@ -89,13 +94,10 @@ fn linked_location(
     if names_a_notes_app_folder(&target) {
         return Err(DocumentError::AccessDenied);
     }
-    let location = locate_document(&target).map_err(|error| {
-        if lies_in_a_notes_app_folder_on_disk(&target) {
-            DocumentError::AccessDenied
-        } else {
-            error
-        }
-    })?;
+    if passes_through_a_notes_app_folder(&target) {
+        return Err(DocumentError::AccessDenied);
+    }
+    let location = locate_document(&target)?;
     if names_a_notes_app_folder(&location.path()) {
         return Err(DocumentError::AccessDenied);
     }
@@ -105,13 +107,93 @@ fn linked_location(
     Ok(location)
 }
 
-/// Whether the deepest folder of the path that exists is, once resolved on disk, inside a notes
-/// location's app folder, so a missing file there is refused like an existing one.
+/// Whether the path, or a place a file or folder link on its way points to, passes through a notes
+/// location's app folder. Links are followed one hop at a time: Windows resolves a link to a link in
+/// one step, so a hop through the app folder never shows in the resolved path. What cannot be followed
+/// safely counts as passing through: an unreadable link, a stream name, a hop from one network place to
+/// another, or too many or too long hops.
+fn passes_through_a_notes_app_folder(path: &Path) -> bool {
+    let mut walked = path.to_path_buf();
+    let mut followed_length = 0;
+    for _ in 0..=MAX_LINK_HOPS {
+        followed_length += walked.as_os_str().len();
+        if followed_length > MAX_FOLLOWED_PATH_LENGTH {
+            return true;
+        }
+        let Ok(absolute) = std::path::absolute(dunce::simplified(&walked)) else {
+            return true;
+        };
+        if names_a_stream(&absolute)
+            || names_a_notes_app_folder(&absolute)
+            || lies_in_a_notes_app_folder_on_disk(&absolute)
+        {
+            return true;
+        }
+        let Some((link, rest)) = first_link_on_the_way(&absolute) else {
+            return false;
+        };
+        let Ok(link_target) = fs::read_link(&link) else {
+            return true;
+        };
+        if is_hop_between_network_places(&link, &link_target) {
+            return true;
+        }
+        walked = link.parent().unwrap_or(&link).join(link_target);
+        walked.extend(rest.components());
+    }
+    true
+}
+
+/// A stream name on a link opens the link itself, which would hide it from the walk.
+fn names_a_stream(path: &Path) -> bool {
+    path.components()
+        .any(|part| matches!(part, Component::Normal(name) if name.to_string_lossy().contains(':')))
+}
+
+/// Windows does not follow a link on a share to another network place unless told to, so neither
+/// does the walk, which would otherwise contact that place itself.
+fn is_hop_between_network_places(link: &Path, target: &Path) -> bool {
+    is_network_path(link) && is_network_path(target)
+}
+
+fn is_network_path(path: &Path) -> bool {
+    matches!(
+        path.components().next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(_))
+    )
+}
+
+/// Whether any folder of the path that exists is, once resolved on disk, inside a notes location's
+/// app folder, so a missing file or a file or folder link there is refused like any other file.
+/// Folders are read from the root down and no further than the first one that cannot be resolved.
 fn lies_in_a_notes_app_folder_on_disk(path: &Path) -> bool {
-    path.ancestors()
-        .skip(1)
-        .find_map(|folder| dunce::canonicalize(folder).ok())
-        .is_some_and(|folder| names_a_notes_app_folder(&folder))
+    let folders: Vec<&Path> = path.ancestors().skip(1).collect();
+    folders
+        .into_iter()
+        .rev()
+        .map_while(|folder| dunce::canonicalize(folder).ok())
+        .any(|folder| names_a_notes_app_folder(&folder))
+}
+
+/// The first file or folder link on the path, with the part of the path after it.
+fn first_link_on_the_way(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    let mut walked = PathBuf::new();
+    let mut parts = path.components();
+    while let Some(part) = parts.next() {
+        walked.push(part);
+        if !matches!(part, Component::Normal(_)) {
+            continue;
+        }
+        match fs::symlink_metadata(&walked) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Some((walked, parts.as_path().to_path_buf()));
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 fn inspected_link(
@@ -146,11 +228,12 @@ fn linked_path(document: &Path, href: &str) -> Option<PathBuf> {
     let without_suffix = href.split(['?', '#']).next().unwrap_or_default();
     let decoded = percent_decode_str(without_suffix).decode_utf8().ok()?;
     let relative = Path::new(decoded.as_ref());
-    // `C:notes.md` is neither absolute nor rooted, yet joining it replaces the document's folder.
-    let has_drive = relative
-        .components()
-        .any(|component| matches!(component, Component::Prefix(_)));
-    if decoded.is_empty() || relative.is_absolute() || relative.has_root() || has_drive {
+    // A colon names a drive, which replaces the document's folder when joined, or a stream.
+    if decoded.is_empty()
+        || decoded.contains([':', '\0'])
+        || relative.is_absolute()
+        || relative.has_root()
+    {
         return None;
     }
     Some(document.parent()?.join(relative))
@@ -359,6 +442,10 @@ mod tests {
             inspected_link(&intro, "../.mdx-notes/trash/missing.md", &access),
             Err(DocumentError::AccessDenied)
         );
+        assert_eq!(
+            linked_document(&intro, "../.mdx-notes/trash/missing.md", None, &access),
+            Err(DocumentError::AccessDenied)
+        );
     }
 
     #[test]
@@ -409,8 +496,6 @@ mod tests {
         for href in [
             "../.mdx-notes./trash/old.md",
             "../.mdx-notes./trash/missing.md",
-            "../.mdx-notes::$INDEX_ALLOCATION/trash/old.md",
-            "../.mdx-notes::$INDEX_ALLOCATION/trash/missing.md",
             "../.mdx-notes./missing-folder/missing.md",
         ] {
             assert_eq!(
@@ -424,6 +509,276 @@ mod tests {
                 "{href}"
             );
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_link_to_a_file_link_inside_the_notes_app_folder() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("kept.md"), "# Kept").unwrap();
+        // Windows makes file links only with developer mode or administrator rights.
+        if std::os::windows::fs::symlink_file(outside.path().join("kept.md"), trash.join("kept.md"))
+            .is_err()
+        {
+            eprintln!("skipped: this account cannot make file links");
+            return;
+        }
+        std::os::windows::fs::symlink_file(
+            trash.join("kept.md"),
+            folder.path().join("guide").join("to-trash.md"),
+        )
+        .unwrap();
+
+        for href in ["../.mdx-notes./trash/kept.md", "to-trash.md"] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+            assert_eq!(
+                linked_document(&intro, href, None, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_link_through_a_folder_link_inside_the_notes_app_folder() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("kept.md"), "# Kept").unwrap();
+        crate::spec_projects::test_support::link_folder(&trash.join("linked"), outside.path());
+        crate::spec_projects::test_support::link_folder(
+            &folder.path().join("guide").join("shared"),
+            &folder.path().join(".mdx-notes"),
+        );
+
+        for href in [
+            "../.mdx-notes./trash/linked/kept.md",
+            "../.mdx-notes./trash/linked/missing.md",
+            "shared/trash/linked/kept.md",
+        ] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+            assert_eq!(
+                linked_document(&intro, href, None, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_link_to_a_folder_link_inside_the_notes_app_folder() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("kept.md"), "# Kept").unwrap();
+        crate::spec_projects::test_support::link_folder(&trash.join("linked"), outside.path());
+        crate::spec_projects::test_support::link_folder(
+            &folder.path().join("guide").join("to-trash"),
+            &trash.join("linked"),
+        );
+
+        for href in ["to-trash/kept.md", "to-trash/missing.md"] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+            assert_eq!(
+                linked_document(&intro, href, None, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_link_to_a_place_in_the_notes_app_folder_is_refused_before_and_after_it_exists() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("kept.md"), "# Kept").unwrap();
+        crate::spec_projects::test_support::link_folder(
+            &folder.path().join("guide").join("later"),
+            &trash.join("later"),
+        );
+
+        let before = inspected_link(&intro, "later/kept.md", &access);
+        crate::spec_projects::test_support::link_folder(&trash.join("later"), outside.path());
+        let after = inspected_link(&intro, "later/kept.md", &access);
+
+        assert_eq!(before, Err(DocumentError::AccessDenied));
+        assert_eq!(after, Err(DocumentError::AccessDenied));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_link_through_folder_links_that_go_round_in_a_loop() {
+        let (folder, intro, access) = folder_with_documents();
+        let first = folder.path().join("guide").join("first");
+        let second = folder.path().join("second");
+        crate::spec_projects::test_support::link_folder(&first, &second);
+        crate::spec_projects::test_support::link_folder(&second, &first);
+
+        assert_eq!(
+            inspected_link(&intro, "first/kept.md", &access),
+            Err(DocumentError::AccessDenied)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_folder_link_that_grows_every_time_it_is_followed() {
+        let (folder, intro, access) = folder_with_documents();
+        let grows = folder.path().join("guide").join("grows");
+        let mut longer = grows.clone();
+        longer.extend(std::iter::repeat_n("a", 1_000));
+        crate::spec_projects::test_support::link_folder(&grows, &longer);
+
+        assert_eq!(
+            inspected_link(&intro, "grows/kept.md", &access),
+            Err(DocumentError::AccessDenied)
+        );
+    }
+
+    #[test]
+    fn refuses_a_link_that_names_a_stream_or_holds_a_nul() {
+        let (_folder, intro, access) = folder_with_documents();
+
+        for href in [
+            "next%20steps.md:x.md",
+            "next%20steps.md%3Ax.md",
+            "../.mdx-notes::$INDEX_ALLOCATION/trash/old.md",
+            "missing-folder:x/missing.md",
+            "next%00steps.md",
+        ] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::InvalidRequest),
+                "{href}"
+            );
+            assert_eq!(
+                linked_document(&intro, href, None, &access),
+                Err(DocumentError::InvalidRequest),
+                "{href}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_stream_on_a_folder_link_answers_the_same_before_and_after_its_target_exists() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        crate::spec_projects::test_support::link_folder(
+            &folder.path().join("guide").join("to-trash"),
+            &trash,
+        );
+
+        let before = inspected_link(&intro, "to-trash:x.md", &access);
+        fs::create_dir_all(&trash).unwrap();
+        let after = inspected_link(&intro, "to-trash:x.md", &access);
+
+        assert_eq!(before, Err(DocumentError::InvalidRequest));
+        assert_eq!(after, Err(DocumentError::InvalidRequest));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_file_link_that_hides_the_next_link_behind_a_stream() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("kept.md"), "# Kept").unwrap();
+        let guide = folder.path().join("guide");
+        let links = [
+            (outside.path().join("kept.md"), trash.join("kept.md")),
+            (trash.join("kept.md"), guide.join("middle.md")),
+            (guide.join("middle.md:x.md"), guide.join("streamed.md")),
+        ];
+        for (target, link) in links {
+            // Windows makes file links only with developer mode or administrator rights.
+            if std::os::windows::fs::symlink_file(target, link).is_err() {
+                eprintln!("skipped: this account cannot make file links");
+                return;
+            }
+        }
+
+        for href in ["streamed.md", "middle.md"] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+        }
+        assert_eq!(
+            inspected_link(&intro, "middle.md%3Ax.md", &access),
+            Err(DocumentError::InvalidRequest)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn follows_no_link_on_a_share_to_another_network_place() {
+        let on_share = Path::new(r"\\?\UNC\server\docs\link.md");
+        let on_disk = Path::new(r"C:\Docs\link.md");
+        let network = Path::new(r"\\other\share\plan.md");
+
+        assert!(is_hop_between_network_places(on_share, network));
+        assert!(is_hop_between_network_places(
+            on_share,
+            Path::new(r"\\?\UNC\other\share\plan.md")
+        ));
+        assert!(!is_hop_between_network_places(
+            on_share,
+            Path::new(r"..\plan.md")
+        ));
+        assert!(!is_hop_between_network_places(on_disk, network));
+        assert!(!is_hop_between_network_places(
+            Path::new(r"\\?\Volume{0f1e}\link.md"),
+            network
+        ));
+    }
+
+    #[test]
+    fn follows_a_link_through_folder_links_that_stay_outside_the_notes_app_folder() {
+        let (folder, intro, access) = folder_with_documents();
+        let outside = tempfile::tempdir().unwrap();
+        fs::create_dir(outside.path().join("shared")).unwrap();
+        fs::write(outside.path().join("shared").join("kept.md"), "# Kept").unwrap();
+        crate::spec_projects::test_support::link_folder(
+            &outside.path().join("hop"),
+            &outside.path().join("shared"),
+        );
+        crate::spec_projects::test_support::link_folder(
+            &folder.path().join("guide").join("elsewhere"),
+            &outside.path().join("hop"),
+        );
+
+        let inspected = inspected_link(&intro, "elsewhere/kept.md", &access).unwrap();
+
+        assert_eq!(
+            Path::new(&inspected.path),
+            dunce::canonicalize(outside.path().join("shared").join("kept.md")).unwrap()
+        );
+        assert!(!inspected.is_granted);
     }
 
     #[test]
