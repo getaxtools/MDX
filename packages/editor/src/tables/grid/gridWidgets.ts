@@ -1,5 +1,10 @@
 import { WidgetType, type EditorView } from '@codemirror/view';
-import { settleRenderedHtml, showRenderedHtml, renderingOf } from '../../rich-text/renderedWidgets';
+import {
+  settleRenderedHtml,
+  sharedCacheKey,
+  showRenderedHtml,
+  renderingOf,
+} from '../../rich-text/renderedWidgets';
 
 export const GRID_CELL_CLASS = 'cm-table-grid-cell';
 export const LIVE_CELL_CLASS = 'cm-table-live-cell';
@@ -34,9 +39,8 @@ function cellHtml(view: EditorView, markdown: string): string | undefined {
   const rendering = renderingOf(view);
   if (!rendering) return undefined;
   const container = view.dom.ownerDocument.createElement('div');
-  showRenderedHtml(container, `table-cell:${rendering.documentKey}:${markdown}`, () =>
-    rendering.renderBlock(markdown),
-  );
+  const cacheKey = sharedCacheKey(rendering, `table-cell:${rendering.documentKey}:${markdown}`);
+  showRenderedHtml(container, cacheKey, () => rendering.renderBlock(markdown));
   const paragraph = container.children.length === 1 ? container.querySelector(':scope > p') : null;
   return paragraph ? paragraph.innerHTML : container.innerHTML;
 }

@@ -101,8 +101,10 @@ export function showRenderedHtmlWhenReady(
   }
   void render().then((html) => {
     if (html === undefined) return;
-    if (cacheKey !== undefined) SHARED_RENDER_CACHE.set(cacheKey, html);
     element.innerHTML = html;
-    if (view.dom.isConnected) view.requestMeasure();
+    // An editor that is gone may have held a note whose renders were just dropped.
+    if (!view.dom.isConnected) return;
+    if (cacheKey !== undefined) SHARED_RENDER_CACHE.set(cacheKey, html);
+    view.requestMeasure();
   });
 }

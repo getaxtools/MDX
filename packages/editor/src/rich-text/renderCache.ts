@@ -39,6 +39,12 @@ export class RenderCache {
     }
   }
 
+  /** Drops every render, as when a note's text must not stay behind in a formula or a diagram. */
+  clear(): void {
+    this.entries.clear();
+    this.characterCount = 0;
+  }
+
   /** Whether any render holds this text, in its key or its HTML. */
   holdsText(text: string): boolean {
     return [...this.entries].some(([key, html]) => key.includes(text) || html.includes(text));

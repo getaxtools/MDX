@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { measureTextAsEmpty } from '../../formula-paste/pasteTestEvents';
+import { SHARED_RENDER_CACHE } from '../../rich-text/renderCache';
 import {
   fakeRichTextRendering,
   openRichTextEditor,
@@ -44,6 +45,18 @@ function grid(editor: TestEditor): HTMLElement | null {
 }
 
 describe('the live-cell grid', () => {
+  it('keeps the cells of a private document out of the shared renders', () => {
+    const rendering = fakeRichTextRendering({
+      keepsRendersPrivate: true,
+      renderBlock: (markdown) => `<p>${markdown}</p>`,
+    });
+    opened = openRichTextEditor('| PIN |\n|---|\n| 4821 |\n\nEnd', { richTextRendering: rendering });
+    placeCaret(opened.view, 2);
+
+    expect(grid(opened)?.parentElement?.textContent).toContain('4821');
+    expect(SHARED_RENDER_CACHE.holdsText('4821')).toBe(false);
+  });
+
   it('caret in a cell keeps the grid', () => {
     const editor = open(`${TABLE}\n\nEnd`);
 
