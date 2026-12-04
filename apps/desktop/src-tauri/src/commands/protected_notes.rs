@@ -342,6 +342,8 @@ pub enum ProtectedCommandError {
     ReencryptionUnverifiable,
     #[error("the plain note changed while it was moved")]
     PlainNoteChanged,
+    #[error("the plain note changed while it was moved, and its protected copy stayed")]
+    PlainNoteChangedCopyKept,
 }
 
 impl From<ProtectedError> for ProtectedCommandError {
@@ -980,15 +982,26 @@ impl ProtectedNotes {
             Ok(PlainDeletion::Deleted) => false,
             Ok(PlainDeletion::Changed) => {
                 // The protected copy would hold text the user no longer has, so the move is undone.
-                let _ = self.with_section(place, |section| Ok(section.remove(&note_id)?));
-                return Err(ProtectedCommandError::PlainNoteChanged);
+                return Err(self.undone_move_in(place, &note_id));
             }
-            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+            // Renamed or removed meanwhile, so its text may live on under another name.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(self.undone_move_in(place, &note_id));
+            }
+            Err(_) => true,
         };
         Ok(MoveInAnswer {
             note_id,
             is_plain_copy_kept,
         })
+    }
+
+    /// Removes the protected copy of a move that cannot finish, and says why it stopped.
+    fn undone_move_in(&self, place: &SectionPlace, note_id: &str) -> ProtectedCommandError {
+        match self.with_section(place, |section| Ok(section.remove(note_id)?)) {
+            Ok(()) => ProtectedCommandError::PlainNoteChanged,
+            Err(_) => ProtectedCommandError::PlainNoteChangedCopyKept,
+        }
     }
 
     /// Writes a protected note out as a new plain note, never over another, checks it reads back

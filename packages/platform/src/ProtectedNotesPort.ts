@@ -22,6 +22,7 @@ export const PROTECTED_NOTES_FAILURES = [
   'reencryptionPending',
   'reencryptionUnverifiable',
   'plainNoteChanged',
+  'plainNoteChangedCopyKept',
 ] as const;
 
 export type ProtectedNotesFailure = (typeof PROTECTED_NOTES_FAILURES)[number];
@@ -238,7 +239,8 @@ export interface ProtectedNotesPort {
    * Brings a plain note into the section. The plain note is deleted for good, not sent to the
    * Recycle Bin, and only once its protected copy has been read back and opens to the same bytes
    * and the plain note, read again with writers kept out, still holds them; otherwise the move is
-   * undone and refused with `plainNoteChanged`. Refused with `invalidRequest` while a folder warning
+   * undone and refused with `plainNoteChanged`, or `plainNoteChangedCopyKept` when the protected copy
+   * could not be removed again. Refused with `invalidRequest` while a folder warning
    * waits. The window closes any tab of the plain note first.
    */
   moveIn(location: string, move: ProtectedMoveIn): Promise<MoveInResult>;

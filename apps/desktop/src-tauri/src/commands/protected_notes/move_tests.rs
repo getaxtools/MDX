@@ -124,6 +124,54 @@ fn a_failed_encrypt_leaves_the_plain_note_and_never_deletes_it() {
 }
 
 #[test]
+fn a_stopped_move_that_cannot_remove_its_protected_copy_says_the_copy_was_kept() {
+    let opened = opened();
+    let plain = opened.notes_folder.join("Bank details.md");
+    let deletions = Deletions {
+        changes_first: true,
+        ..Deletions::default()
+    };
+
+    let failed = opened.notes.move_in(
+        &opened.place,
+        &move_in_request(&plain, true),
+        &|path, sealed| {
+            let _ = opened.notes.lock(&opened.place);
+            deletions.delete(path, sealed)
+        },
+    );
+
+    assert_eq!(
+        failed.err(),
+        Some(ProtectedCommandError::PlainNoteChangedCopyKept)
+    );
+    assert_eq!(
+        fs::read(&plain).unwrap(),
+        b"PIN 9999, typed after the move started"
+    );
+}
+
+#[test]
+fn a_plain_note_renamed_while_it_moves_undoes_the_move() {
+    let opened = opened();
+    let plain = opened.notes_folder.join("Bank details.md");
+    let renamed = opened.notes_folder.join("Renamed.md");
+
+    let failed = opened.notes.move_in(
+        &opened.place,
+        &move_in_request(&plain, true),
+        &|path, sealed| {
+            fs::rename(path, &renamed)?;
+            delete_if_unchanged(path, sealed)
+        },
+    );
+
+    assert_eq!(failed.err(), Some(ProtectedCommandError::PlainNoteChanged));
+    assert!(renamed.exists());
+    assert!(opened.notes.list(&opened.place).unwrap().is_empty());
+}
+
+#[test]
 fn a_plain_note_that_cannot_be_deleted_is_kept_and_said_so() {
     let opened = opened();
     let plain = opened.notes_folder.join("Bank details.md");
