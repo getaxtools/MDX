@@ -59,6 +59,8 @@
   let focusedBeforeToolbarMenu: Element | null = null;
   const islandWidths: number[] = [];
 
+  /** A menu opened from More options, a view option menu included; not the toolbar's own menu. */
+  const isMoreOptionsOpen = $derived(menu !== undefined && menu.kind !== 'toolbar');
   const hiddenIslands = $derived(DOCUMENT_TOOLBAR_ISLANDS.slice(shownIslandCount));
   const moreItems = $derived(
     moreOptionsItems(
@@ -114,7 +116,7 @@
 
   // Pressing More options while its menu is open moves focus out of the menu, which closes it before the click.
   function rememberMenuOpen(event: PointerEvent) {
-    wasMenuOpenWhenPressed = event.button === 0 && menu !== undefined;
+    wasMenuOpenWhenPressed = event.button === 0 && isMoreOptionsOpen;
   }
 
   function toggleMoreOptions(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
@@ -285,7 +287,7 @@
         aria-label={moreLabel}
         title={moreLabel}
         aria-haspopup="menu"
-        aria-expanded={menu !== undefined && menu.kind !== 'toolbar'}
+        aria-expanded={isMoreOptionsOpen}
         onpointerdown={rememberMenuOpen}
         onclick={toggleMoreOptions}
       >

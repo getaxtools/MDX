@@ -557,6 +557,17 @@ describe("the toolbar's own menu", () => {
     expect(screen.getAllByRole('menuitemcheckbox').length).toBeGreaterThan(1);
   });
 
+  it('opens more options on the first press while the toolbar menu is open', async () => {
+    layOutToolbarAt(220);
+    renderToolbar();
+    await fireEvent.contextMenu(screen.getByRole('toolbar'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'More options' }));
+
+    expect(screen.queryByRole('menuitem', { name: 'Hide Toolbar' })).toBeNull();
+    expect(screen.getByRole('menu', { name: 'More options' })).toBeTruthy();
+  });
+
   it('does not mark More options as open, and gives focus back where it was on Escape', async () => {
     layOutToolbarAt(100);
     renderToolbar();
