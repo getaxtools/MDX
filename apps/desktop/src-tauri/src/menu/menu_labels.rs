@@ -4,6 +4,11 @@ const ENGLISH_CATALOG: &str = include_str!("../../../../../packages/i18n/locales
 /// The catalog keys the native menu shows. A translation the window sends for any other key is dropped,
 /// so the window cannot reword text the app shows elsewhere, such as its own questions.
 const MENU_KEY_PREFIXES: [&str; 5] = ["menu.", "workspaces.", "tabs.", "encoding.", "recentFiles."];
+/// Menu items named by keys of their feature, listed one by one so the rest of it stays out.
+const OTHER_MENU_KEYS: [&str; 2] = [
+    "promptInjection.command.check",
+    "promptInjection.hiddenCharacters.toggle",
+];
 
 pub struct MenuLabels(HashMap<String, String>);
 
@@ -19,7 +24,8 @@ impl MenuLabels {
         for (key, label) in translations {
             let is_menu_key = MENU_KEY_PREFIXES
                 .iter()
-                .any(|prefix| key.starts_with(prefix));
+                .any(|prefix| key.starts_with(prefix))
+                || OTHER_MENU_KEYS.contains(&key.as_str());
             if is_menu_key
                 && !label.is_empty()
                 && let Some(english) = labels.0.get_mut(&key)

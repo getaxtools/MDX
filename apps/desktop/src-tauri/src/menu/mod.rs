@@ -718,6 +718,17 @@ mod tests {
     }
 
     #[test]
+    fn every_command_item_can_be_shown_in_another_language() {
+        for (_, label_key) in command_items() {
+            let translations = HashMap::from([(label_key.to_owned(), "Translated".to_owned())]);
+
+            let labels = MenuLabels::with_translations(translations);
+
+            assert_eq!(labels.label(label_key), "Translated", "{label_key}");
+        }
+    }
+
+    #[test]
     fn every_command_item_has_a_label_in_the_catalog() {
         let labels = MenuLabels::english();
         for (_, label_key) in command_items() {
