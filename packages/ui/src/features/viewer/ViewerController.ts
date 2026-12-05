@@ -279,6 +279,8 @@ export interface RenderedActiveDocument {
   readonly propertiesEditability?: PropertiesEditability;
   /** The text shown, which is the edited text while the document has unsaved changes. */
   readonly source: string;
+  /** Present for a protected note; another value once pictures of its section may show that did not before. */
+  readonly picturesVersion?: object;
 }
 
 interface DocumentNotice {
@@ -2454,7 +2456,14 @@ export class ViewerController {
       scrollRatio: this.dependencies.session.currentState().tabStrip.activeTab()?.scrollRatio ?? 0,
       ...(frontMatter === undefined ? {} : { frontMatter }),
       ...this.propertiesEditabilityPart(document.location, text, frontMatter),
+      ...this.picturesVersionPart(document.location),
     };
+  }
+
+  private picturesVersionPart({ canonicalKey }: DocumentLocation): { picturesVersion?: object } {
+    if (!isProtectedNoteKey(canonicalKey)) return {};
+    const picturesVersion = this.protectedNotesActions?.pictureUrls.version();
+    return picturesVersion ? { picturesVersion } : {};
   }
 
   /** A long document is rendered in sections, and its whole HTML only if something asks for it. */

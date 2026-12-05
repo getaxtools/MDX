@@ -50,6 +50,8 @@ export class GridCellWidget extends WidgetType {
   constructor(
     readonly markdown: string,
     readonly place: CellPlace,
+    /** A cell may hold a picture, so it is drawn again when pictures change. */
+    private readonly pictureGeneration: number,
   ) {
     super();
   }
@@ -57,6 +59,7 @@ export class GridCellWidget extends WidgetType {
   override eq(other: WidgetType): boolean {
     return (
       other instanceof GridCellWidget &&
+      other.pictureGeneration === this.pictureGeneration &&
       other.markdown === this.markdown &&
       other.place.row === this.place.row &&
       other.place.column === this.place.column &&

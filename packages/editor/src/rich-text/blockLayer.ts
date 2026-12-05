@@ -1,3 +1,4 @@
+import { changesPictures } from './pictureRedraw';
 import { syntaxTree } from '@codemirror/language';
 import { StateField, type EditorState, type Range, type Transaction } from '@codemirror/state';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
@@ -163,7 +164,8 @@ function updatedBlockLayer(layer: BlockLayerState, transaction: Transaction): Bl
   const spans = changedSpans({ ...layer, heldBack }, transaction, parsedTo);
   if (isComposition(transaction)) return { decorations, parsedTo, heldBack: unionOf(spans) };
   const treeLength = syntaxTree(transaction.state).length;
-  const due = transaction.reconfigured ? [{ from: 0, to: transaction.state.doc.length }] : spans;
+  const isAllDue = transaction.reconfigured || changesPictures(transaction);
+  const due = isAllDue ? [{ from: 0, to: transaction.state.doc.length }] : spans;
   return {
     decorations: rescanned(transaction.state, decorations, due),
     parsedTo: treeLength,

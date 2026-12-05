@@ -169,3 +169,75 @@ describe('Rich text front matter and callouts', () => {
     expect(editor.view.contentDOM.querySelector('.cm-rich-callout')).toBeNull();
   });
 });
+
+describe('Rich text pictures that open later', () => {
+  afterEach(() => {
+    opened?.close();
+    opened = undefined;
+  });
+
+  /** A rendering whose pictures have no address until the test says they are ready. */
+  function openWithLatePictures(text: string) {
+    const picture = { isReady: false };
+    const address = () => (picture.isReady ? ' src="blob:picture-1"' : '');
+    const editor = open(text, {
+      richTextRendering: fakeRichTextRendering({
+        keepsRendersPrivate: true,
+        renderBlock: (markdown) => {
+          if (!markdown.includes('a.png') && !markdown.includes('alt=')) return '<p>cell</p>';
+          const shown = `<img alt="p"${address()}>`;
+          return markdown.startsWith('|')
+            ? `<table><tbody><tr><td>${shown}</td></tr></tbody></table>`
+            : `<p>${shown}</p>`;
+        },
+      }),
+    });
+    const shownAddresses = () =>
+      [...editor.view.contentDOM.querySelectorAll('img[alt="p"]')].map((image) => image.getAttribute('src'));
+    return { editor, picture, shownAddresses };
+  }
+
+  it.each([
+    ['a picture', '![p](a.png)\n\nEnd'],
+    ['a table holding a picture', '| A |\n|---|\n| ![p](a.png) |\n\nEnd'],
+    ['an HTML block holding a picture', '<div><img alt="p"></div>\n\nEnd'],
+  ])('redraws %s once told the pictures changed', (_what, source) => {
+    const { editor, picture, shownAddresses } = openWithLatePictures(source);
+    expect(shownAddresses()).toEqual([null]);
+
+    picture.isReady = true;
+    editor.editor.redrawPictures();
+
+    expect(shownAddresses()).toEqual(['blob:picture-1']);
+    expect(editor.editor.text()).toBe(source);
+    expect(editor.view.state.selection.main.head).toBe(source.length);
+    expect(editor.onChange).not.toHaveBeenCalled();
+  });
+
+  it('redraws a picture in a cell of the table grid, with the caret in the table', () => {
+    const { editor, picture, shownAddresses } = openWithLatePictures(
+      '| A | B |\n|---|---|\n| x | ![p](a.png) |',
+    );
+    placeCaret(editor.view, editor.view.state.doc.toString().indexOf('x'));
+    expect(shownAddresses()).toEqual([null]);
+
+    picture.isReady = true;
+    editor.editor.redrawPictures();
+
+    expect(shownAddresses()).toEqual(['blob:picture-1']);
+  });
+
+  it('waits for a composition to end before drawing pictures again', async () => {
+    // A block is drawn by a state field, which would otherwise rebuild it in the middle of the composition.
+    const { editor, picture, shownAddresses } = openWithLatePictures('<div><img alt="p"></div>\n\nEnd');
+    const composing = vi.spyOn(editor.view, 'composing', 'get').mockReturnValue(true);
+    picture.isReady = true;
+
+    editor.editor.redrawPictures();
+
+    expect(shownAddresses()).toEqual([null]);
+    composing.mockReturnValue(false);
+    editor.view.contentDOM.dispatchEvent(new CompositionEvent('compositionend'));
+    await vi.waitFor(() => expect(shownAddresses()).toEqual(['blob:picture-1']));
+  });
+});

@@ -65,6 +65,8 @@
     markedRanges?: readonly EditorTextRange[];
     /** Typing is refused, as while the notes folder is being moved. */
     isReadOnly?: boolean;
+    /** Another value once pictures may show that could not before, so Rich text draws them again. */
+    picturesVersion?: object | undefined;
     /** Copies and cuts through this instead of the browser's clipboard, as for a protected note. */
     copyText?: ((text: string) => Promise<void>) | undefined;
     onChange: (text: string) => void;
@@ -105,6 +107,7 @@
     isShowingHiddenCharacters = false,
     markedRanges = [],
     isReadOnly = false,
+    picturesVersion,
     copyText,
     onChange,
     onOpenLink = () => undefined,
@@ -293,6 +296,15 @@
 
   $effect(() => {
     editor?.setReadOnly(isReadOnly);
+  });
+
+  let drawnPictures: object | undefined = untrack(() => picturesVersion);
+
+  // Every publish reaches this effect, so only another value draws anything again.
+  $effect(() => {
+    if (!editor || picturesVersion === drawnPictures) return;
+    drawnPictures = picturesVersion;
+    editor.redrawPictures();
   });
 
   $effect(() => {

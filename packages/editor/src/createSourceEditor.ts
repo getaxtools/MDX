@@ -88,6 +88,7 @@ import { linkOpener, openLinkAtCaret } from './rich-text/linkOpening';
 import { isInLink, type WrittenLink } from './rich-text/linkTargets';
 import { richTextProvidersFacet, type RichTextProviders } from './rich-text/richTextProviders';
 import { embedResolverFacet, openEmbedAtCaret, type EmbedResolver } from './rich-text/embeds';
+import { redrawPicturesOf } from './rich-text/pictureRedraw';
 import { richTextRenderingFacet, type RichTextRendering } from './rich-text/richTextRendering';
 import {
   DEFAULT_EDITOR_TYPOGRAPHY,
@@ -254,6 +255,8 @@ export interface SourceEditor {
   editFormulaInOrder(index: number, source: string): boolean;
   /** Refuses or allows changes; the text can still be read, selected and copied. */
   setReadOnly(isReadOnly: boolean): void;
+  /** Draws what holds pictures again in Rich text, once pictures that could not be shown may be. */
+  redrawPictures(): void;
   destroy(): void;
 }
 
@@ -300,6 +303,7 @@ export function createSourceEditor(options: SourceEditorOptions): SourceEditor {
     revealRange: (range) => revealRange(view, range),
     ...hiddenCharacterControlOf(view, hiddenCharactersSwitch, options),
     ...readOnlyControlOf(view, readOnlySwitch),
+    redrawPictures: () => redrawPicturesOf(view),
     run: (command) => commands[command](),
     ...blockEditingOf(view),
     ...modeSettingsOf(view, modeSwitches, options),

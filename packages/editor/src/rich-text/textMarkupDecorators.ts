@@ -1,5 +1,6 @@
 import { Decoration } from '@codemirror/view';
 import { FormulaWidget, ImageWidget, RuleWidget } from './blockWidgets';
+import { pictureGenerationOf } from './pictureRedraw';
 import { MAX_RENDERED_FORMULA_LENGTH } from './renderLimits';
 import { hasLinkTarget, isBareUrl } from './linkTargets';
 import { decorate, decorateLines, hide, isRevealed, type MarkupContext } from './markupContext';
@@ -81,7 +82,8 @@ export function decorateImage(node: SyntaxNode, context: MarkupContext): void {
   if (!url || !hasRendering(context) || isRevealed(context, node.from, node.to)) return;
   const source = context.state.sliceDoc(node.from, node.to);
   const address = context.state.sliceDoc(url.from, url.to);
-  decorate(context, Decoration.replace({ widget: new ImageWidget(source, address) }), node);
+  const widget = new ImageWidget(source, address, pictureGenerationOf(context.state));
+  decorate(context, Decoration.replace({ widget }), node);
 }
 
 /** `$x^2$` shows typeset, unless it is longer than the preview typesets. */

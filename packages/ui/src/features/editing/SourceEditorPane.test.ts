@@ -506,3 +506,40 @@ describe('SourceEditorPane', () => {
     });
   });
 });
+
+describe('pictures that open after the editor drew them', () => {
+  it('are drawn again once the pane is told the pictures changed', async () => {
+    const picture = { isReady: false };
+    const richTextRendering = createRichTextRendering({
+      documentKey: PROTECTED_KEY,
+      keepsRendersPrivate: true,
+      renderMarkdown: () => `<p><img alt="p"${picture.isReady ? ' src="blob:picture-1"' : ''}></p>`,
+      richBlocks: undefined,
+      translator: createTranslator(),
+    });
+    const props = {
+      canonicalKey: PROTECTED_KEY,
+      fileName: 'Bank details',
+      text: 'Start\n\n![p](a.png)\n\nEnd',
+      zoomPercent: 100,
+      editingMode: 'richText' as const,
+      translator: createTranslator(),
+      onChange: vi.fn(),
+      richTextRendering,
+      picturesVersion: {},
+    };
+    const { rerender } = render(SourceEditorPane, props);
+    const shownPicture = () => globalThis.document.querySelector('img[alt="p"]')?.getAttribute('src');
+    await vi.waitFor(
+      () => expect(globalThis.document.querySelector('img[alt="p"]')).not.toBeNull(),
+      EDITOR_LOAD_WAIT,
+    );
+
+    picture.isReady = true;
+    await rerender({ ...props });
+    expect(shownPicture()).toBeNull();
+    await rerender({ ...props, picturesVersion: {} });
+
+    await vi.waitFor(() => expect(shownPicture()).toBe('blob:picture-1'));
+  });
+});

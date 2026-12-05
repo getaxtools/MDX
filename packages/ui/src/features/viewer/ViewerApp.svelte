@@ -828,6 +828,7 @@
                       translator,
                     })}
                     scrollRatio={editedDocument.scrollRatio}
+                    picturesVersion={editedDocument.picturesVersion}
                     {translator}
                     copyText={controller.isProtectedDocument(editedDocument)
                       ? (copiedText: string) => controller.writeClipboardText(copiedText, editedDocument)

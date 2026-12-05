@@ -7,6 +7,7 @@ import {
   TextNoticeWidget,
 } from './blockWidgets';
 import { EMBED_BLOCKS } from './embeds';
+import { pictureGenerationOf } from './pictureRedraw';
 import { lineCountOf } from './renderedWidgets';
 import type { RichTextBlock, RichTextBlockProvider } from './richTextProviders';
 import { richTextRenderingFacet } from './richTextRendering';
@@ -48,7 +49,7 @@ const tables: RichTextBlockProvider = {
   nodeNames: ['Table'],
   widgetFor: (block) =>
     hasRendering(block) && !isTooLargeForGrid(block)
-      ? new TableWidget(block.source, tableSizeOf(block.node))
+      ? new TableWidget(block.source, tableSizeOf(block.node), pictureGenerationOf(block.state))
       : undefined,
   decorationsWhileRevealed: (block) =>
     isTooLargeForGrid(block) ? tooLargeNotice(block) : TABLE_GRID.decorationsWhileRevealed(block),
@@ -72,7 +73,7 @@ const htmlBlocks: RichTextBlockProvider = {
   nodeNames: ['HTMLBlock'],
   widgetFor: (block) =>
     hasRendering(block) && !hasOverlongLine(block.source)
-      ? new HtmlBlockWidget(block.source, lineCountOf(block.source))
+      ? new HtmlBlockWidget(block.source, lineCountOf(block.source), pictureGenerationOf(block.state))
       : undefined,
 };
 

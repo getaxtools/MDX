@@ -246,6 +246,47 @@ describe('pictures added to a protected note', () => {
   });
 });
 
+describe('a protected picture that opens while the note is edited', () => {
+  it('tells the editor its pictures changed', async () => {
+    const { controller, snapshot } = await editingBankDetails();
+    const link = await controller.pastePicture(PNG_BYTES);
+    const canonicalKey = snapshot().activeDocument?.canonicalKey ?? '';
+    controller.updateEditedText(canonicalKey, `# Bank details\n\n${link ?? ''}`);
+    // Reading the section's list changes the version too, so it is let finish first.
+    expect(controller.renderDocumentBlock(canonicalKey, '![none](Attachments/none.png)')).not.toContain(
+      'blob:',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const before = snapshot().activeDocument?.picturesVersion;
+    expect(before).toBeDefined();
+
+    expect(controller.renderDocumentBlock(canonicalKey, link ?? '')).not.toContain('blob:');
+
+    await vi.waitFor(() =>
+      expect(controller.renderDocumentBlock(canonicalKey, link ?? '')).toContain('blob:picture-1'),
+    );
+    expect(snapshot().activeDocument?.picturesVersion).not.toBe(before);
+  });
+});
+
+describe('a long protected note', () => {
+  it('is still rendered whole only when something asks for its whole HTML', async () => {
+    const { controller, snapshot } = await editingBankDetails();
+    const canonicalKey = snapshot().activeDocument?.canonicalKey ?? '';
+
+    controller.updateEditedText(canonicalKey, '# Bank details\n\n' + 'A line of text.\n\n'.repeat(5_000));
+    await controller.execute({ kind: 'toggleEditing' });
+
+    const shown = await vi.waitFor(() => {
+      const document = snapshot().activeDocument;
+      expect(document?.sections).toBeDefined();
+      return document;
+    });
+    expect(Object.getOwnPropertyDescriptor(shown, 'html')).toHaveProperty('get', expect.any(Function));
+    expect(shown?.picturesVersion).toBeDefined();
+  });
+});
+
 describe('leaving a protected note by switching workspace', () => {
   async function showingBankDetailsWithItsPicture() {
     const opened = await editingBankDetails();

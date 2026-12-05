@@ -6,6 +6,7 @@ import { blockLayer } from './blockLayer';
 import { calloutFolding } from './calloutFolds';
 import { inlineMarkupLayer } from './inlineMarkupLayer';
 import { openClickedLink } from './linkOpening';
+import { pictureGeneration } from './pictureRedraw';
 import { RICH_TEXT_CLASS } from './richTextClasses';
 import { richTextTheme } from './richTextTheme';
 import { keepCaretOnCheckbox, toggleClickedTask, toggleTasksAtCaret } from './taskToggle';
@@ -18,6 +19,7 @@ export function richTextExtensions(): Extension {
     EditorView.editorAttributes.of({ class: RICH_TEXT_CLASS }),
     richTextTheme,
     widgetTheme,
+    pictureGeneration,
     inlineMarkupLayer,
     blockLayer,
     TABLE_GRID.extension(),

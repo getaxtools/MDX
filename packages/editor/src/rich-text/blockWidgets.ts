@@ -43,13 +43,33 @@ export class FormulaWidget extends RenderedWidget {
   }
 }
 
+/** A widget whose rendering may hold pictures, so it is drawn again when pictures change. */
+abstract class PictureHoldingWidget extends RenderedWidget {
+  constructor(
+    source: string,
+    lineCount: number,
+    private readonly pictureGeneration: number,
+  ) {
+    super(source, lineCount);
+  }
+
+  override eq(other: WidgetType): boolean {
+    return (
+      super.eq(other) &&
+      other instanceof PictureHoldingWidget &&
+      other.pictureGeneration === this.pictureGeneration
+    );
+  }
+}
+
 /** A table rendered by the preview's renderer, named by its rows and columns. */
-export class TableWidget extends RenderedWidget {
+export class TableWidget extends PictureHoldingWidget {
   constructor(
     source: string,
     private readonly size: { readonly rows: number; readonly columns: number },
+    pictureGeneration: number,
   ) {
-    super(source, lineCountOf(source));
+    super(source, lineCountOf(source), pictureGeneration);
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -88,7 +108,7 @@ export class TextNoticeWidget extends WidgetType {
 }
 
 /** An HTML block as the preview shows it, after the preview's sanitizer. */
-export class HtmlBlockWidget extends RenderedWidget {
+export class HtmlBlockWidget extends PictureHoldingWidget {
   toDOM(view: EditorView): HTMLElement {
     const wrapper = this.container(view, 'div', HTML_BLOCK_CLASS);
     const rendering = renderingOf(view);
@@ -127,12 +147,13 @@ export class DiagramWidget extends RenderedWidget {
 }
 
 /** A picture as the preview shows it; a picture that fails to load shows its address instead. */
-export class ImageWidget extends RenderedWidget {
+export class ImageWidget extends PictureHoldingWidget {
   constructor(
     source: string,
     private readonly address: string,
+    pictureGeneration: number,
   ) {
-    super(source, 1);
+    super(source, 1, pictureGeneration);
   }
 
   toDOM(view: EditorView): HTMLElement {

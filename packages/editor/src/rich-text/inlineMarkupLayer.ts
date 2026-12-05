@@ -1,3 +1,4 @@
+import { pictureGenerationOf } from './pictureRedraw';
 import { foldedRanges, syntaxTree } from '@codemirror/language';
 import type { EditorState, Range } from '@codemirror/state';
 import {
@@ -106,7 +107,8 @@ function isRebuildNeeded(update: ViewUpdate): boolean {
     update.viewportChanged ||
     update.selectionSet ||
     syntaxTree(update.state) !== syntaxTree(update.startState) ||
-    foldedRanges(update.state) !== foldedRanges(update.startState)
+    foldedRanges(update.state) !== foldedRanges(update.startState) ||
+    pictureGenerationOf(update.state) !== pictureGenerationOf(update.startState)
   );
 }
 

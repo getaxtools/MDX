@@ -1,3 +1,4 @@
+import { pictureGenerationOf } from '../../rich-text/pictureRedraw';
 import { Decoration } from '@codemirror/view';
 import type { EditorState, Range } from '@codemirror/state';
 import type { RichTextBlock } from '../../rich-text/richTextProviders';
@@ -78,7 +79,11 @@ function rowCellDecorations({ state, row, cells, alignments, liveCell }: RowLayo
       decorations.push(...liveCellDecorations(cell, place));
       if (cell.to < end) decorations.push(HIDDEN.range(cell.to, end));
     } else {
-      const widget = new GridCellWidget(state.sliceDoc(cell.from, cell.to), place);
+      const widget = new GridCellWidget(
+        state.sliceDoc(cell.from, cell.to),
+        place,
+        pictureGenerationOf(state),
+      );
       decorations.push(
         start < end
           ? Decoration.replace({ widget }).range(start, end)
@@ -89,7 +94,8 @@ function rowCellDecorations({ state, row, cells, alignments, liveCell }: RowLayo
   }
   for (let missing = 0; missing < row.missingCells; missing += 1) {
     const place = placeOf(row, cells.length + missing, alignments);
-    decorations.push(Decoration.widget({ widget: new GridCellWidget('', place), side: 1 }).range(line.to));
+    const widget = new GridCellWidget('', place, pictureGenerationOf(state));
+    decorations.push(Decoration.widget({ widget, side: 1 }).range(line.to));
   }
   return decorations;
 }
