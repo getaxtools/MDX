@@ -105,9 +105,8 @@ import {
   type UnsavedChangesRequest,
 } from '../saving/DocumentSaving';
 import { SampleActions } from '../samples/SampleActions';
-import { shortcutLabelFor } from '../shortcuts/commandShortcuts';
 import { effectiveCommandShortcuts } from '../shortcuts/effectiveCommandShortcuts';
-import { REBINDABLE_COMMANDS } from '../shortcuts/rebindableCommands';
+import { menuShortcutTexts } from '../shortcuts/menuShortcutTexts';
 import { isTabCommand } from '../tabs/tabCommands';
 import {
   WorkspaceActions,
@@ -1735,17 +1734,11 @@ export class ViewerController {
     void menu.showViewState(state);
   }
 
-  /** The menu shows the keys of commands the user can change; an empty text shows none. */
   private showShortcutsInMenu(): void {
     const { menu, session, translator } = this.dependencies;
     if (!menu) return;
     const shortcuts = effectiveCommandShortcuts(session.currentState().shortcutOverrides);
-    const shortcutTexts = Object.fromEntries(
-      REBINDABLE_COMMANDS.map(({ id, command }) => [
-        id,
-        shortcutLabelFor(command, translator, shortcuts) ?? '',
-      ]),
-    );
+    const shortcutTexts = menuShortcutTexts(shortcuts, translator);
     const shortcutsKey = JSON.stringify(shortcutTexts);
     if (shortcutsKey === this.shownMenuShortcuts) return;
     this.shownMenuShortcuts = shortcutsKey;

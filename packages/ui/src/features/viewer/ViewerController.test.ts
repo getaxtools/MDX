@@ -2007,7 +2007,7 @@ describe('ViewerController', () => {
       await controller.execute({ kind: 'resetShortcut', commandId: 'toggleControlWheel' });
 
       expect(snapshot().viewer.shortcutOverrides).toEqual({});
-      expect(menu.shownShortcuts).toEqual({ toggleControlWheel: 'Ctrl+Shift+Space' });
+      expect(menu.shownShortcuts?.toggleControlWheel).toBe('Ctrl+Shift+Space');
     });
 
     it('sends the effective shortcut text to the menu at start and after a change', async () => {
@@ -2023,9 +2023,9 @@ describe('ViewerController', () => {
       const shownAfterChange = menu.shownShortcuts;
       await controller.execute({ kind: 'removeShortcut', commandId: 'toggleControlWheel' });
 
-      expect(shownAtStart).toEqual({ toggleControlWheel: 'Ctrl+Shift+Space' });
-      expect(shownAfterChange).toEqual({ toggleControlWheel: 'Ctrl+Shift+J' });
-      expect(menu.shownShortcuts).toEqual({ toggleControlWheel: '' });
+      expect(shownAtStart).toMatchObject({ saveDocument: 'Ctrl+S', toggleControlWheel: 'Ctrl+Shift+Space' });
+      expect(shownAfterChange).toMatchObject({ saveDocument: 'Ctrl+S', toggleControlWheel: 'Ctrl+Shift+J' });
+      expect(menu.shownShortcuts).toMatchObject({ saveDocument: 'Ctrl+S', toggleControlWheel: '' });
     });
 
     it('the View menu item opens the wheel', async () => {

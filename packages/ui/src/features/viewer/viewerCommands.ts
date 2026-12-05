@@ -95,7 +95,7 @@ export type ViewerCommand =
 
 export type DesktopPlatform = 'windows' | 'macos' | 'linux';
 
-const COMMANDS_BY_MENU_ITEM: Readonly<Record<string, ViewerCommand>> = {
+export const COMMANDS_BY_MENU_ITEM: Readonly<Record<string, ViewerCommand>> = {
   openDocuments: { kind: 'openDocuments' },
   openFolder: { kind: 'openFolder' },
   reopenClosedTab: { kind: 'reopenClosedTab' },

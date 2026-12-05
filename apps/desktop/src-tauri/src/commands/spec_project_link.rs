@@ -77,7 +77,7 @@ fn shown_path(path: &Path) -> String {
 }
 
 /// Control characters, and format characters such as bidirectional overrides and zero-width marks.
-fn is_invisible_or_reordering(character: char) -> bool {
+pub(crate) fn is_invisible_or_reordering(character: char) -> bool {
     character.is_control()
         || matches!(
             u32::from(character),
