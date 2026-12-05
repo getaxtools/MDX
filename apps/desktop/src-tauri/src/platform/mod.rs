@@ -8,8 +8,15 @@ pub use recycle_bin::{RecycleBin, SystemRecycleBin};
 #[cfg(windows)]
 pub use windows::{
     ClipboardCopy, CredentialManagerSecrets, clear_clipboard_if_still, copy_text_outside_history,
-    is_cloud_only, is_locked_error_code, is_network_error_code, read_clipboard_text,
+    is_cloud_only, is_locked_error_code, is_network_drive, is_network_error_code,
+    read_clipboard_text,
 };
+
+/// Drive letters exist on Windows only.
+#[cfg(not(windows))]
+pub fn is_network_drive(_letter: u8) -> bool {
+    false
+}
 
 /// The clipboard's text is read natively on Windows only so far.
 #[cfg(not(windows))]

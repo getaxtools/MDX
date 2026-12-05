@@ -38,6 +38,6 @@ pub use registry::{RegistryRoot, read_registry_number};
 #[cfg(windows)]
 pub use session_events::{ShellEvent, ShellEventWatcher, watch_shell_events};
 #[cfg(windows)]
-pub use volumes::volume_name_of;
+pub use volumes::{is_network_drive, volume_name_of};
 #[cfg(windows)]
 pub use webview_settings::turn_off_browser_keys;

@@ -2,13 +2,25 @@ use std::ffi::OsStr;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 
-use windows::Win32::Storage::FileSystem::GetVolumeNameForVolumeMountPointW;
+use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeNameForVolumeMountPointW};
 use windows::core::PCWSTR;
 
 use crate::com_error::io_error_of;
 
 /// `\\?\Volume{GUID}\` and its zero, with room to spare.
 const VOLUME_NAME_UNITS: usize = 64;
+
+const DRIVE_UNKNOWN: u32 = 0;
+const DRIVE_REMOTE: u32 = 4;
+
+/// Whether a drive letter stands for a place on the network, or for one Windows cannot tell about.
+/// Answered by this computer, without reaching for the drive's files.
+pub fn is_network_drive(letter: u8) -> bool {
+    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: `root` ends with a zero and lives for the call, which only reads it.
+    let drive_type = unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) };
+    matches!(drive_type, DRIVE_UNKNOWN | DRIVE_REMOTE)
+}
 
 /// The volume a drive such as `C:\` is, as `\\?\Volume{…}\`, the name its Recycle Bin settings
 /// are kept under.
@@ -52,6 +64,13 @@ mod tests {
 
         assert!(name.starts_with(r"\\?\Volume{"), "{name}");
         assert!(name.ends_with(r"}\"), "{name}");
+    }
+
+    #[test]
+    fn the_system_drive_is_not_a_network_drive() {
+        let system_drive = std::env::var("SystemDrive").unwrap();
+
+        assert!(!is_network_drive(system_drive.bytes().next().unwrap()));
     }
 
     #[test]

@@ -14,6 +14,7 @@ use crate::documents::{
     locate_document, names_a_notes_app_folder,
 };
 use crate::notes_location::NOTES_APP_FOLDER;
+use crate::platform::is_network_drive;
 
 const MAX_LINK_CHARACTERS: usize = 4_096;
 const EXTERNAL_SCHEMES: [&str; 3] = ["http://", "https://", "mailto:"];
@@ -139,7 +140,7 @@ fn passes_through_a_notes_app_folder(path: &Path) -> bool {
             return true;
         };
         if leads_where_the_app_folder_beside_it_leads(&link, &link_target)
-            || is_hop_between_network_places(&link, &link_target)
+            || is_hop_between_network_places(&link, &link_target, is_network_drive)
         {
             return true;
         }
@@ -164,16 +165,28 @@ fn leads_where_the_app_folder_beside_it_leads(link: &Path, target: &Path) -> boo
 
 /// Windows does not follow a link on a share to another network place unless told to, so neither
 /// does the walk, which would otherwise contact that place itself.
-fn is_hop_between_network_places(link: &Path, target: &Path) -> bool {
-    is_network_path(link) && is_network_path(target)
+fn is_hop_between_network_places(
+    link: &Path,
+    target: &Path,
+    is_network_drive: impl Fn(u8) -> bool,
+) -> bool {
+    is_network_path(link, &is_network_drive) && is_network_path(target, &is_network_drive)
 }
 
-fn is_network_path(path: &Path) -> bool {
-    matches!(
-        path.components().next(),
-        Some(Component::Prefix(prefix))
-            if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(_))
-    )
+fn is_network_path(path: &Path, is_network_drive: impl Fn(u8) -> bool) -> bool {
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    match prefix.kind() {
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(_) => true,
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => is_network_drive(letter),
+        // Many verbatim spellings reach a share; only a volume's own name is surely on this computer.
+        Prefix::Verbatim(name) => !is_volume_name(&name.to_string_lossy()),
+    }
+}
+
+fn is_volume_name(name: &str) -> bool {
+    name.to_ascii_lowercase().starts_with("volume{") && name.ends_with('}')
 }
 
 /// Whether any folder of the path that exists is, once resolved on disk, inside a notes location's
@@ -809,24 +822,54 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn follows_no_link_on_a_share_to_another_network_place() {
+        let is_hop = |link, target| is_hop_between_network_places(link, target, |_| false);
         let on_share = Path::new(r"\\?\UNC\server\docs\link.md");
         let on_disk = Path::new(r"C:\Docs\link.md");
         let network = Path::new(r"\\other\share\plan.md");
 
-        assert!(is_hop_between_network_places(on_share, network));
-        assert!(is_hop_between_network_places(
-            on_share,
-            Path::new(r"\\?\UNC\other\share\plan.md")
-        ));
-        assert!(!is_hop_between_network_places(
-            on_share,
-            Path::new(r"..\plan.md")
-        ));
-        assert!(!is_hop_between_network_places(on_disk, network));
-        assert!(!is_hop_between_network_places(
-            Path::new(r"\\?\Volume{0f1e}\link.md"),
-            network
-        ));
+        assert!(is_hop(on_share, network));
+        assert!(is_hop(on_share, Path::new(r"\\?\UNC\other\share\plan.md")));
+        assert!(!is_hop(on_share, Path::new(r"..\plan.md")));
+        assert!(!is_hop(on_disk, network));
+        assert!(!is_hop(Path::new(r"\\?\Volume{0f1e}\link.md"), network));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_mapped_drive_counts_as_a_network_place() {
+        let is_hop = |link: &str, target: &str| {
+            is_hop_between_network_places(Path::new(link), Path::new(target), |letter| {
+                letter.eq_ignore_ascii_case(&b'Z')
+            })
+        };
+
+        assert!(is_hop(r"\\server\docs\link.md", r"Z:\plan.md"));
+        assert!(is_hop(r"\\server\docs\link.md", r"\\?\z:\plan.md"));
+        assert!(is_hop(r"Z:\docs\link.md", r"\\other\share\plan.md"));
+        assert!(!is_hop(r"\\server\docs\link.md", r"C:\plan.md"));
+        assert!(!is_hop(r"Z:\docs\link.md", r"..\plan.md"));
+        assert!(!is_hop(r"C:\docs\link.md", r"Z:\plan.md"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn other_verbatim_spellings_of_a_share_count_as_network_places() {
+        let is_hop = |target: &str| {
+            let on_share = Path::new(r"\\server\docs\link.md");
+            is_hop_between_network_places(on_share, Path::new(target), |_| false)
+        };
+
+        for target in [
+            r"\\?\unc\other\share\plan.md",
+            r"\\?\Mup\other\share\plan.md",
+            r"\\?\Global\UNC\other\share\plan.md",
+            r"\\?\GLOBALROOT\Device\Mup\other\share\plan.md",
+        ] {
+            assert!(is_hop(target), "{target}");
+        }
+        for target in [r"\\?\volume{0f1e}\plan.md", r"\\?\C:\plan.md"] {
+            assert!(!is_hop(target), "{target}");
+        }
     }
 
     #[test]
