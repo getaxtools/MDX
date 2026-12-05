@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { inject } from 'vitest';
@@ -31,8 +31,14 @@ export async function closeBrowserOfThisWorker(): Promise<void> {
 
 export interface WebLaunchOptions {
   readonly documentFileNames?: readonly string[];
+  /** Starts with the documents folder already in the Explorer, as if the user had added it. */
+  readonly showsDocumentsFolder?: boolean;
   /** Refusals the documents are meant to cause, written as `directive blocked sample`. */
   readonly expectedRefusals?: readonly string[];
+}
+
+interface SavedKinds {
+  readonly workspaceKinds?: { readonly activeKindId: string };
 }
 
 export class WebApp {
@@ -42,10 +48,7 @@ export class WebApp {
     private readonly problems: readonly string[],
   ) {}
 
-  static async launch({
-    documentFileNames = [],
-    expectedRefusals = [],
-  }: WebLaunchOptions = {}): Promise<WebApp> {
+  static async launch(options: WebLaunchOptions = {}): Promise<WebApp> {
     const harnessUrl = inject('harnessUrl');
     const browser = await browserOfThisWorker();
     const context = await browser.newContext({ viewport: WINDOW_SIZE, locale: 'en-US' });
@@ -53,13 +56,10 @@ export class WebApp {
     context.setDefaultNavigationTimeout(APP_START_TIMEOUT_MS);
     const problems: string[] = [];
     await refuseOtherOrigins(context, new URL(harnessUrl).origin, problems);
-    const expected = new Set([SANITIZER_SELF_CHECK_REFUSAL, ...expectedRefusals]);
-    await reportRefusalsByTheSecurityPolicy(context, (refusal) => {
-      if (!expected.has(refusal)) problems.push(`refused by the content security policy: ${refusal}`);
-    });
+    await reportUnexpectedRefusals(context, options, problems);
     await context.addInitScript((seed: HarnessSeed) => {
       window.mdxHarnessSeed = seed;
-    }, seedFor(documentFileNames));
+    }, seedFor(options));
     const page = await context.newPage();
     page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
     await openStartedApp(page, harnessUrl).catch(async (error: unknown) => {
@@ -67,6 +67,17 @@ export class WebApp {
       throw error;
     });
     return new WebApp(page, context, problems);
+  }
+
+  /** The title the app asks the system to give its window. */
+  async windowTitle(): Promise<string> {
+    return this.page.evaluate(() => window.mdxHarness?.windowTitle() ?? '');
+  }
+
+  /** The kind the saved state names as shown, once the app has saved one. */
+  async savedActiveKindId(): Promise<string | undefined> {
+    const state = await this.page.evaluate(() => window.mdxHarness?.savedState());
+    return (state as SavedKinds | undefined)?.workspaceKinds?.activeKindId;
   }
 
   /**
@@ -97,8 +108,15 @@ async function refuseOtherOrigins(context: BrowserContext, origin: string, probl
 }
 
 // The policy refuses a request before it can be routed, so the page itself has to report it.
-async function reportRefusalsByTheSecurityPolicy(context: BrowserContext, report: (refusal: string) => void) {
-  await context.exposeFunction('mdxReportRefusal', report);
+async function reportUnexpectedRefusals(
+  context: BrowserContext,
+  { expectedRefusals = [] }: WebLaunchOptions,
+  problems: string[],
+) {
+  const expected = new Set([SANITIZER_SELF_CHECK_REFUSAL, ...expectedRefusals]);
+  await context.exposeFunction('mdxReportRefusal', (refusal: string) => {
+    if (!expected.has(refusal)) problems.push(`refused by the content security policy: ${refusal}`);
+  });
   await context.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (event) => {
       void window.mdxReportRefusal?.(`${event.effectiveDirective} ${event.blockedURI} ${event.sample}`);
@@ -106,13 +124,36 @@ async function reportRefusalsByTheSecurityPolicy(context: BrowserContext, report
   });
 }
 
-function seedFor(documentFileNames: readonly string[]): HarnessSeed {
-  const startupPaths = documentFileNames.map((fileName) => `${DOCUMENTS_FOLDER_PATH}\\${fileName}`);
+function seedFor({ documentFileNames = [], showsDocumentsFolder = false }: WebLaunchOptions): HarnessSeed {
   const textByPath = Object.fromEntries(
     documentFileNames.map((fileName) => [
-      `${DOCUMENTS_FOLDER_PATH}\\${fileName}`,
+      documentPathOf(fileName),
       readFileSync(join(FIXTURE_DOCUMENTS_FOLDER, fileName), 'utf8'),
     ]),
   );
-  return { textByPath, startupPaths };
+  const seed = { textByPath, startupPaths: documentFileNames.map(documentPathOf) };
+  if (!showsDocumentsFolder) return seed;
+  const documents = readdirSync(FIXTURE_DOCUMENTS_FOLDER).map(documentPathOf);
+  return {
+    ...seed,
+    savedState: stateWithExplorerFolder(DOCUMENTS_FOLDER_PATH),
+    documentsByFolder: { [DOCUMENTS_FOLDER_PATH]: documents },
+  };
+}
+
+function documentPathOf(fileName: string): string {
+  return `${DOCUMENTS_FOLDER_PATH}\\${fileName}`;
+}
+
+function stateWithExplorerFolder(displayPath: string): unknown {
+  const fileName = displayPath.split('\\').at(-1) ?? displayPath;
+  const location = { canonicalKey: displayPath.toLowerCase(), displayPath, fileName };
+  return {
+    schemaVersion: 1,
+    tabs: { tabs: [] },
+    recentFiles: [],
+    favourites: [],
+    favouriteGroups: [],
+    explorerFolders: [location],
+  };
 }

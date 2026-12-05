@@ -23,5 +23,6 @@ describe('scripts inside a document', () => {
     expect(await mainWindow.renderedElements('[onerror]').count()).toBe(0);
     // The fixture's script and handler would both retitle the page.
     expect(await app.page.title()).toBe('MDX - Markdown Explorer');
+    await expect.poll(() => app.windowTitle()).toBe('script-in-document.md - Default - MDX');
   });
 });

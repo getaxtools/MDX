@@ -44,6 +44,10 @@ build:
 build-ui-test-app:
     pnpm --filter @mdx/desktop tauri build --debug --no-bundle --features webdriver --config src-tauri/tauri.ui-test.conf.json
 
+# Run the interface UI tests headless in the installed Edge, on in-memory back ends
+test-web:
+    pnpm test:web
+
 # Run UI tests against the desktop app
 test-ui: build-ui-test-app
     pnpm test:ui
@@ -79,4 +83,4 @@ audit:
     cargo deny --manifest-path {{ native_manifest }} check
 
 # Run everything CI runs
-check: lint coverage test-rust test-ui
+check: lint coverage test-rust test-web test-ui

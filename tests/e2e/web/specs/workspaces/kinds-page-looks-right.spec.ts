@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MainWindowPage } from '../../pages/MainWindowPage';
-import { WorkspaceKindsPage } from '../../pages/WorkspaceKindsPage';
-import { DesktopApp } from '../../support/DesktopApp';
+import { WebMainWindowPage } from '../../pages/WebMainWindowPage';
+import { WebWorkspaceKindsPage } from '../../pages/WebWorkspaceKindsPage';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
-import { TestWorkspace } from '../../support/TestWorkspace';
+import { WebApp } from '../../support/WebApp';
 
 const THEMES = [
   { id: 'light', label: 'Light' },
@@ -16,7 +15,6 @@ type Theme = (typeof THEMES)[number];
 const WIDE_WINDOW_WIDTH_PX = 1280;
 const NARROW_WINDOW_WIDTH_PX = 760;
 const WINDOW_HEIGHT_PX = 800;
-const WINDOW_SIZE_TOLERANCE_PX = 2;
 const DARK_SURFACE_MAX_LUMINANCE = 0.2;
 
 interface CardLayout {
@@ -65,45 +63,33 @@ function cardSurfaceLuminance(): number {
 }
 
 describe('the workspace kinds page looks right', () => {
-  let workspace: TestWorkspace;
-  let app: DesktopApp;
-  let mainWindow: MainWindowPage;
-  let kindsPage: WorkspaceKindsPage;
+  let app: WebApp;
+  let mainWindow: WebMainWindowPage;
+  let kindsPage: WebWorkspaceKindsPage;
 
   beforeEach(async () => {
-    workspace = TestWorkspace.create();
-    app = await DesktopApp.launch({ workspace, documentFileNames: ['release-notes.md'] });
-    mainWindow = new MainWindowPage(app.browser);
-    kindsPage = new WorkspaceKindsPage(app.browser, mainWindow);
+    app = await WebApp.launch({ documentFileNames: ['release-notes.md'] });
+    mainWindow = new WebMainWindowPage(app.page);
+    kindsPage = new WebWorkspaceKindsPage(mainWindow);
     await mainWindow.waitForTabs(['release-notes.md']);
   });
 
   afterEach(async () => {
     await app.quit();
-    workspace.remove();
   });
 
   async function resizeWindowTo(widthPx: number): Promise<void> {
-    await app.browser.setWindowSize(widthPx, WINDOW_HEIGHT_PX);
-    await app.browser.waitUntil(
-      async () => Math.abs((await app.browser.getWindowSize()).width - widthPx) <= WINDOW_SIZE_TOLERANCE_PX,
-    );
+    await app.page.setViewportSize({ width: widthPx, height: WINDOW_HEIGHT_PX });
   }
 
   async function chooseTheme(theme: Theme): Promise<void> {
-    await mainWindow.searchInCommandPalette(`>theme ${theme.label.toLowerCase()}`);
-    await mainWindow.waitForCommandPaletteOption(`Theme: ${theme.label}`);
-    await mainWindow.pressShortcut('Enter');
-    await app.browser.waitUntil(async () =>
-      app.browser.execute((id) => document.documentElement.dataset.theme === id, theme.id),
-    );
+    await mainWindow.runCommandFromPalette(`Theme: ${theme.label}`, `theme ${theme.label.toLowerCase()}`);
+    await expect.poll(() => app.page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme.id);
   }
 
   async function hideExplorer(): Promise<void> {
-    await mainWindow.searchInCommandPalette('>explorer');
-    await mainWindow.waitForCommandPaletteOption('Explorer');
-    await mainWindow.pressShortcut('Enter');
-    await app.browser.waitUntil(async () => !(await mainWindow.isExplorerVisible()));
+    await mainWindow.runCommandFromPalette('Explorer', 'explorer');
+    await expect.poll(() => mainWindow.isExplorerVisible()).toBe(false);
   }
 
   async function openKindsPageIn(theme: Theme): Promise<void> {
@@ -122,9 +108,9 @@ describe('the workspace kinds page looks right', () => {
     for (const theme of THEMES) {
       await openKindsPageIn(theme);
 
-      expect(await findAccessibilityViolations(app.browser), theme.label).toEqual([]);
+      expect(await findAccessibilityViolations(app.page), theme.label).toEqual([]);
       if (theme.id === 'dark') {
-        expect(await app.browser.execute(cardSurfaceLuminance)).toBeLessThan(DARK_SURFACE_MAX_LUMINANCE);
+        expect(await app.page.evaluate(cardSurfaceLuminance)).toBeLessThan(DARK_SURFACE_MAX_LUMINANCE);
       }
       await closeKindsPage();
     }
@@ -136,14 +122,14 @@ describe('the workspace kinds page looks right', () => {
 
     for (const theme of THEMES) {
       await openKindsPageIn(theme);
-      const layout = await app.browser.execute(measureCardLayout);
+      const layout = await app.page.evaluate(measureCardLayout);
       expect(layout.columnCount, theme.label).toBe(2);
       expect(layout.cardTops[0], theme.label).toBe(layout.cardTops[1]);
       expect(layout.cardLefts[0], theme.label).toBeLessThan(layout.cardLefts[1] ?? 0);
       expect(layout.cardTops[2], theme.label).toBeGreaterThan(layout.cardTops[1] ?? 0);
       expect(layout.scrollsSideways, theme.label).toBe(false);
       expect(layout.cardsWithOpenAndSwitchOnSeparateRows, theme.label).toBe(0);
-      expect(await findAccessibilityViolations(app.browser), theme.label).toEqual([]);
+      expect(await findAccessibilityViolations(app.page), theme.label).toEqual([]);
       await closeKindsPage();
     }
   });
@@ -152,7 +138,7 @@ describe('the workspace kinds page looks right', () => {
     await resizeWindowTo(NARROW_WINDOW_WIDTH_PX);
 
     await openKindsPageIn(THEMES[0]);
-    const layout = await app.browser.execute(measureCardLayout);
+    const layout = await app.page.evaluate(measureCardLayout);
 
     expect(layout.columnCount).toBe(1);
     expect(layout.scrollsSideways).toBe(false);

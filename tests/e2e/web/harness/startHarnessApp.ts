@@ -13,9 +13,9 @@ import {
   InMemoryDocumentWatcher,
   InMemoryFavouritesFile,
   InMemoryFolders,
+  type InMemoryFolderContents,
   InMemoryFolderWatcher,
   InMemoryJumpList,
-  InMemoryNoteFiles,
   InMemoryNotesIndex,
   InMemoryNotesLocations,
   InMemoryNotesMoves,
@@ -29,13 +29,29 @@ import { createCodeHighlighter, createMarkdownRenderer, createRichBlockRenderer 
 import { translatedAlertTitles, ViewerApp, ViewerController, type AppInfo } from '@mdx/ui';
 import { mount } from 'svelte';
 import type { HarnessSeed } from './HarnessSeed';
+import { NoteFilesOnDocuments } from './NoteFilesOnDocuments';
 
 const APP_INFO: AppInfo = { version: '0.0.0', dataFolder: 'C:\\MdxTest\\profile' };
 
-function createSession(seed: HarnessSeed): ViewerSession {
-  return new ViewerSession({
+/** The fakes a test reads, or that another fake stands on. */
+interface SharedFakes {
+  readonly documentFiles: InMemoryDocumentFiles;
+  readonly appState: InMemoryAppState;
+  readonly desktopShell: InMemoryDesktopShell;
+}
+
+function createSharedFakes(seed: HarnessSeed): SharedFakes {
+  return {
     documentFiles: new InMemoryDocumentFiles(seed.textByPath),
-    appState: new InMemoryAppState(),
+    appState: new InMemoryAppState(seed.savedState),
+    desktopShell: new InMemoryDesktopShell(),
+  };
+}
+
+function createSession({ documentFiles, appState }: SharedFakes): ViewerSession {
+  return new ViewerSession({
+    documentFiles,
+    appState,
     now: () => Date.now(),
     // As the desktop UI test build does, so planned kinds can be turned on.
     kindRegistry: workspaceKindsFor({ allowsPlannedKindPreview: true }),
@@ -45,10 +61,16 @@ function createSession(seed: HarnessSeed): ViewerSession {
   });
 }
 
-function createController(seed: HarnessSeed): ViewerController {
+function foldersOf({ documentsByFolder = {} }: HarnessSeed): InMemoryFolders {
+  const contents: Record<string, InMemoryFolderContents> = {};
+  for (const [path, documents] of Object.entries(documentsByFolder)) contents[path] = { documents };
+  return new InMemoryFolders(contents);
+}
+
+function createController(seed: HarnessSeed, fakes: SharedFakes): ViewerController {
   const translator = createTranslator();
   return new ViewerController({
-    session: createSession(seed),
+    session: createSession(fakes),
     translator,
     requests: new InMemoryDocumentRequests([...seed.startupPaths]),
     renderer: createMarkdownRenderer({ window, alertTitles: translatedAlertTitles(translator) }),
@@ -57,16 +79,16 @@ function createController(seed: HarnessSeed): ViewerController {
     jumpList: new InMemoryJumpList(),
     watcher: new InMemoryDocumentWatcher(),
     links: new InMemoryDocumentLinks(),
-    folders: new InMemoryFolders(),
+    folders: foldersOf(seed),
     folderWatcher: new InMemoryFolderWatcher(),
     favouritesFile: new InMemoryFavouritesFile(),
-    desktopShell: new InMemoryDesktopShell(),
+    desktopShell: fakes.desktopShell,
     documentExport: new InMemoryDocumentExport(),
     attachments: new InMemoryAttachments(),
     workspaceFiles: new InMemoryWorkspaceFiles(),
     notesLocations: new InMemoryNotesLocations(),
     notesMoves: new InMemoryNotesMoves(),
-    noteFiles: new InMemoryNoteFiles(),
+    noteFiles: new NoteFilesOnDocuments(fakes.documentFiles),
     noteTransfer: new InMemoryNoteTransfer(),
     notesIndex: new InMemoryNotesIndex(),
     specProjects: new InMemorySpecProjects(),
@@ -79,7 +101,12 @@ function createController(seed: HarnessSeed): ViewerController {
 export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
   const target = document.getElementById('app');
   if (!target) throw new Error('The #app element is missing from the harness page');
-  const controller = createController(seed);
+  const fakes = createSharedFakes(seed);
+  const controller = createController(seed, fakes);
+  window.mdxHarness = {
+    windowTitle: () => fakes.desktopShell.windowTitle,
+    savedState: () => fakes.appState.load(),
+  };
   mount(ViewerApp, {
     target,
     props: {
