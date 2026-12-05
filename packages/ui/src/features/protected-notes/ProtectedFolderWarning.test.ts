@@ -1,0 +1,177 @@
+import { ViewerSession, WorkspaceKindsState, workspaceKindsFor } from '@mdx/core';
+import { createTranslator } from '@mdx/i18n';
+import {
+  InMemoryAppState,
+  InMemoryDocumentFiles,
+  InMemoryDocumentRequests,
+  InMemoryNoteFiles,
+  InMemoryNotesLocations,
+  InMemoryProtectedNotes,
+  InMemoryWorkspaceStore,
+  ProtectedNotesError,
+  type UnlockResult,
+} from '@mdx/platform';
+import { createMarkdownRenderer } from '@mdx/renderer';
+import { describe, expect, it, vi } from 'vitest';
+import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+
+const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
+// Lower case, so the fake names a locked section by the same key the window knows it by.
+const JOURNAL = 'e:\\journal';
+const TRAVEL = 'e:\\travel';
+const PASSWORD = 'correct horse battery';
+
+async function startWithTwoSections() {
+  const protectedNotes = new InMemoryProtectedNotes();
+  await protectedNotes.setUp(TRAVEL, PASSWORD);
+  await protectedNotes.create(TRAVEL, { title: 'Passport', folder: '' });
+  await protectedNotes.setUp(JOURNAL, PASSWORD);
+  await protectedNotes.create(JOURNAL, { title: 'Bank details', folder: '' });
+  await protectedNotes.lock(JOURNAL);
+  let nextId = 0;
+  const session = new ViewerSession({
+    documentFiles: new InMemoryDocumentFiles(),
+    appState: new InMemoryAppState(),
+    workspaceStore: new InMemoryWorkspaceStore(),
+    kindRegistry: ALL_KINDS_BUILT,
+    now: () => 1_000,
+    createId: () => `workspace-${String((nextId += 1))}`,
+  });
+  const controller = new ViewerController({
+    session,
+    requests: new InMemoryDocumentRequests(),
+    renderer: createMarkdownRenderer({ window }),
+    translator: createTranslator(),
+    notesLocations: new InMemoryNotesLocations(),
+    noteFiles: new InMemoryNoteFiles(),
+    protectedNotes,
+  });
+  let latest: ViewerSnapshot | undefined;
+  controller.subscribe((snapshot) => (latest = snapshot));
+  await controller.start();
+  session.updateWorkspaceKinds(() =>
+    WorkspaceKindsState.fromSaved(
+      { enabledKindIds: ['markdownViewer', 'notes'], activeKindId: 'markdownViewer' },
+      ALL_KINDS_BUILT,
+    ),
+  );
+  const section = () => latest?.protectedNotes;
+  const titles = () => section()?.notes.map((note) => note.title);
+  const createWorkspace = (name: string, notesLocationPath: string) =>
+    controller.execute({ kind: 'createWorkspace', name, kindId: 'notes', notesLocationPath });
+  await createWorkspace('Journal', JOURNAL);
+  await vi.waitFor(() => expect(section()?.state).toBe('locked'));
+  const journalId = session.shownWorkspace()?.id ?? '';
+  const showTravel = async () => {
+    await createWorkspace('Travel', TRAVEL);
+    await vi.waitFor(() => expect(titles()).toEqual(['Passport']));
+  };
+  const showJournal = async () => {
+    await controller.execute({ kind: 'switchWorkspace', workspaceId: journalId });
+    await vi.waitFor(() => expect(section()).toBeDefined());
+  };
+  const unlock = () =>
+    controller.execute({ kind: 'unlockProtectedSection', password: PASSWORD, shouldRemember: false });
+  const unlockWithWarning = () => {
+    const realUnlock = protectedNotes.unlock.bind(protectedNotes);
+    vi.spyOn(protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => ({
+      ...(await realUnlock(...attempt)),
+      folderWarning: 'olderNotes',
+    }));
+    return unlock();
+  };
+  return { controller, protectedNotes, section, titles, showTravel, showJournal, unlock, unlockWithWarning };
+}
+
+describe('a folder warning on a section that is left', () => {
+  it('is shown again on return, on its own section only, until the folder is kept', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlockWithWarning();
+
+    await viewer.showTravel();
+    expect(viewer.section()?.folderWarning).toBeUndefined();
+    await viewer.showJournal();
+    expect(viewer.section()).toMatchObject({ folderWarning: 'olderNotes', notes: [] });
+    await viewer.controller.execute({ kind: 'acceptProtectedFolder' });
+
+    expect(viewer.section()?.folderWarning).toBeUndefined();
+    expect(viewer.titles()).toEqual(['Bank details']);
+  });
+
+  it('is shown on return when the unlock answers after the switch', async () => {
+    const viewer = await startWithTwoSections();
+    const realUnlock = viewer.protectedNotes.unlock.bind(viewer.protectedNotes);
+    let answer: (() => void) | undefined;
+    vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => {
+      await realUnlock(...attempt);
+      return new Promise<UnlockResult>(
+        (resolve) => (answer = () => resolve({ folderWarning: 'olderNotes' })),
+      );
+    });
+    const unlocking = viewer.unlock();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    await viewer.showTravel();
+
+    answer?.();
+    await unlocking;
+    expect(viewer.section()?.folderWarning).toBeUndefined();
+    await viewer.showJournal();
+
+    expect(viewer.section()).toMatchObject({ folderWarning: 'olderNotes', notes: [] });
+  });
+
+  it('is not shown again once keeping the folder answers after the switch', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlockWithWarning();
+    let answer: (() => void) | undefined;
+    vi.spyOn(viewer.protectedNotes, 'acceptFolder').mockImplementationOnce(
+      () => new Promise<void>((resolve) => (answer = resolve)),
+    );
+    const accepting = viewer.controller.execute({ kind: 'acceptProtectedFolder' });
+    await viewer.showTravel();
+
+    answer?.();
+    await accepting;
+    await viewer.showJournal();
+
+    expect(viewer.section()?.folderWarning).toBeUndefined();
+    expect(viewer.titles()).toEqual(['Bank details']);
+  });
+
+  it('is gone with a lock of the left section, which comes back naming no note', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlockWithWarning();
+    await viewer.showTravel();
+
+    await viewer.protectedNotes.lock(JOURNAL);
+    await viewer.showJournal();
+
+    expect(viewer.section()).toMatchObject({ state: 'locked', notes: [] });
+    expect(viewer.section()?.folderWarning).toBeUndefined();
+  });
+
+  it('does not outlast a lock of the left section that another window then unlocks', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlockWithWarning();
+    await viewer.showTravel();
+
+    await viewer.protectedNotes.lock(JOURNAL);
+    await viewer.protectedNotes.unlock(JOURNAL, PASSWORD, false);
+    await viewer.showJournal();
+
+    expect(viewer.section()?.folderWarning).toBeUndefined();
+    expect(viewer.titles()).toEqual(['Bank details']);
+  });
+});
+
+describe('a folder warning on a section that could not be locked', () => {
+  it('stays in place of the notes', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlockWithWarning();
+    vi.spyOn(viewer.protectedNotes, 'lock').mockRejectedValueOnce(new ProtectedNotesError('accessDenied'));
+
+    await viewer.controller.execute({ kind: 'lockProtectedNotes' }).catch(() => undefined);
+
+    expect(viewer.section()).toMatchObject({ state: 'unlocked', folderWarning: 'olderNotes', notes: [] });
+  });
+});

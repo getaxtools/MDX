@@ -182,6 +182,24 @@ describe('pictures added to a protected note', () => {
     );
   });
 
+  it('names no picture that fails to be added after the section locked', async () => {
+    const { controller, protectedNotes, snapshot } = await editingBankDetails();
+    let fail: (() => void) | undefined;
+    vi.spyOn(protectedNotes, 'addPastedAttachment').mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (fail = () => reject(new ProtectedNotesError('tooLarge')))),
+    );
+    const pasting = controller.pastePicture(PNG_BYTES);
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    fail?.();
+    await pasting;
+
+    expect(snapshot().notice).toBe(
+      'Something being done with a protected note ended after it was closed. Check that it did what you wanted.',
+    );
+  });
+
   it('adds no picture to a note that is no longer in the section', async () => {
     const { controller, protectedNotes, noteId, snapshot, sealedPictureNames } = await editingBankDetails();
     await protectedNotes.moveOut(JOURNAL, { noteId, intoFolder: JOURNAL, isConfirmed: true });

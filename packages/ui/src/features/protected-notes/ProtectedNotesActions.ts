@@ -135,7 +135,8 @@ export class ProtectedNotesActions {
   private readonly unconfirmedRecoveryKeys = new Map<string, string>();
   private setUpProblem: MessageKey | undefined;
   private unlockProblem: MessageKey | undefined;
-  private folderWarning: ProtectedFolderWarning | undefined;
+  /** Warnings the user has not accepted yet, by section. Only an unlock reports one, so it is kept. */
+  private readonly folderWarnings = new Map<string, ProtectedFolderWarning>();
   private wrongPasswordsInARow = 0;
   private isAskingToLock = false;
   /** Goes up whenever the section locks or is left. */
@@ -298,6 +299,10 @@ export class ProtectedNotesActions {
     return { search: { query, foundNotes: this.notes.filter((note) => foundIds.has(note.noteId)) } };
   }
 
+  private get folderWarning(): ProtectedFolderWarning | undefined {
+    return this.section && this.folderWarnings.get(this.section.key);
+  }
+
   private changeableSection(): ShownSection | undefined {
     const { section } = this;
     const isChangeable = this.status?.isUnlocked === true && this.folderWarning === undefined;
@@ -349,7 +354,6 @@ export class ProtectedNotesActions {
     this.pictureUrls.forget();
     this.setUpProblem = undefined;
     this.unlockProblem = undefined;
-    this.folderWarning = undefined;
     this.isAskingToLock = false;
     this.wrongPasswordsInARow = 0;
     this.moves.forget();
@@ -358,19 +362,22 @@ export class ProtectedNotesActions {
 
   /** A section that cannot be read stays unknown and is read again on the next change. */
   private async readSection(section: ShownSection): Promise<void> {
+    // Reading a section that was left would lose track of the shown section's pending read.
+    if (this.section !== section) return;
     this.readingKey = section.key;
     const { lockCount } = this;
+    // A lock or switch meanwhile reads again, so an answer or a failure from before it is thrown away.
+    const isOutdated = () => this.section !== section || lockCount !== this.lockCount;
     try {
       await this.dependencies.whenWindowReported();
       const status = await this.dependencies.protectedNotes.status(section.path);
       const notes = status.isUnlocked ? await this.listNotes(section) : [];
-      // A lock meanwhile reads the section again, so an answer from before it is thrown away.
-      if (this.section !== section || lockCount !== this.lockCount) return;
+      if (isOutdated()) return;
       this.status = status;
-      this.notes = notes;
-      if (!status.isUnlocked) this.folderWarning = undefined;
+      this.showListing(notes);
+      if (!status.isUnlocked) this.folderWarnings.delete(section.key);
     } catch {
-      if (this.section === section && this.status === undefined) this.section = undefined;
+      if (!isOutdated() && this.status === undefined) this.section = undefined;
     } finally {
       if (this.readingKey === section.key) this.readingKey = undefined;
     }
@@ -381,12 +388,17 @@ export class ProtectedNotesActions {
     const { lockCount } = this;
     const notes = await this.listNotes(section).catch(() => undefined);
     if (notes && this.section?.key === section.key && !this.wasLockedOrLeftSince(lockCount))
-      this.notes = notes;
+      this.showListing(notes);
+  }
+
+  /** Only a listing that is kept has the pictures listed again; one thrown away disturbs nothing. */
+  private showListing(notes: readonly ProtectedNoteListing[]): void {
+    this.notes = notes;
+    this.pictureUrls.relist();
   }
 
   private async listNotes(section: ShownSection): Promise<ProtectedNoteListing[]> {
     const summaries = await this.dependencies.protectedNotes.list(section.path);
-    this.pictureUrls.relist();
     return summaries
       .filter((summary) => summary.kind === 'note')
       .map(({ noteId, title }) => ({
@@ -451,10 +463,10 @@ export class ProtectedNotesActions {
         if (this.wrongPasswordsInARow >= WRONG_PASSWORDS_BEFORE_DELAY)
           await this.dependencies.wait(RETRY_DELAY_MS);
         const { folderWarning } = await attempt(section.path);
-        // What the answer says belongs to its own section, which may not be shown any more.
+        if (folderWarning !== undefined) this.folderWarnings.set(section.key, folderWarning);
+        // What else the answer says is only for its own section, which may not be shown any more.
         if (this.section?.key !== section.key) return;
         this.wrongPasswordsInARow = 0;
-        this.folderWarning = folderWarning;
         await this.readSection(this.section);
         this.offerUnconfirmedRecoveryKey();
       } catch (error) {
@@ -472,7 +484,7 @@ export class ProtectedNotesActions {
     if (!section || this.folderWarning === undefined) return;
     try {
       await this.dependencies.protectedNotes.acceptFolder(section.path);
-      if (this.section === section) this.folderWarning = undefined;
+      this.folderWarnings.delete(section.key);
     } catch {
       await this.readSection(section);
     }
@@ -569,7 +581,7 @@ export class ProtectedNotesActions {
       });
       const notes = await this.listNotes(section);
       if (this.wasLockedOrLeftSince(lockCount)) return;
-      this.notes = notes;
+      this.showListing(notes);
       this.dependencies.onChange();
       if (await this.openNote(noteId)) this.dependencies.startEditing();
     } catch {
@@ -635,6 +647,7 @@ export class ProtectedNotesActions {
 
   /** Another window or the app locked sections; this one is read again in case it was among them. */
   private async followLock(locationKeys: readonly string[]): Promise<void> {
+    for (const key of locationKeys) this.folderWarnings.delete(key);
     const { section } = this;
     if (!section) return;
     if (locationKeys.includes(section.key)) await this.closeNotesOf(section);
@@ -683,7 +696,6 @@ export class ProtectedNotesActions {
     this.notes = [];
     this.search.forget();
     this.pictureUrls.forget();
-    this.folderWarning = undefined;
     this.isAskingToLock = false;
     this.moves.forget();
     this.moveOut.forget();
