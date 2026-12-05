@@ -72,6 +72,8 @@ describe('commandForShortcut on Windows', () => {
     [keys('T', { ctrlKey: true, shiftKey: true }), { kind: 'reopenClosedTab' }],
     [keys('Tab', { ctrlKey: true }), { kind: 'nextTab' }],
     [keys('Tab', { ctrlKey: true, shiftKey: true }), { kind: 'previousTab' }],
+    [keys('PageDown', { ctrlKey: true }), { kind: 'nextTab' }],
+    [keys('PageUp', { ctrlKey: true }), { kind: 'previousTab' }],
     [keys('3', { ctrlKey: true }), { kind: 'activateTabNumber', numberKey: 3 }],
     [keys('9', { ctrlKey: true }), { kind: 'activateTabNumber', numberKey: 9 }],
     [keys('0', { ctrlKey: true }), { kind: 'resetZoom' }],

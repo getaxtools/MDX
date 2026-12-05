@@ -758,8 +758,9 @@ function editorKeymaps(): Extension[] {
     keymap.of(
       withoutKeysLeftToTheApp([
         ...closeBracketsKeymap,
-        ...searchKeymap,
+        ...searchKeymap.filter((binding) => binding.key !== 'Mod-g'),
         ...historyKeymap,
+        { key: 'Mod-Shift-z', run: redo, preventDefault: true },
         { key: 'Mod-Enter', run: insertBlankLineUnlessComposing },
         ...defaultKeymap.filter((binding) => binding.key !== 'Mod-Enter'),
         indentWithTab,

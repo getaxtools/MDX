@@ -66,7 +66,7 @@ export const EDITOR_SHORTCUTS: readonly EditorShortcut[] = [
   { action: 'bulletList', key: 'Mod-Shift-8', combination: ['ctrl', 'shift', '8'] },
   { action: 'numberedList', key: 'Mod-Shift-7', combination: ['ctrl', 'shift', '7'] },
   { action: 'taskList', key: 'Mod-Shift-9', combination: ['ctrl', 'shift', '9'] },
-  { action: 'quote', key: 'Mod-Shift-.', combination: ['ctrl', 'shift', '.'] },
+  { action: 'quote', key: 'Mod-Shift-q', combination: ['ctrl', 'shift', 'Q'] },
   { action: 'codeBlock', key: 'Mod-Shift-c', combination: ['ctrl', 'shift', 'C'] },
   { action: 'horizontalRule', key: 'Mod-Shift--', combination: ['ctrl', 'shift', '-'] },
   { action: 'insertImage', key: 'Mod-Shift-i', combination: ['ctrl', 'shift', 'I'] },

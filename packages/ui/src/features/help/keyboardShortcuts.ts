@@ -27,7 +27,13 @@ export const SHORTCUTS_HANDLED_IN_PLACE: readonly KeyboardShortcut[] = [
   { combinations: [['F6'], ['shift', 'F6']], actionKey: 'shortcuts.moveBetweenRegions' },
   { combinations: [['alt', 'F4']], actionKey: 'menu.file.exit' },
   { combinations: [['ctrl', 'Z']], actionKey: 'menu.edit.undo' },
-  { combinations: [['ctrl', 'Y']], actionKey: 'menu.edit.redo' },
+  {
+    combinations: [
+      ['ctrl', 'Y'],
+      ['ctrl', 'shift', 'Z'],
+    ],
+    actionKey: 'menu.edit.redo',
+  },
   { combinations: [['ctrl', 'H']], actionKey: 'menu.edit.replace' },
   { combinations: [['ctrl', 'G']], actionKey: 'menu.edit.goToLine' },
   {

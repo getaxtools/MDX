@@ -31,7 +31,6 @@ const ALT_MENU_KEY: ShortcutRefusal = { reason: 'altMenuKey' };
 const STANDARD_KEYS: readonly KeyboardShortcut[] = [
   { combinations: [['ctrl', 'X']], actionKey: 'menu.edit.cut' },
   { combinations: [['ctrl', 'V']], actionKey: 'menu.edit.paste' },
-  { combinations: [['ctrl', 'shift', 'Z']], actionKey: 'menu.edit.redo' },
   { combinations: TAB_NUMBERS.map((digit) => ['ctrl', digit]), actionKey: 'shortcuts.tabByNumber' },
   { combinations: [['F10']], actionKey: 'shortcuts.menuBar' },
   { combinations: [['alt', 'Space']], actionKey: 'shortcuts.windowMenu' },
@@ -63,7 +62,6 @@ const TEXT_EDITING_KEYS: readonly KeyboardShortcut[] = [
 
 const PLANNED_FEATURE_KEYS: readonly KeyboardShortcut[] = [
   { combinations: [['ctrl', 'F1']], actionKey: 'shortcuts.planned.showToolbar' },
-  { combinations: [['ctrl', 'shift', 'Q']], actionKey: 'editor.action.quote' },
 ];
 
 const KEPT_SHORTCUTS: readonly KeyboardShortcut[] = [

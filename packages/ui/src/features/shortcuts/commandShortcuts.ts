@@ -97,10 +97,20 @@ export const COMMAND_SHORTCUTS: readonly CommandShortcut[] = [
     combinations: [['ctrl', 'shift', 'O']],
     actionKey: 'menu.view.toggleOutline',
   },
-  { command: { kind: 'nextTab' }, combinations: [['ctrl', 'Tab']], actionKey: 'menu.window.nextTab' },
+  {
+    command: { kind: 'nextTab' },
+    combinations: [
+      ['ctrl', 'Tab'],
+      ['ctrl', 'PageDown'],
+    ],
+    actionKey: 'menu.window.nextTab',
+  },
   {
     command: { kind: 'previousTab' },
-    combinations: [['ctrl', 'shift', 'Tab']],
+    combinations: [
+      ['ctrl', 'shift', 'Tab'],
+      ['ctrl', 'PageUp'],
+    ],
     actionKey: 'menu.window.previousTab',
   },
   {

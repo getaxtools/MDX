@@ -126,6 +126,59 @@ describe('createSourceEditor', () => {
     expect(opened.text()).toBe('- one\n- ');
   });
 
+  /** A browser reports the key code too, which is how the editor tells a letter pressed with Shift. */
+  function press(parent: Element, key: string, { shiftKey = false } = {}): KeyboardEvent {
+    const textBox = parent.querySelector('[contenteditable="true"]') ?? parent;
+    const event = new KeyboardEvent('keydown', {
+      key,
+      ctrlKey: true,
+      shiftKey,
+      bubbles: true,
+      cancelable: true,
+    });
+    const isLetter = /^[a-z]$/i.test(key);
+    if (isLetter) Object.defineProperty(event, 'keyCode', { get: () => key.toUpperCase().charCodeAt(0) });
+    textBox.dispatchEvent(event);
+    return event;
+  }
+
+  it('Ctrl+Shift+Q quotes the line', () => {
+    const { parent, editor: opened } = openEditor('said so');
+
+    press(parent, 'Q', { shiftKey: true });
+
+    expect(opened.text()).toBe('> said so');
+  });
+
+  it.each([
+    ['Ctrl+Y', 'y', false],
+    ['Ctrl+Shift+Z', 'Z', true],
+  ])('%s redoes what was undone', (_name, key, shiftKey) => {
+    const { parent, editor: opened } = openEditor('one');
+    opened.replaceText('two');
+    press(parent, 'z');
+    expect(opened.text()).toBe('one');
+
+    press(parent, key, { shiftKey });
+
+    expect(opened.text()).toBe('two');
+  });
+
+  it('Ctrl+G asks for the line to go to', () => {
+    const { parent } = openEditor('one\ntwo');
+
+    press(parent, 'g');
+
+    expect(parent.querySelector('input[name="line"]')).not.toBeNull();
+    expect(parent.querySelector('input[name="search"]')).toBeNull();
+  });
+
+  it.each(['PageUp', 'PageDown'])('leaves Ctrl+%s to the app for switching tabs', (key) => {
+    const { parent } = openEditor('word');
+
+    expect(press(parent, key).defaultPrevented).toBe(false);
+  });
+
   it('formats with its own keys and leaves the app keys alone', () => {
     const { parent, editor: opened } = openEditor('word');
     const textBox = parent.querySelector('[contenteditable="true"]') ?? parent;
