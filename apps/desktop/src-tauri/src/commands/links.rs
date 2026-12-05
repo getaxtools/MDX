@@ -150,10 +150,13 @@ fn passes_through_a_notes_app_folder(path: &Path) -> bool {
     true
 }
 
-/// A stream name on a link opens the link itself, which would hide it from the walk.
+/// A stream name on a link opens the link itself, which would hide it from the walk. Only Windows
+/// has streams; elsewhere a colon is an ordinary part of a name.
 fn names_a_stream(path: &Path) -> bool {
-    path.components()
-        .any(|part| matches!(part, Component::Normal(name) if name.to_string_lossy().contains(':')))
+    cfg!(windows)
+        && path.components().any(
+            |part| matches!(part, Component::Normal(name) if name.to_string_lossy().contains(':')),
+        )
 }
 
 /// An app folder that is itself a link, reached by its short name, shows neither by name nor once
@@ -1136,6 +1139,21 @@ mod tests {
                 "{href}"
             );
         }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn follows_a_folder_link_to_a_folder_with_a_colon_in_its_name() {
+        let (folder, intro, access) = folder_with_documents();
+        let dated = folder.path().join("10:30");
+        fs::create_dir(&dated).unwrap();
+        fs::write(dated.join("kept.md"), "# Kept").unwrap();
+        crate::spec_projects::test_support::link_folder(
+            &folder.path().join("guide").join("dated"),
+            &dated,
+        );
+
+        assert!(inspected_link(&intro, "dated/kept.md", &access).is_ok());
     }
 
     #[test]
