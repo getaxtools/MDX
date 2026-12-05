@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 
@@ -110,8 +110,9 @@ fn linked_location(
 /// Whether the path, or a place a file or folder link on its way points to, passes through a notes
 /// location's app folder. Links are followed one hop at a time: Windows resolves a link to a link in
 /// one step, so a hop through the app folder never shows in the resolved path. What cannot be followed
-/// safely counts as passing through: an unreadable link, a stream name, a hop from one network place to
-/// another, or too many or too long hops.
+/// safely counts as passing through: an unreadable link, a stream name, anything unexpected past a
+/// folder that cannot be resolved, a hop from one network place to another, or too many or too long
+/// hops.
 fn passes_through_a_notes_app_folder(path: &Path) -> bool {
     let mut walked = path.to_path_buf();
     let mut followed_length = 0;
@@ -126,6 +127,7 @@ fn passes_through_a_notes_app_folder(path: &Path) -> bool {
         if names_a_stream(&absolute)
             || names_a_notes_app_folder(&absolute)
             || lies_in_a_notes_app_folder_on_disk(&absolute)
+            || strays_past_an_unresolved_folder(&absolute, resolved_place)
         {
             return true;
         }
@@ -174,6 +176,66 @@ fn lies_in_a_notes_app_folder_on_disk(path: &Path) -> bool {
         .rev()
         .map_while(|folder| dunce::canonicalize(folder).ok())
         .any(|folder| names_a_notes_app_folder(&folder))
+}
+
+/// A folder that cannot be resolved can still be passed through: it may be a link that cannot be
+/// seen, or hold the app folder under a short name. So whatever can be read past it must be there,
+/// be no link, and lie just where the path says.
+fn strays_past_an_unresolved_folder(
+    path: &Path,
+    resolve: impl Fn(&Path) -> io::Result<PathBuf>,
+) -> bool {
+    let mut steps: Vec<&Path> = path.ancestors().collect();
+    steps.reverse();
+    let mut steps = steps.into_iter();
+    let mut last_resolved = None;
+    for step in steps.by_ref() {
+        // A link that can be seen is left to the walk, which follows it hop by hop.
+        if is_link(step) {
+            return false;
+        }
+        match resolve(step) {
+            // Nothing else has read these names when the root cannot be resolved.
+            Ok(place) if names_a_notes_app_folder(&place) => return true,
+            Ok(place) => last_resolved = Some((step, place)),
+            Err(error) if error.kind() == ErrorKind::NotFound => return false,
+            // A root is never a link, so the first folder below it may start the comparison.
+            Err(_) if step.parent().is_none() => {}
+            Err(_) => break,
+        }
+    }
+    steps.any(|step| is_astray(step, last_resolved.as_ref(), &resolve))
+}
+
+/// Left verbatim: a shortened form is only given to short paths, so two places could not be compared.
+fn resolved_place(path: &Path) -> io::Result<PathBuf> {
+    fs::canonicalize(path)
+}
+
+fn is_astray(
+    step: &Path,
+    last_resolved: Option<&(&Path, PathBuf)>,
+    resolve: impl Fn(&Path) -> io::Result<PathBuf>,
+) -> bool {
+    if is_link(step) {
+        return true;
+    }
+    match resolve(step) {
+        Ok(place) => !last_resolved.is_some_and(|(written, resolved)| {
+            step.strip_prefix(written)
+                .is_ok_and(|rest| is_same_place(&resolved.join(rest), &place))
+        }),
+        // A step that cannot be read either proves nothing, so the next one is asked.
+        Err(error) => error.kind() == ErrorKind::NotFound,
+    }
+}
+
+fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink())
+}
+
+fn is_same_place(first: &Path, second: &Path) -> bool {
+    canonical_key_of(&first.to_string_lossy()) == canonical_key_of(&second.to_string_lossy())
 }
 
 /// The first file or folder link on the path, with the part of the path after it.
@@ -755,6 +817,240 @@ mod tests {
             Path::new(r"\\?\Volume{0f1e}\link.md"),
             network
         ));
+    }
+
+    #[test]
+    fn a_folder_link_that_can_be_seen_is_never_resolved_ahead_of_the_walk() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir(folder.path().join("target")).unwrap();
+        fs::write(folder.path().join("target").join("kept.md"), "# Kept").unwrap();
+        let shortcut = folder.path().join("shortcut");
+        crate::spec_projects::test_support::link_folder(&shortcut, &folder.path().join("target"));
+
+        for path in [shortcut.clone(), shortcut.join("kept.md")] {
+            let asked = std::cell::RefCell::new(Vec::new());
+            let strays = strays_past_an_unresolved_folder(&path, |step| {
+                asked.borrow_mut().push(step.to_path_buf());
+                resolved_place(step)
+            });
+
+            assert!(!strays);
+            assert!(!asked.into_inner().iter().any(|step| is_link(step)));
+        }
+    }
+
+    /// Resolves like the disk does, except that the root of the drive refuses to be resolved.
+    fn resolved_below_a_closed_root(path: &Path) -> io::Result<PathBuf> {
+        if path.parent().is_none() {
+            return Err(io::Error::from(ErrorKind::PermissionDenied));
+        }
+        resolved_place(path)
+    }
+
+    #[test]
+    fn a_root_that_cannot_be_resolved_does_not_refuse_what_lies_below_it() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("kept.md"), "# Kept").unwrap();
+        let resolved = fs::canonicalize(folder.path()).unwrap();
+        let written = dunce::simplified(&resolved).join("kept.md");
+
+        assert!(!strays_past_an_unresolved_folder(
+            &written,
+            resolved_below_a_closed_root
+        ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_short_name_of_the_notes_app_folder_is_seen_below_a_root_that_cannot_be_resolved() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir(folder.path().join(".mdx-notes")).unwrap();
+        if !has_the_short_name_of_the_app_folder(folder.path()) {
+            return;
+        }
+
+        assert!(strays_past_an_unresolved_folder(
+            &folder.path().join("MDX-NO~1").join("missing.md"),
+            resolved_below_a_closed_root
+        ));
+    }
+
+    /// A right taken from everyone on one file, folder or link, given back when dropped.
+    #[cfg(windows)]
+    struct Denial {
+        path: PathBuf,
+    }
+
+    #[cfg(windows)]
+    impl Denial {
+        fn new(path: &Path, right: &str) -> Self {
+            let denial = Self {
+                path: path.to_path_buf(),
+            };
+            assert!(denial.change(&["/deny", &format!("*S-1-1-0:({right})")]));
+            denial
+        }
+
+        fn change(&self, arguments: &[&str]) -> bool {
+            std::process::Command::new("icacls")
+                .arg(&self.path)
+                .arg("/L")
+                .args(arguments)
+                .output()
+                .is_ok_and(|output| output.status.success())
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for Denial {
+        fn drop(&mut self) {
+            if !self.change(&["/remove:d", "*S-1-1-0"]) {
+                eprintln!("a denied right was not given back: {}", self.path.display());
+            }
+        }
+    }
+
+    /// Given back in the opposite order: the inner right cannot be restored while the outer is denied.
+    #[cfg(windows)]
+    fn deny_in_turn(inner: (&Path, &str), outer: (&Path, &str)) -> [Denial; 2] {
+        let inner = Denial::new(inner.0, inner.1);
+        [Denial::new(outer.0, outer.1), inner]
+    }
+
+    /// Leaves `mid` unreadable while what is inside it can still be reached by name.
+    #[cfg(windows)]
+    fn deny_reading_the_middle_folder(outer: &Path) -> Option<[Denial; 2]> {
+        let middle = outer.join("mid");
+        let denials = deny_in_turn((&middle, "RA"), (outer, "RD"));
+        if fs::canonicalize(&middle).is_ok() {
+            eprintln!("skipped: this account reads folders it was denied");
+            return None;
+        }
+        Some(denials)
+    }
+
+    #[cfg(windows)]
+    fn has_the_short_name_of_the_app_folder(folder: &Path) -> bool {
+        let has_it = fs::symlink_metadata(folder.join("MDX-NO~1")).is_ok();
+        if !has_it {
+            eprintln!("skipped: this volume makes no short names");
+        }
+        has_it
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn follows_a_link_below_a_folder_that_may_only_be_passed_through() {
+        let (folder, intro, access) = folder_with_documents();
+        let outer = folder.path().join("guide").join("outer");
+        let deep = outer.join("mid").join("deep");
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("kept.md"), "# Kept").unwrap();
+        let Some(_denials) = deny_reading_the_middle_folder(&outer) else {
+            return;
+        };
+
+        let inspected = inspected_link(&intro, "outer/mid/deep/kept.md", &access).unwrap();
+
+        assert!(inspected.path.ends_with("kept.md"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn follows_a_long_link_below_a_folder_that_may_only_be_passed_through() {
+        let (folder, intro, access) = folder_with_documents();
+        let outer = folder.path().join("guide").join("outer");
+        let names = ["a".repeat(100), "b".repeat(100), "c".repeat(100)];
+        let mut deep = outer.join("mid");
+        deep.extend(&names);
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("kept.md"), "# Kept").unwrap();
+        let Some(_denials) = deny_reading_the_middle_folder(&outer) else {
+            return;
+        };
+
+        let href = format!("outer/mid/{}/kept.md", names.join("/"));
+        let inspected = inspected_link(&intro, &href, &access).unwrap();
+
+        assert!(inspected.path.ends_with("kept.md"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_short_name_of_the_notes_app_folder_below_an_unreadable_folder() {
+        let (folder, intro, access) = folder_with_documents();
+        let outer = folder.path().join("guide").join("outer");
+        let deep = outer.join("mid").join("deep");
+        let trash = deep.join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("kept.md"), "# Kept").unwrap();
+        crate::spec_projects::test_support::link_folder(&trash.join("linked"), outside.path());
+        if !has_the_short_name_of_the_app_folder(&deep) {
+            return;
+        }
+        let Some(_denials) = deny_reading_the_middle_folder(&outer) else {
+            return;
+        };
+
+        for href in [
+            "outer/mid/deep/MDX-NO~1/trash/linked/kept.md",
+            "outer/mid/deep/MDX-NO~1/trash/linked/missing.md",
+        ] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_link_through_a_folder_link_that_cannot_be_seen() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("kept.md"), "# Kept").unwrap();
+        crate::spec_projects::test_support::link_folder(&trash.join("linked"), outside.path());
+        let parent = folder.path().join("guide").join("parent");
+        fs::create_dir(&parent).unwrap();
+        let hidden = parent.join("hidden");
+        crate::spec_projects::test_support::link_folder(&hidden, &trash.join("linked"));
+        let _denials = deny_in_turn((&hidden, "RA"), (&parent, "RD"));
+        if fs::symlink_metadata(&hidden).is_ok() {
+            eprintln!("skipped: this account sees links it was denied");
+            return;
+        }
+
+        for href in ["parent/hidden/kept.md", "parent/hidden/missing.md"] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_link_through_a_folder_link_that_cannot_be_read() {
+        let (folder, intro, access) = folder_with_documents();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("kept.md"), "# Kept").unwrap();
+        let locked = folder.path().join("guide").join("locked");
+        crate::spec_projects::test_support::link_folder(&locked, outside.path());
+        let _denial = Denial::new(&locked, "S");
+        if fs::read_link(&locked).is_ok() {
+            eprintln!("skipped: this account reads links it was denied");
+            return;
+        }
+
+        assert_eq!(
+            inspected_link(&intro, "locked/kept.md", &access),
+            Err(DocumentError::AccessDenied)
+        );
     }
 
     #[test]
