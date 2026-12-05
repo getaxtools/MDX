@@ -31,6 +31,10 @@ export async function closeBrowserOfThisWorker(): Promise<void> {
 
 export interface WebLaunchOptions {
   readonly documentFileNames?: readonly string[];
+  /** Documents a spec writes itself, by file name; each opens after the fixtures. */
+  readonly writtenDocuments?: Readonly<Record<string, string>>;
+  /** Starts in this display language, as if it had been chosen in Settings. */
+  readonly displayLanguage?: string;
   /** Starts with the documents folder already in the Explorer, as if the user had added it. */
   readonly showsDocumentsFolder?: boolean;
   /** Refusals the documents are meant to cause, written as `directive blocked sample`. */
@@ -124,20 +128,31 @@ async function reportUnexpectedRefusals(
   });
 }
 
-function seedFor({ documentFileNames = [], showsDocumentsFolder = false }: WebLaunchOptions): HarnessSeed {
-  const textByPath = Object.fromEntries(
-    documentFileNames.map((fileName) => [
-      documentPathOf(fileName),
-      readFileSync(join(FIXTURE_DOCUMENTS_FOLDER, fileName), 'utf8'),
-    ]),
-  );
-  const seed = { textByPath, startupPaths: documentFileNames.map(documentPathOf) };
-  if (!showsDocumentsFolder) return seed;
-  const documents = readdirSync(FIXTURE_DOCUMENTS_FOLDER).map(documentPathOf);
+function seedFor(options: WebLaunchOptions): HarnessSeed {
+  const { documentFileNames = [], writtenDocuments = {} } = options;
+  const folderFileNames = options.showsDocumentsFolder ? readdirSync(FIXTURE_DOCUMENTS_FOLDER) : [];
+  const documents = [
+    ...[...folderFileNames, ...documentFileNames].map((name) => [name, fixtureText(name)] as const),
+    ...Object.entries(writtenDocuments),
+  ];
+  const textByPath = Object.fromEntries(documents.map(([name, text]) => [documentPathOf(name), text]));
+  const startupPaths = [...documentFileNames, ...Object.keys(writtenDocuments)].map(documentPathOf);
+  return { textByPath, startupPaths, ...earlierLaunchOf(options, folderFileNames) };
+}
+
+function fixtureText(fileName: string): string {
+  return readFileSync(join(FIXTURE_DOCUMENTS_FOLDER, fileName), 'utf8');
+}
+
+/** What an earlier launch left behind: nothing, unless the test asks for a language or a folder. */
+function earlierLaunchOf({ displayLanguage }: WebLaunchOptions, folderFileNames: readonly string[]) {
+  const hasFolder = folderFileNames.length > 0;
+  if (!hasFolder && displayLanguage === undefined) return {};
+  const explorerFolders = hasFolder ? [folderLocationOf(DOCUMENTS_FOLDER_PATH)] : [];
+  const view = displayLanguage === undefined ? {} : { view: { language: displayLanguage } };
   return {
-    ...seed,
-    savedState: stateWithExplorerFolder(DOCUMENTS_FOLDER_PATH),
-    documentsByFolder: { [DOCUMENTS_FOLDER_PATH]: documents },
+    savedState: savedStateWith({ explorerFolders, ...view }),
+    documentsByFolder: { [DOCUMENTS_FOLDER_PATH]: folderFileNames.map(documentPathOf) },
   };
 }
 
@@ -145,15 +160,19 @@ function documentPathOf(fileName: string): string {
   return `${DOCUMENTS_FOLDER_PATH}\\${fileName}`;
 }
 
-function stateWithExplorerFolder(displayPath: string): unknown {
+function folderLocationOf(displayPath: string) {
   const fileName = displayPath.split('\\').at(-1) ?? displayPath;
-  const location = { canonicalKey: displayPath.toLowerCase(), displayPath, fileName };
+  return { canonicalKey: displayPath.toLowerCase(), displayPath, fileName };
+}
+
+function savedStateWith(parts: Readonly<Record<string, unknown>>): unknown {
   return {
     schemaVersion: 1,
     tabs: { tabs: [] },
     recentFiles: [],
     favourites: [],
     favouriteGroups: [],
-    explorerFolders: [location],
+    explorerFolders: [],
+    ...parts,
   };
 }

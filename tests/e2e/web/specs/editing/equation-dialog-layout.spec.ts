@@ -1,13 +1,10 @@
-import { writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MainWindowPage } from '../../pages/MainWindowPage';
-import { DesktopApp } from '../../support/DesktopApp';
+import { WebMainWindowPage } from '../../pages/WebMainWindowPage';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
-import { TestWorkspace } from '../../support/TestWorkspace';
+import { WebApp } from '../../support/WebApp';
 
 const DOCUMENT = 'layout.md';
 const EQUATION_DIALOG = '[role="dialog"][aria-labelledby="equation-dialog-title"]';
-const EDITOR_TEXT_BOX = '[role="textbox"][aria-label^="Source of"]';
 const THEMES = [
   { id: 'light', label: 'Light' },
   { id: 'dark', label: 'Dark' },
@@ -16,7 +13,6 @@ const THEMES = [
 const WIDE_WINDOW_WIDTH_PX = 1280;
 const NARROW_WINDOW_WIDTH_PX = 600;
 const WINDOW_HEIGHT_PX = 800;
-const WINDOW_SIZE_TOLERANCE_PX = 2;
 
 type Theme = (typeof THEMES)[number];
 
@@ -58,53 +54,37 @@ function measureEquationDialog(): EquationDialogLayout {
 }
 
 describe('the equation dialog layout', () => {
-  let workspace: TestWorkspace;
-  let app: DesktopApp;
-  let mainWindow: MainWindowPage;
+  let app: WebApp;
+  let mainWindow: WebMainWindowPage;
 
   beforeEach(async () => {
-    workspace = TestWorkspace.create();
-    writeFileSync(workspace.documentPath(DOCUMENT), '# Layout\n\n');
-    app = await DesktopApp.launch({ workspace, documentFileNames: [DOCUMENT] });
-    mainWindow = new MainWindowPage(app.browser);
+    app = await WebApp.launch({ writtenDocuments: { [DOCUMENT]: '# Layout\n\n' } });
+    mainWindow = new WebMainWindowPage(app.page);
     await mainWindow.waitForDocumentHeading('Layout');
   });
 
   afterEach(async () => {
     await app.quit();
-    workspace.remove();
   });
 
   async function resizeWindowTo(widthPx: number): Promise<void> {
-    await app.browser.setWindowSize(widthPx, WINDOW_HEIGHT_PX);
-    await app.browser.waitUntil(
-      async () => Math.abs((await app.browser.getWindowSize()).width - widthPx) <= WINDOW_SIZE_TOLERANCE_PX,
-    );
-  }
-
-  async function chooseTheme(theme: Theme): Promise<void> {
-    await mainWindow.searchInCommandPalette(`>theme ${theme.label.toLowerCase()}`);
-    await mainWindow.waitForCommandPaletteOption(`Theme: ${theme.label}`);
-    await mainWindow.pressShortcut('Enter');
-    await app.browser.waitUntil(async () =>
-      app.browser.execute((id) => document.documentElement.dataset.theme === id, theme.id),
-    );
+    await app.page.setViewportSize({ width: widthPx, height: WINDOW_HEIGHT_PX });
   }
 
   async function openEquationDialogIn(theme: Theme): Promise<EquationDialogLayout> {
-    await chooseTheme(theme);
+    await mainWindow.chooseTheme(theme.label, theme.id);
     await mainWindow.openEditor();
     await mainWindow.pressShortcut('Ctrl+End');
     await mainWindow.pressShortcut('Ctrl+Shift+M');
-    await app.browser.$(EQUATION_DIALOG).waitForDisplayed();
-    return app.browser.execute(measureEquationDialog);
+    await app.page.locator(EQUATION_DIALOG).waitFor();
+    return app.page.evaluate(measureEquationDialog);
   }
 
   async function closeEquationDialogAndStopEditing(): Promise<void> {
     await mainWindow.pressShortcut('Escape');
-    await app.browser.$(EQUATION_DIALOG).waitForExist({ reverse: true });
+    await app.page.locator(EQUATION_DIALOG).waitFor({ state: 'detached' });
     await mainWindow.pressShortcut('Ctrl+E');
-    await app.browser.$(EDITOR_TEXT_BOX).waitForExist({ reverse: true });
+    await mainWindow.editorTextBox().waitFor({ state: 'detached' });
   }
 
   it('wide window shows the source and preview side by side in every theme', async () => {
@@ -117,7 +97,7 @@ describe('the equation dialog layout', () => {
       expect(layout.isInsideTheWindow, theme.label).toBe(true);
       expect(layout.isFooterHintShown, theme.label).toBe(true);
       expect(layout.scrollsSideways, theme.label).toBe(false);
-      expect(await findAccessibilityViolations(app.browser), theme.label).toEqual([]);
+      expect(await findAccessibilityViolations(app.page), theme.label).toEqual([]);
       await closeEquationDialogAndStopEditing();
     }
   });
@@ -131,7 +111,7 @@ describe('the equation dialog layout', () => {
       expect(layout.previewTop, theme.label).toBeGreaterThanOrEqual(layout.sourceBottom);
       expect(layout.isInsideTheWindow, theme.label).toBe(true);
       expect(layout.scrollsSideways, theme.label).toBe(false);
-      expect(await findAccessibilityViolations(app.browser), theme.label).toEqual([]);
+      expect(await findAccessibilityViolations(app.page), theme.label).toEqual([]);
       await closeEquationDialogAndStopEditing();
     }
   });

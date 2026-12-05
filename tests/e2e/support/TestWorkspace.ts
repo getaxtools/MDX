@@ -104,20 +104,6 @@ export class TestWorkspace {
     writeFileSync(join(this.profileFolder, SAVED_STATE_FILE_NAME), JSON.stringify(state));
   }
 
-  /** Starts the next launch in the given display language, as if it had been chosen in Settings. */
-  saveDisplayLanguage(language: string): void {
-    const state = {
-      schemaVersion: SAVED_STATE_SCHEMA_VERSION,
-      tabs: { tabs: [] },
-      recentFiles: [],
-      favourites: [],
-      favouriteGroups: [],
-      explorerFolders: [],
-      view: { language },
-    };
-    writeFileSync(join(this.profileFolder, SAVED_STATE_FILE_NAME), JSON.stringify(state));
-  }
-
   /** Starts the next launch with a tab and a favourite saved by a version that had no workspace kinds. */
   saveStateWithoutKinds(fileName: string): void {
     const displayPath = realpathSync.native(this.documentPath(fileName));

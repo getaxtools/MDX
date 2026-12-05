@@ -59,14 +59,6 @@ export class ControlWheelPage {
     );
   }
 
-  async focusedSegmentName(): Promise<string> {
-    return this.browser.execute(() =>
-      document.activeElement?.getAttribute('role') === 'menuitemradio'
-        ? (document.activeElement.getAttribute('aria-label') ?? '')
-        : '',
-    );
-  }
-
   /** Clicks inside the segment's sector, as a mouse would. */
   async chooseWheelSegment(name: string): Promise<void> {
     const segment = await this.wheel().$(`[role="menuitemradio"][aria-label="${name}"]`).getElement();

@@ -1,30 +1,26 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MainWindowPage } from '../../pages/MainWindowPage';
-import { DesktopApp } from '../../support/DesktopApp';
+import { afterEach, describe, expect, it } from 'vitest';
+import { WebMainWindowPage } from '../../pages/WebMainWindowPage';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
-import { TestWorkspace } from '../../support/TestWorkspace';
+import { WebApp } from '../../support/WebApp';
 
 const ACCENTED_TEXT = /[áéíóú]/;
 
 describe('display language', () => {
-  let workspace: TestWorkspace;
-  let app: DesktopApp;
-
-  beforeEach(() => {
-    workspace = TestWorkspace.create();
-  });
+  let app: WebApp;
 
   afterEach(async () => {
     await app.quit();
-    workspace.remove();
   });
 
-  it('shows every part of the window in the pseudo-language chosen in Settings', async () => {
-    workspace.saveDisplayLanguage('en-XA');
-    app = await DesktopApp.launch({ workspace, documentFileNames: ['getting-started.md'] });
-    await new MainWindowPage(app.browser).documentHeading();
+  async function launchIn(displayLanguage: string): Promise<void> {
+    app = await WebApp.launch({ documentFileNames: ['getting-started.md'], displayLanguage });
+    await new WebMainWindowPage(app.page).waitForDocumentHeading('Getting started');
+  }
 
-    const page = await app.browser.execute(() => ({
+  it('shows every part of the window in the pseudo-language chosen in Settings', async () => {
+    await launchIn('en-XA');
+
+    const page = await app.page.evaluate(() => ({
       language: document.documentElement.lang,
       toolbar: document.querySelector('[role="toolbar"]')?.textContent ?? '',
       statusBar: document.querySelector('footer')?.textContent ?? '',
@@ -36,11 +32,9 @@ describe('display language', () => {
   });
 
   it('mirrors the window for a right-to-left language and stays accessible', async () => {
-    workspace.saveDisplayLanguage('ar-XB');
-    app = await DesktopApp.launch({ workspace, documentFileNames: ['getting-started.md'] });
-    await new MainWindowPage(app.browser).documentHeading();
+    await launchIn('ar-XB');
 
-    const layout = await app.browser.execute(() => {
+    const layout = await app.page.evaluate(() => {
       const explorer = document.querySelector('nav[data-focus-region]')?.getBoundingClientRect();
       const documentArea = document.querySelector('main')?.getBoundingClientRect();
       return {
@@ -50,6 +44,6 @@ describe('display language', () => {
     });
 
     expect(layout).toEqual({ direction: 'rtl', isExplorerOnTheRight: true });
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+    expect(await findAccessibilityViolations(app.page)).toEqual([]);
   });
 });

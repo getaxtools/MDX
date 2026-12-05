@@ -50,6 +50,10 @@ export class WebControlWheelPage {
     return namesOf(this.wheel().locator('[role="menuitemradio"][data-lit="true"]'));
   }
 
+  async focusedSegmentName(): Promise<string | null> {
+    return this.wheel().locator('[role="menuitemradio"]:focus').getAttribute('aria-label');
+  }
+
   async checkedSegmentName(): Promise<string | null> {
     return this.wheel().locator('[role="menuitemradio"][aria-checked="true"]').getAttribute('aria-label');
   }

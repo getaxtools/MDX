@@ -1,5 +1,5 @@
 import { ViewerSession, isProtectedLocation, workspaceKindsFor } from '@mdx/core';
-import { createTranslator } from '@mdx/i18n';
+import type { Translator } from '@mdx/i18n';
 import {
   InMemoryAppMenu,
   InMemoryAppState,
@@ -27,6 +27,7 @@ import {
 } from '@mdx/platform';
 import { createCodeHighlighter, createMarkdownRenderer, createRichBlockRenderer } from '@mdx/renderer';
 import { translatedAlertTitles, ViewerApp, ViewerController, type AppInfo } from '@mdx/ui';
+import { prepareDisplayLanguage } from '@mdx/ui/startup';
 import { mount } from 'svelte';
 import type { HarnessSeed } from './HarnessSeed';
 import { NoteFilesOnDocuments } from './NoteFilesOnDocuments';
@@ -67,8 +68,7 @@ function foldersOf({ documentsByFolder = {} }: HarnessSeed): InMemoryFolders {
   return new InMemoryFolders(contents);
 }
 
-function createController(seed: HarnessSeed, fakes: SharedFakes): ViewerController {
-  const translator = createTranslator();
+function createController(seed: HarnessSeed, fakes: SharedFakes, translator: Translator): ViewerController {
   return new ViewerController({
     session: createSession(fakes),
     translator,
@@ -102,7 +102,12 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
   const target = document.getElementById('app');
   if (!target) throw new Error('The #app element is missing from the harness page');
   const fakes = createSharedFakes(seed);
-  const controller = createController(seed, fakes);
+  const { translator } = await prepareDisplayLanguage({
+    savedState: seed.savedState,
+    systemLocales: navigator.languages,
+    root: document.documentElement,
+  });
+  const controller = createController(seed, fakes, translator);
   window.mdxHarness = {
     windowTitle: () => fakes.desktopShell.windowTitle,
     savedState: () => fakes.appState.load(),
@@ -111,7 +116,7 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
     target,
     props: {
       controller,
-      translator: createTranslator(),
+      translator,
       platform: 'windows',
       appInfo: APP_INFO,
       codeHighlighter: createCodeHighlighter(),

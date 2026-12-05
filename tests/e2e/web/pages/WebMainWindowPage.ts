@@ -102,6 +102,13 @@ export class WebMainWindowPage {
     return this.sidebarSection(sectionTitleKey).locator('div[role="treeitem"]', { hasText: name });
   }
 
+  async waitForExplorerFolderEntries(folderName: string, expectedNames: readonly string[]): Promise<void> {
+    const entries = this.treeItem('explorer.folders.title', folderName)
+      .first()
+      .locator('xpath=./following-sibling::ul/li/div[@role="treeitem"]');
+    await expect.poll(async () => trimmed(await entries.allInnerTexts())).toEqual(expectedNames);
+  }
+
   /**
    * Waits until New Workspace has looked into the Notes folder, and checks that it asks nothing about
    * files in a folder without any.
@@ -111,6 +118,108 @@ export class WebMainWindowPage {
     await step.locator('code').waitFor();
     await expect.poll(() => step.getAttribute('aria-busy')).not.toBe('true');
     expect(await step.getByLabel(translator.translate('workspaces.notes.useExistingFiles')).count()).toBe(0);
+  }
+
+  async chooseTheme(label: string, themeId: string): Promise<void> {
+    await this.runCommandFromPalette(`Theme: ${label}`, `theme ${label.toLowerCase()}`);
+    await expect.poll(() => this.page.evaluate(() => document.documentElement.dataset.theme)).toBe(themeId);
+  }
+
+  statusBar(): Locator {
+    return this.page.locator(`footer[aria-label="${translator.translate('statusBar.label')}"]`);
+  }
+
+  async waitForStatusBarText(expectedPart: string): Promise<void> {
+    await expect.poll(() => this.statusBar().innerText()).toContain(expectedPart);
+  }
+
+  /** Opens the editor in Source, which Rich text, the mode of a new installation, is switched from. */
+  async startEditing(): Promise<void> {
+    await this.openEditor();
+    const richText = this.page.locator('.cm-editor.cm-rich-text');
+    if ((await richText.count()) === 0) return;
+    await this.pressShortcut('Ctrl+/');
+    await richText.waitFor({ state: 'detached' });
+  }
+
+  editorTextBox(): Locator {
+    return this.page.locator('[role="textbox"][aria-label^="Source of"]');
+  }
+
+  async typeAtEndOfDocument(text: string): Promise<void> {
+    await this.editorTextBox().click();
+    await this.pressShortcut('Ctrl+End');
+    await this.page.keyboard.insertText(text);
+  }
+
+  /** How far the source editor is scrolled, and whether the keyboard focus is in its text. */
+  async editorState(): Promise<{ readonly scrollTop: number; readonly hasFocus: boolean }> {
+    return this.page.evaluate(() => ({
+      scrollTop: document.querySelector('.cm-scroller')?.scrollTop ?? 0,
+      hasFocus: Boolean(document.activeElement?.closest('.cm-content')),
+    }));
+  }
+
+  async waitForSavedTab(fileName: string): Promise<void> {
+    const activeTab = this.page.getByRole('tab', { selected: true }).filter({ hasText: fileName });
+    await activeTab.waitFor();
+    const unsaved = activeTab.filter({ hasText: translator.translate('tabs.status.unsavedHint') });
+    await expect.poll(() => unsaved.count()).toBe(0);
+  }
+
+  toolbarButton(labelKey: MessageKey): Locator {
+    return this.page.getByRole('toolbar').locator(`button[aria-label="${translator.translate(labelKey)}"]`);
+  }
+
+  previewBesideEditor(): Locator {
+    return this.page.locator(`section[aria-label="${translator.translate('editing.previewBeside.label')}"]`);
+  }
+
+  outline(): Locator {
+    return this.page.locator('nav[aria-labelledby="outline-heading"]');
+  }
+
+  async showOutline(): Promise<void> {
+    await this.pressShortcut('Ctrl+Shift+O');
+    await this.outline().waitFor();
+  }
+
+  async chooseOutlineHeading(text: string): Promise<void> {
+    await this.outline().getByRole('button', { name: text, exact: true }).click();
+  }
+
+  async waitForCurrentOutlineHeading(text: string): Promise<void> {
+    await expect.poll(() => this.outline().locator('button[aria-current="location"]').innerText()).toBe(text);
+  }
+
+  async documentScrollTop(): Promise<number> {
+    return this.page.evaluate(() => document.querySelector('main')?.scrollTop ?? 0);
+  }
+
+  async focusedElementText(): Promise<string> {
+    return this.page.evaluate(() => document.activeElement?.textContent ?? '');
+  }
+
+  async clickDocumentLink(text: string): Promise<void> {
+    await this.article().getByRole('link', { name: text, exact: true }).click();
+  }
+
+  splitter(labelKey: MessageKey): Locator {
+    return this.page.locator(`[role="separator"][aria-label="${translator.translate(labelKey)}"]`);
+  }
+
+  async splitterValue(labelKey: MessageKey): Promise<number> {
+    return Number(await this.splitter(labelKey).getAttribute('aria-valuenow'));
+  }
+
+  async dragSplitter(labelKey: MessageKey, movementPx: number): Promise<void> {
+    const bounds = await this.splitter(labelKey).boundingBox();
+    if (!bounds) throw new Error('The splitter is not shown');
+    const start = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    await this.page.mouse.move(start.x, start.y);
+    await this.page.mouse.down();
+    await this.page.mouse.move(start.x + movementPx, start.y, { steps: 5 });
+    await this.page.mouse.up();
   }
 
   private article(): Locator {

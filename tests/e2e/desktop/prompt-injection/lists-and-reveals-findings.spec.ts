@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { PromptInjectionPanelPage } from '../../pages/PromptInjectionPanelPage';
 import { DesktopApp } from '../../support/DesktopApp';
-import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
 const APP_HOSTS = new Set(['tauri.localhost', 'ipc.localhost', 'mdx-image.localhost']);
@@ -41,28 +40,6 @@ describe('the prompt injection check', () => {
   afterEach(async () => {
     await app.quit();
     workspace.remove();
-  });
-
-  it('lists the findings of the shown document after the command palette runs the check', async () => {
-    await panel.runCheckFromCommandPalette();
-
-    await panel.waitForSummary('highest High');
-    expect(await panel.ruleTitles()).toEqual(
-      expect.arrayContaining(['Image address that carries data', 'Zero-width characters']),
-    );
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-  });
-
-  it('opens the source view at a finding with its range outlined, and announces the line', async () => {
-    await panel.runCheckFromCommandPalette();
-    await panel.waitForSummary('highest High');
-
-    await panel.activateFinding('Zero-width characters');
-
-    await mainWindow.waitForRenderedElement('pre.source-view');
-    await app.browser.waitUntil(() => panel.isSourceRangeOutlined());
-    expect(await panel.outlinedSourceText()).toBe('\u200B');
-    expect(await panel.announcement()).toBe('Line 3');
   });
 
   it('makes no network request while it checks a document with remote addresses', async () => {

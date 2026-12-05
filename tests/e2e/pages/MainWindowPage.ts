@@ -333,17 +333,9 @@ export class MainWindowPage {
     await this.outline().waitForDisplayed();
   }
 
-  async chooseOutlineHeading(text: string): Promise<void> {
-    await this.clickInPage(this.outline().$(`button=${text}`));
-  }
-
   /** Clicks from inside the page; the embedded driver moves focus back to what it clicked itself. */
   private async clickInPage(element: ChainablePromiseElement): Promise<void> {
     await this.browser.execute((target) => target.click(), await element.getElement());
-  }
-
-  async waitForCurrentOutlineHeading(text: string): Promise<void> {
-    await this.outline().$(`button[aria-current="location"]=${text}`).waitForExist();
   }
 
   async clickDocumentLink(text: string): Promise<void> {
@@ -410,14 +402,6 @@ export class MainWindowPage {
     );
   }
 
-  /** Double-clicks an element; the embedded driver has no double-click of its own. */
-  async doubleClick(element: ChainablePromiseElement): Promise<void> {
-    await this.browser.execute(
-      (target) => target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })),
-      await element.getElement(),
-    );
-  }
-
   splitter(labelKey: MessageKey): ChainablePromiseElement {
     return this.browser.$(`[role="separator"][aria-label="${translator.translate(labelKey)}"]`);
   }
@@ -445,15 +429,6 @@ export class MainWindowPage {
     );
   }
 
-  toolbarToggle(labelKey: MessageKey): ChainablePromiseElement {
-    return this.toolbarButton(labelKey);
-  }
-
-  /** The rendered preview shown beside the source editor. */
-  previewBesideEditor(): ChainablePromiseElement {
-    return this.browser.$(`section[aria-label="${translator.translate('editing.previewBeside.label')}"]`);
-  }
-
   async searchInCommandPalette(text: string): Promise<void> {
     await this.pressShortcut('Ctrl+Shift+P');
     const searchBox = this.browser.$('[role="dialog"] [role="combobox"]');
@@ -463,10 +438,6 @@ export class MainWindowPage {
 
   async waitForCommandPaletteOption(name: string): Promise<void> {
     await this.browser.$(`.//li[@role="option"][contains(normalize-space(.), "${name}")]`).waitForExist();
-  }
-
-  async isExplorerVisible(): Promise<boolean> {
-    return this.browser.$(`nav[aria-label="${translator.translate('sidebar.label')}"]`).isExisting();
   }
 
   async focusExplorerFolder(name: string): Promise<void> {
