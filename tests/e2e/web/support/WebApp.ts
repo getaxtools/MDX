@@ -68,7 +68,7 @@ export class WebApp {
     page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
     await openStartedApp(page, harnessUrl).catch(async (error: unknown) => {
       await context.close();
-      throw error;
+      throw startFailureOf(error, problems);
     });
     return new WebApp(page, context, problems);
   }
@@ -99,6 +99,13 @@ export class WebApp {
 async function openStartedApp(page: Page, harnessUrl: string): Promise<void> {
   await page.goto(harnessUrl);
   await page.locator('html[data-harness-started]').waitFor({ timeout: APP_START_TIMEOUT_MS });
+}
+
+/** What the page reported is usually why it did not start, so the failure says it. */
+function startFailureOf(error: unknown, problems: readonly string[]): unknown {
+  if (problems.length === 0) return error;
+  const reason = error instanceof Error ? error.message : String(error);
+  return new Error([reason, ...problems].join('\n'), { cause: error });
 }
 
 async function refuseOtherOrigins(context: BrowserContext, origin: string, problems: string[]) {
