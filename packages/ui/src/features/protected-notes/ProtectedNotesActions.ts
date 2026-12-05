@@ -141,7 +141,8 @@ export class ProtectedNotesActions {
   private isAskingToLock = false;
   /** Goes up whenever the section locks or is left. */
   private lockCount = 0;
-  private readingKey: string | undefined;
+  /** The newest read still under way; an older one ending, even of the same section, leaves it. */
+  private pendingRead: symbol | undefined;
   private forgettingRenders: Promise<void> = Promise.resolve();
   private readonly moves: ProtectedNoteMoves;
   private readonly moveOut: ProtectedNoteMoveOut;
@@ -221,7 +222,7 @@ export class ProtectedNotesActions {
   /** Reads the section again when another workspace is shown, or when it could not be read before. */
   async refreshIfChanged(): Promise<void> {
     const shown = this.shownSection();
-    const isKnown = this.status !== undefined || this.readingKey !== undefined;
+    const isKnown = this.status !== undefined || this.pendingRead !== undefined;
     if (shown?.key === this.section?.key && (isKnown || shown === undefined)) return;
     await this.refresh();
   }
@@ -364,7 +365,8 @@ export class ProtectedNotesActions {
   private async readSection(section: ShownSection): Promise<void> {
     // Reading a section that was left would lose track of the shown section's pending read.
     if (this.section !== section) return;
-    this.readingKey = section.key;
+    const read = Symbol('section read');
+    this.pendingRead = read;
     const { lockCount } = this;
     // A lock or switch meanwhile reads again, so an answer or a failure from before it is thrown away.
     const isOutdated = () => this.section !== section || lockCount !== this.lockCount;
@@ -379,7 +381,7 @@ export class ProtectedNotesActions {
     } catch {
       if (!isOutdated() && this.status === undefined) this.section = undefined;
     } finally {
-      if (this.readingKey === section.key) this.readingKey = undefined;
+      if (this.pendingRead === read) this.pendingRead = undefined;
     }
   }
 

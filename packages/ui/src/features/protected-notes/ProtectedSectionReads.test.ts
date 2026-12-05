@@ -61,7 +61,7 @@ async function startViewer() {
   };
   /** Anything saved in the session has the shown section looked at again. */
   const changeSession = () => controller.execute({ kind: 'setTypography', typography: 'book' });
-  return { controller, protectedNotes, section, showNotes, showUnlockedJournal, changeSession };
+  return { controller, session, protectedNotes, section, showNotes, showUnlockedJournal, changeSession };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -133,6 +133,32 @@ describe('an answer for a left section while the shown one is being read', () =>
     await settle();
 
     expect(status.mock.calls).toEqual([[TRAVEL]]);
+  });
+});
+
+describe('an earlier read that ends after its section was left and shown again', () => {
+  it('does not have the section read once more while the newer read is under way', async () => {
+    const viewer = await startViewer();
+    const readStatus = viewer.protectedNotes.status.bind(viewer.protectedNotes);
+    const heldReads: (() => void)[] = [];
+    vi.spyOn(viewer.protectedNotes, 'status').mockImplementation((location) =>
+      location === JOURNAL
+        ? new Promise<ProtectedStatus>((resolve) => heldReads.push(() => resolve(readStatus(location))))
+        : readStatus(location),
+    );
+    await viewer.showNotes('Journal', JOURNAL);
+    await vi.waitFor(() => expect(heldReads).toHaveLength(1));
+    const journalId = viewer.session.shownWorkspace()?.id ?? '';
+    await viewer.showNotes('Travel', TRAVEL);
+    await viewer.controller.execute({ kind: 'switchWorkspace', workspaceId: journalId });
+    await vi.waitFor(() => expect(heldReads).toHaveLength(2));
+
+    heldReads[0]?.();
+    await settle();
+    await viewer.changeSession();
+    await settle();
+
+    expect(heldReads).toHaveLength(2);
   });
 });
 
