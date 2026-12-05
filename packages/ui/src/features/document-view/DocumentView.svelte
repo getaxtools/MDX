@@ -39,6 +39,7 @@
     wholeDocumentCopy,
     type WholeDocumentCopy,
   } from './sections/wholeDocument';
+  import { RunningRequests } from './RunningRequests';
   import {
     commandForDocumentMenuItem,
     documentContextMenuItems,
@@ -452,10 +453,24 @@
     void renderingSettled().then(() => exportDocument(shown, request.format));
   });
 
+  const runningCopies = new RunningRequests();
+
+  /** What a whole copy is made of; a document rendered again is new content, to be copied anew. */
+  function copiedContent(shown: RenderedActiveDocument): object {
+    return sectionHost?.sections ?? shown;
+  }
+
   async function exportDocument(shown: RenderedActiveDocument, format: ExportFormat) {
-    if (!articleElement || !isStillShowing(shown)) return;
+    const article = articleElement;
+    if (!article || !isStillShowing(shown)) return;
+    await runningCopies.runUnlessRunning(copiedContent(shown), `export ${format}`, () =>
+      writeExport(article, shown, format),
+    );
+  }
+
+  async function writeExport(article: HTMLElement, shown: RenderedActiveDocument, format: ExportFormat) {
     const { fileName } = shown;
-    const exported = await exportableDocument(articleElement);
+    const exported = await exportableDocument(article);
     try {
       if (!isStillShowing(shown)) return;
       const contents =
@@ -496,7 +511,9 @@
       onCommand({ kind: 'copyHtml', html: documentClipboardHtml(article, selection) });
       return;
     }
-    await copyWholeDocumentAsHtml(article, shown);
+    await runningCopies.runUnlessRunning(copiedContent(shown), 'copy as html', () =>
+      copyWholeDocumentAsHtml(article, shown),
+    );
   }
 
   async function copyWholeDocumentAsHtml(article: HTMLElement, shown: RenderedActiveDocument) {
