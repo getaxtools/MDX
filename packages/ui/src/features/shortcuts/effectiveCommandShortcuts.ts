@@ -1,5 +1,5 @@
 import type { ShortcutOverrides } from '@mdx/core';
-import { formRefusalOf } from './checkShortcutChange';
+import { comparableFormOf, formRefusalOf } from './checkShortcutChange';
 import { COMMAND_SHORTCUTS, type CommandShortcut } from './commandShortcuts';
 import type { KeyCombination } from './describeCombination';
 import { rebindableIdOf } from './rebindableCommands';
@@ -13,10 +13,11 @@ export function effectiveCommandShortcuts(overrides: ShortcutOverrides): readonl
     shortcut,
     chosen: chosenKeys(shortcut, overrides),
   }));
-  const taken = new Set(changed.flatMap(({ chosen }) => (chosen ?? []).map(nameOf)));
+  const taken = new Set(changed.flatMap(({ chosen }) => (chosen ?? []).map(comparableFormOf)));
   return changed.map(({ shortcut, chosen }) => ({
     ...shortcut,
-    combinations: chosen ?? shortcut.combinations.filter((combination) => !taken.has(nameOf(combination))),
+    combinations:
+      chosen ?? shortcut.combinations.filter((combination) => !taken.has(comparableFormOf(combination))),
   }));
 }
 
@@ -30,11 +31,4 @@ function chosenKeys(
   if (override === undefined) return undefined;
   if (override.length === 0) return [];
   return formRefusalOf(override) ? undefined : [override];
-}
-
-function nameOf(combination: KeyCombination): string {
-  return combination
-    .map((key) => key.toLowerCase())
-    .sort()
-    .join('+');
 }

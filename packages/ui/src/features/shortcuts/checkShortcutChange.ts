@@ -109,7 +109,7 @@ function usedByRefusalOf(
 }
 
 /** Matches as the shortcut matcher does: any modifier order, any letter case, Shift ignored for symbols. */
-function comparableFormOf(combination: KeyCombination): string {
+export function comparableFormOf(combination: KeyCombination): string {
   const key = combination.at(-1) ?? '';
   const modifiers = MODIFIER_ORDER.filter(
     (modifier) => combination.includes(modifier) && !(modifier === 'shift' && isShiftProducedSymbol(key)),

@@ -44,6 +44,14 @@ describe('effectiveCommandShortcuts', () => {
     ]);
   });
 
+  it('a chosen symbol key is taken from a default that differs only by Shift', () => {
+    const shortcuts = effectiveCommandShortcuts({ toggleControlWheel: ['ctrl', 'shift', '/'] });
+    const ctrlSlash = keys('/', { ctrlKey: true });
+
+    expect(commandForShortcut(ctrlSlash, 'windows', shortcuts)).toEqual({ kind: 'toggleControlWheel' });
+    expect(shortcuts.find(({ command }) => command.kind === 'toggleEditingMode')?.combinations).toEqual([]);
+  });
+
   it('an empty override removes the shortcut', () => {
     const shortcuts = effectiveCommandShortcuts({ toggleControlWheel: [] });
 
