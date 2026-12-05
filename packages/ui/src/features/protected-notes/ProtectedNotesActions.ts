@@ -638,14 +638,8 @@ export class ProtectedNotesActions {
 
   /** Closes the section's tabs and drops whatever was rendered of them. */
   private async closeNotesOf(section: ShownSection): Promise<void> {
-    this.leaveContent();
-    this.notes = [];
-    this.search.forget();
-    this.pictureUrls.forget();
-    this.folderWarning = undefined;
-    this.isAskingToLock = false;
-    this.moves.forget();
-    this.moveOut.forget();
+    // Another section may be shown by now; what it shows is not this lock's to forget.
+    if (section.key === this.section?.key) this.forgetShownContent();
     const { session, hasUnsavedProtectedEdits, showNotice } = this.dependencies;
     if (hasUnsavedProtectedEdits()) showNotice('protectedNotes.lock.editsLost');
     const closingKeys = session
@@ -659,6 +653,17 @@ export class ProtectedNotesActions {
     const forgetting = this.forgettingRenders.then(() => forgetRendersOf(closingKeys));
     this.forgettingRenders = forgetting.catch(() => undefined);
     await forgetting;
+  }
+
+  private forgetShownContent(): void {
+    this.leaveContent();
+    this.notes = [];
+    this.search.forget();
+    this.pictureUrls.forget();
+    this.folderWarning = undefined;
+    this.isAskingToLock = false;
+    this.moves.forget();
+    this.moveOut.forget();
   }
 
   private async whileBusy(work: () => Promise<void>): Promise<void> {

@@ -18,6 +18,7 @@ import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerControlle
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'E:\\Journal';
 const PASSWORD = 'correct horse battery';
+const TRAVEL = 'E:\\Travel';
 
 async function startUnlockedWithBankDetails() {
   const protectedNotes = new InMemoryProtectedNotes();
@@ -341,5 +342,37 @@ describe('a read of the section that ends after it locked', () => {
 
     expect(snapshot().protectedNotes?.state).toBe('locked');
     expect(snapshot().protectedNotes?.notes).toEqual([]);
+  });
+});
+
+describe('a lock that ends after another workspace is shown', () => {
+  it('leaves what the other section shows as it is', async () => {
+    const { controller, protectedNotes, snapshot } = await startUnlockedWithBankDetails();
+    const lock = protectedNotes.lock.bind(protectedNotes);
+    let finishLock: (() => void) | undefined;
+    vi.spyOn(protectedNotes, 'lock').mockImplementationOnce(
+      (location) => new Promise<void>((resolve) => (finishLock = () => resolve(lock(location)))),
+    );
+    const locking = controller.execute({ kind: 'lockProtectedNotes' });
+    await vi.waitFor(() => expect(finishLock).toBeDefined());
+    await protectedNotes.setUp(TRAVEL, PASSWORD);
+    await protectedNotes.create(TRAVEL, { title: 'Passport', folder: '' });
+    await controller.execute({
+      kind: 'createWorkspace',
+      name: 'Travel',
+      kindId: 'notes',
+      notesLocationPath: TRAVEL,
+    });
+    await vi.waitFor(() =>
+      expect(snapshot().protectedNotes?.notes.map((note) => note.title)).toEqual(['Passport']),
+    );
+    controller.showNotice('notes.tree.saveFirst', { name: 'Passport' });
+
+    finishLock?.();
+    await locking;
+
+    expect(snapshot().protectedNotes?.state).toBe('unlocked');
+    expect(snapshot().protectedNotes?.notes.map((note) => note.title)).toEqual(['Passport']);
+    expect(snapshot().notice).toContain('Passport');
   });
 });
