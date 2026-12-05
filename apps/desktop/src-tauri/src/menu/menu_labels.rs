@@ -45,7 +45,7 @@ impl MenuLabels {
     pub fn label_with_shortcut(&self, key: &str, shortcut: &str) -> String {
         let label = self.label(key);
         if cfg!(windows) {
-            format!("{label}\t{shortcut}")
+            format!("{label}\t{}", without_access_keys(shortcut))
         } else {
             label
         }
@@ -65,6 +65,11 @@ impl MenuLabels {
     pub fn has(&self, key: &str) -> bool {
         self.0.contains_key(key)
     }
+}
+
+/// Windows menus treat `&` as an access-key marker, so a literal one is doubled.
+pub(super) fn without_access_keys(text: &str) -> String {
+    text.replace('&', "&&")
 }
 
 #[cfg(test)]
@@ -119,5 +124,13 @@ mod tests {
         let label = MenuLabels::english().label_with_shortcut("menu.file.closeTab", "Ctrl+W");
 
         assert_eq!(label, "Close Tab\tCtrl+W");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn shows_an_ampersand_in_the_shortcut_as_a_key_on_windows() {
+        let label = MenuLabels::english().label_with_shortcut("menu.file.closeTab", "Ctrl+Shift+&");
+
+        assert_eq!(label, "Close Tab\tCtrl+Shift+&&");
     }
 }

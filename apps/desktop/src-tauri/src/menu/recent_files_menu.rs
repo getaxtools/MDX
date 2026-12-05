@@ -2,6 +2,7 @@ use serde::Deserialize;
 use tauri::menu::{MenuItemBuilder, PredefinedMenuItem, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, State, Wry};
 
+use super::menu_labels::without_access_keys;
 use super::{MainMenu, MenuLabels};
 use crate::documents::DocumentError;
 use crate::storage::WorkspaceId;
@@ -127,11 +128,6 @@ pub fn recent_menu_entries(display_paths: &[String]) -> Vec<RecentMenuEntry> {
             label: without_access_keys(path),
         })
         .collect()
-}
-
-/// Windows menus treat `&` as an access-key marker, so a literal one is doubled.
-fn without_access_keys(label: &str) -> String {
-    label.replace('&', "&&")
 }
 
 #[cfg(test)]
