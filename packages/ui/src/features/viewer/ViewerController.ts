@@ -35,6 +35,7 @@ import {
   DocumentOpenError,
   hasFile,
   isProtectedNoteLocation,
+  isProtectedNoteKey,
   isUntitledLocation,
   type AppMenuPort,
   type JumpListPort,
@@ -2204,6 +2205,8 @@ export class ViewerController {
   }
 
   private handleSessionChange(): void {
+    // First, since steps below may publish on their own.
+    this.dropLeftProtectedNote();
     this.navigation.recordActiveDocument();
     this.followKindsPage();
     this.showSpecProjects();
@@ -2255,6 +2258,30 @@ export class ViewerController {
     this.pendingSave = setTimeout(() => void this.dependencies.session.save(), STATE_SAVE_DELAY_MS);
   }
 
+  /** A protected note whose tab is gone, as on a switch of workspace or a lock, is never published again. */
+  private dropLeftProtectedNote(): void {
+    const key = this.activeDocument?.canonicalKey;
+    if (key === undefined || !this.isLeftProtectedNote(key)) return;
+    this.activeDocument = undefined;
+    this.renderedDocument = undefined;
+    this.renderedText = undefined;
+  }
+
+  private isLeftProtectedNote(canonicalKey: string): boolean {
+    return (
+      isProtectedNoteKey(canonicalKey) &&
+      !this.dependencies.session.currentState().tabStrip.isOpen(canonicalKey)
+    );
+  }
+
+  private wasLeftWhileRead(document: OpenedDocument | undefined): boolean {
+    return document !== undefined && this.isLeftProtectedNote(document.location.canonicalKey);
+  }
+
+  private shownTextOf(document: OpenedDocument | undefined): string | undefined {
+    return document ? this.textShownFor(document) : undefined;
+  }
+
   /** Renders the active document again when it or its edited text changed. */
   private async refreshActiveDocument(): Promise<void> {
     const document = await this.loadActiveDocument();
@@ -2262,7 +2289,9 @@ export class ViewerController {
     if (document) await this.notesActions?.prepareRendering(document.location);
     const specPreparation = this.specPreparationFor(document);
     if (specPreparation) await specPreparation;
-    const text = document ? this.textShownFor(document) : undefined;
+    // Read before its tab went; the refresh that tab's removal started renders what is shown now.
+    if (this.wasLeftWhileRead(document)) return;
+    const text = this.shownTextOf(document);
     const shouldMarkSourceLines = this.isPreviewBesideEditor();
     const noteList = this.notesActions?.noteListVersion();
     const specRendering = this.specDocumentRenderings.version();

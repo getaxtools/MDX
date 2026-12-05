@@ -8,6 +8,7 @@ import {
   InMemoryNoteFiles,
   InMemoryNotesLocations,
   InMemoryProtectedNotes,
+  InMemorySpecProjects,
   InMemoryWorkspaceStore,
   ProtectedNotesError,
   protectedNoteLocation,
@@ -59,6 +60,7 @@ async function editingBankDetails() {
     notesLocations: new InMemoryNotesLocations(),
     noteFiles: new InMemoryNoteFiles(),
     protectedNotes,
+    specProjects: new InMemorySpecProjects(),
     attachments,
     objectUrls,
     now: () => PASTED_AT,
@@ -68,7 +70,7 @@ async function editingBankDetails() {
   await controller.start();
   session.updateWorkspaceKinds(() =>
     WorkspaceKindsState.fromSaved(
-      { enabledKindIds: ['markdownViewer', 'notes'], activeKindId: 'markdownViewer' },
+      { enabledKindIds: ['markdownViewer', 'notes', 'specViewer'], activeKindId: 'markdownViewer' },
       ALL_KINDS_BUILT,
     ),
   );
@@ -91,7 +93,16 @@ async function editingBankDetails() {
     (await protectedNotes.list(JOURNAL))
       .filter((summary) => summary.kind === 'attachment')
       .map((summary) => `${summary.folder}/${summary.title}`);
-  return { controller, protectedNotes, attachments, noteId, snapshot, sealedPictureNames, createdPictures };
+  return {
+    controller,
+    session,
+    protectedNotes,
+    attachments,
+    noteId,
+    snapshot,
+    sealedPictureNames,
+    createdPictures,
+  };
 }
 
 describe('pictures added to a protected note', () => {
@@ -231,4 +242,89 @@ describe('pictures added to a protected note', () => {
     expect(await sealedPictureNames()).toEqual([]);
     expect(attachments.saved).toEqual([]);
   });
+});
+
+describe('leaving a protected note by switching workspace', () => {
+  async function showingBankDetailsWithItsPicture() {
+    const opened = await editingBankDetails();
+    const { controller, snapshot } = opened;
+    const link = await controller.pastePicture(PNG_BYTES);
+    const canonicalKey = snapshot().activeDocument?.canonicalKey ?? '';
+    controller.updateEditedText(
+      canonicalKey,
+      `# Bank details
+
+${link ?? ''}`,
+    );
+    await controller.execute({ kind: 'saveDocument' });
+    return opened;
+  }
+
+  it.each([
+    ['a Spec viewer workspace is shown', { kind: 'createWorkspace', name: 'Specs', kindId: 'specViewer' }],
+    ['the section locks', { kind: 'lockProtectedNotes' }],
+  ] as const)('publishes nothing of the note once its tab is gone as %s', async (_when, command) => {
+    const { controller, session, snapshot } = await showingBankDetailsWithItsPicture();
+    await controller.execute({ kind: 'toggleEditing' });
+    await vi.waitFor(() => expect(snapshot().activeDocument?.html).toContain('src="blob:picture-1"'));
+    const shownWithoutTheTab: string[] = [];
+    controller.subscribe((published) => {
+      const tabs = session.currentState().tabStrip.tabs();
+      if (tabs.some((tab) => tab.location.canonicalKey.startsWith('protected:'))) return;
+      const { canonicalKey = '', html = '' } = published.activeDocument ?? {};
+      shownWithoutTheTab.push(`${canonicalKey} ${html}`);
+    });
+
+    await controller.execute(command);
+
+    expect(shownWithoutTheTab.length).toBeGreaterThan(0);
+    expect(shownWithoutTheTab.filter((shown) => /protected:|blob:picture|Bank details/.test(shown))).toEqual(
+      [],
+    );
+  });
+
+  it('renders nothing of the note when a read of it ends after the switch', async () => {
+    const { controller, session, snapshot } = await showingBankDetailsWithItsPicture();
+    await controller.execute({ kind: 'toggleEditing' });
+    await vi.waitFor(() => expect(snapshot().activeDocument?.html).toContain('src="blob:picture-1"'));
+    const otherId = session.workspaces()?.workspaces()[0]?.id ?? '';
+    const note = await session.loadActiveDocument();
+    let finishRead: () => void = () => undefined;
+    const read = vi
+      .spyOn(session, 'loadActiveDocument')
+      .mockImplementationOnce(() => new Promise((resolve) => (finishRead = () => resolve(note))));
+    await controller.execute({ kind: 'setTypography', typography: 'book' });
+    await controller.execute({ kind: 'switchWorkspace', workspaceId: otherId });
+    const shownAfter: string[] = [];
+    controller.subscribe((published) => shownAfter.push(published.activeDocument?.canonicalKey ?? ''));
+
+    finishRead();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(read).toHaveBeenCalled();
+    expect(shownAfter.filter((key) => key.startsWith('protected:'))).toEqual([]);
+    expect(snapshot().activeDocument?.canonicalKey.startsWith('protected:') ?? false).toBe(false);
+  });
+
+  it.each(['preview', 'editor'])(
+    'publishes nothing of the note once the other workspace is shown, from the %s',
+    async (leftFrom) => {
+      const { controller, session, snapshot } = await showingBankDetailsWithItsPicture();
+      if (leftFrom === 'preview') await controller.execute({ kind: 'toggleEditing' });
+      await vi.waitFor(() => expect(snapshot().activeDocument?.html).toContain('src="blob:picture-1"'));
+      const otherId = session.workspaces()?.workspaces()[0]?.id ?? '';
+      expect(otherId).not.toBe(session.shownWorkspace()?.id);
+      const shownThere: string[] = [];
+      controller.subscribe((published) => {
+        if (session.shownWorkspace()?.id !== otherId) return;
+        const { canonicalKey = '', html = '' } = published.activeDocument ?? {};
+        shownThere.push(`${canonicalKey} ${html}`);
+      });
+
+      await controller.execute({ kind: 'switchWorkspace', workspaceId: otherId });
+
+      expect(shownThere.length).toBeGreaterThan(0);
+      expect(shownThere.filter((shown) => /protected:|blob:picture|Bank details/.test(shown))).toEqual([]);
+    },
+  );
 });
