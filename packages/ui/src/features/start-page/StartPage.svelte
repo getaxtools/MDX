@@ -2,7 +2,7 @@
   import { DEFAULT_WORKSPACE_KIND_ID, NOTES_KIND_ID, type RecentFile, type WorkspaceKindId } from '@mdx/core';
   import type { MessageKey, Translator } from '@mdx/i18n';
   import { kindNameOf } from '../control-wheel/kindPresentation';
-  import { SAMPLE_IDS, SAMPLE_NAME_KEYS } from '../samples/sampleDocuments';
+  import { LISTED_SAMPLE_IDS, SAMPLE_NAME_KEYS } from '../samples/sampleDocuments';
   import { shortcutLabelFor } from '../shortcuts/commandShortcuts';
   import type { ViewerCommand } from '../viewer/viewerCommands';
   import type { RecentWorkspaceLink } from '../workspaces/recentWorkspaceLinks';
@@ -144,7 +144,7 @@
         <section aria-labelledby="start-page-samples">
           <h2 id="start-page-samples">{translator.translate('menu.help.samples')}</h2>
           <ul>
-            {#each SAMPLE_IDS as sample (sample)}
+            {#each LISTED_SAMPLE_IDS as sample (sample)}
               <li>
                 <button class="link-button" onclick={() => onCommand({ kind: 'openSample', sample })}>
                   {translator.translate(SAMPLE_NAME_KEYS[sample])}

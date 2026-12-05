@@ -39,6 +39,18 @@ describe('sample documents', () => {
     await mainWindow.waitForDocumentHeading('Extended syntax');
   });
 
+  it('shows the document styles sample in the chosen style until Undo', async () => {
+    await mainWindow.runCommandFromPalette('Open Sample: Document Styles (Book)', 'document styles book');
+    await mainWindow.waitForDocumentHeading('The garden through a year');
+    const article = app.page.locator('main article');
+    await expect.poll(() => article.getAttribute('data-typography')).toBe('book');
+    expect(await findAccessibilityViolations(app.page)).toEqual([]);
+
+    await app.page.getByRole('button', { name: 'Undo', exact: true }).click();
+
+    await expect.poll(() => article.getAttribute('data-typography')).toBe('github');
+  });
+
   it('shows the pictures a sample holds', async () => {
     await mainWindow.runCommandFromPalette('Open Sample: Markdown Basics');
     const picture = mainWindow.renderedElements('img[alt="A green square"]');

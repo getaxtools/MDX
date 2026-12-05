@@ -103,7 +103,7 @@ import {
   type UnsavedChangesChoice,
   type UnsavedChangesRequest,
 } from '../saving/DocumentSaving';
-import { loadSampleText, sampleDocumentName, type SampleId } from '../samples/sampleDocuments';
+import { SampleActions } from '../samples/SampleActions';
 import { shortcutLabelFor } from '../shortcuts/commandShortcuts';
 import { effectiveCommandShortcuts } from '../shortcuts/effectiveCommandShortcuts';
 import { REBINDABLE_COMMANDS } from '../shortcuts/rebindableCommands';
@@ -507,6 +507,7 @@ export class ViewerController {
   private readonly editingActions: EditingActions;
   private readonly editingModes: EditingModeActions;
   private readonly navigation: DocumentNavigation;
+  private readonly samples: SampleActions;
   private readonly documentAttachments: DocumentAttachments | undefined;
   private readonly injectionChecks: InjectionCheckActions;
   private sourceRangeRequest: SourceRangeRequest | undefined;
@@ -532,6 +533,7 @@ export class ViewerController {
       : undefined;
     this.explorerFolderActions = new ExplorerFolderActions(dependencies.session, dependencies.folders);
     this.navigation = new DocumentNavigation(dependencies.session, (path) => this.openDocument(path));
+    this.samples = this.createSampleActions(dependencies);
     this.folderRefresh = new FolderRefresh(dependencies.folderWatcher, () => {
       this.notesActions?.forgetNoteList();
       this.publish(this.composeSnapshot(this.snapshot.notice));
@@ -1528,6 +1530,16 @@ export class ViewerController {
     if (command.kind === 'updateNotesSettings') await this.showNotesIndex();
   }
 
+  private createSampleActions({ session, translator }: ViewerControllerDependencies): SampleActions {
+    return new SampleActions({
+      session,
+      translator,
+      closeDialog: () => (this.openDialog = undefined),
+      execute: (command) => this.execute(command),
+      showNotice: (key, values, actions) => this.showNotice(key, values, actions),
+    });
+  }
+
   private readonly commandHandlers: CommandHandlers = {
     openDocuments: async () => this.openDocuments(await this.dependencies.requests.pickDocuments()),
     openFolder: () => this.explorerFolderActions.openFolder(),
@@ -1552,7 +1564,11 @@ export class ViewerController {
     togglePreviewBesideEditor: () => this.togglePreviewBesideEditor(),
     showDocumentMode: ({ mode }) => this.showDocumentMode(mode),
     newDocument: () => this.openNewDocument(),
-    openSample: ({ sample }) => this.openSample(sample),
+    openSample: async ({ sample }) => {
+      await this.samples.open(sample);
+    },
+    openStyleSample: (command) => this.samples.openInStyle(command),
+    undoStyleSample: (command) => this.samples.undoStyle(command),
     goBack: () => this.navigation.goBack(),
     goForward: () => this.navigation.goForward(),
     copyPath: ({ path }) => this.copyPath(path),
@@ -2109,18 +2125,6 @@ export class ViewerController {
   private openNewDocument(): void {
     this.openAsNewDocument('');
     this.editingActions.startEditingActiveDocument();
-  }
-
-  /** Opens a bundled sample as a new document, shown in the preview. */
-  private async openSample(sample: SampleId): Promise<void> {
-    const { session, translator } = this.dependencies;
-    try {
-      const text = await loadSampleText(sample);
-      this.openDialog = undefined;
-      session.openUntitledDocument(text, () => sampleDocumentName(sample, translator), { isSample: true });
-    } catch {
-      this.showNotice('samples.openFailed');
-    }
   }
 
   /** Keeps a folder's listing current while it is shown; call the returned function when it is hidden. */

@@ -29,6 +29,9 @@ describe('commandForMenuItem', () => {
     ['openSample.markdownBasics', { kind: 'openSample', sample: 'markdownBasics' }],
     ['openSample.extendedSyntax', { kind: 'openSample', sample: 'extendedSyntax' }],
     ['openSample.math', { kind: 'openSample', sample: 'math' }],
+    ['openStyleSample.github', { kind: 'openStyleSample', typography: 'github' }],
+    ['openStyleSample.book', { kind: 'openStyleSample', typography: 'book' }],
+    ['openStyleSample.academic', { kind: 'openStyleSample', typography: 'academic' }],
     ['showSettings', { kind: 'showSettings' }],
     ['toggleControlWheel', { kind: 'toggleControlWheel' }],
   ])('maps the %s menu item to %o', (menuItemId, command) => {

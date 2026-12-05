@@ -11,7 +11,7 @@ import {
 import type { MessageKey, Translator } from '@mdx/i18n';
 import { kindNameOf } from '../control-wheel/kindPresentation';
 import { isFileArcCommand } from '../file-arc/fileArcCommands';
-import { SAMPLE_IDS, SAMPLE_NAME_KEYS } from '../samples/sampleDocuments';
+import { LISTED_SAMPLE_IDS, SAMPLE_NAME_KEYS } from '../samples/sampleDocuments';
 import { COMMAND_SHORTCUTS, type CommandShortcut } from '../shortcuts/commandShortcuts';
 import { describeCombination } from '../shortcuts/describeCombination';
 import type { ViewerCommand } from '../viewer/viewerCommands';
@@ -139,12 +139,21 @@ function menuCommands(shortcuts: PaletteContext['shortcuts'], translator: Transl
 }
 
 function sampleCommands(translator: Translator): PaletteCommand[] {
-  return SAMPLE_IDS.map((sample) => ({
-    command: { kind: 'openSample', sample },
-    label: translator.translate('samples.openCommand', {
-      name: translator.translate(SAMPLE_NAME_KEYS[sample]),
-    }),
-  }));
+  const entry = (command: ViewerCommand, name: string): PaletteCommand => ({
+    command,
+    label: translator.translate('samples.openCommand', { name }),
+  });
+  const named = LISTED_SAMPLE_IDS.map((sample) =>
+    entry({ kind: 'openSample', sample }, translator.translate(SAMPLE_NAME_KEYS[sample])),
+  );
+  const styled = TYPOGRAPHIES.map((typography) => {
+    const style = translator.translate(`menu.view.typography.${typography}`);
+    return entry(
+      { kind: 'openStyleSample', typography },
+      translator.translate('samples.styleName', { style }),
+    );
+  });
+  return [...named, ...styled];
 }
 
 function editingModeCommands(translator: Translator): PaletteCommand[] {

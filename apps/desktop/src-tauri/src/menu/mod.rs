@@ -296,6 +296,22 @@ const HELP_ITEMS: [CommandItem; 2] = [
 
 const SAMPLES_TITLE_KEY: &str = "menu.help.samples";
 
+/// Help > Samples ▸ Document Styles; each opens the same sample in one style.
+const STYLE_SAMPLES_TITLE_KEY: &str = "menu.help.samples.documentStyles";
+const STYLE_SAMPLE_ITEMS: [CommandItem; 3] = [
+    (
+        "openStyleSample.github",
+        "menu.view.typography.github",
+        None,
+    ),
+    ("openStyleSample.book", "menu.view.typography.book", None),
+    (
+        "openStyleSample.academic",
+        "menu.view.typography.academic",
+        None,
+    ),
+];
+
 /// Help > Samples; each id names the bundled sample the window opens.
 const SAMPLE_ITEMS: [CommandItem; 3] = [
     (
@@ -634,13 +650,24 @@ impl MainMenuBuilder<'_> {
 
     fn help_menu(&self) -> tauri::Result<Submenu<Wry>> {
         let [shortcuts, about] = HELP_ITEMS.map(|item| self.command_item(item));
-        let samples = SubmenuBuilder::new(self.app, self.labels.label(SAMPLES_TITLE_KEY));
-        let samples = self.with_items(samples, &SAMPLE_ITEMS)?.build()?;
+        let samples = self.samples_menu()?;
         SubmenuBuilder::new(self.app, self.labels.label("menu.help"))
             .item(&shortcuts?)
             .item(&samples)
             .separator()
             .item(&about?)
+            .build()
+    }
+
+    fn samples_menu(&self) -> tauri::Result<Submenu<Wry>> {
+        let styles = SubmenuBuilder::new(self.app, self.labels.label(STYLE_SAMPLES_TITLE_KEY));
+        let styles = self.with_items(styles, &STYLE_SAMPLE_ITEMS)?.build()?;
+        let [basics, extended, math] = SAMPLE_ITEMS.map(|item| self.command_item(item));
+        SubmenuBuilder::new(self.app, self.labels.label(SAMPLES_TITLE_KEY))
+            .item(&basics?)
+            .item(&extended?)
+            .item(&styles)
+            .item(&math?)
             .build()
     }
 
@@ -761,7 +788,8 @@ mod tests {
             .chain(&TAB_ARRANGE_ITEMS)
             .chain(&TAB_CLOSE_ITEMS)
             .chain(&HELP_ITEMS)
-            .chain(&SAMPLE_ITEMS);
+            .chain(&SAMPLE_ITEMS)
+            .chain(&STYLE_SAMPLE_ITEMS);
 
         for (_, label_key, _) in items {
             assert!(labels.has(label_key), "{label_key}");
@@ -771,6 +799,11 @@ mod tests {
     #[test]
     fn each_sample_item_opens_the_sample_it_is_named_after() {
         assert!(MenuLabels::english().has(SAMPLES_TITLE_KEY));
+        assert!(MenuLabels::english().has(STYLE_SAMPLES_TITLE_KEY));
+        for (id, label_key, _) in STYLE_SAMPLE_ITEMS {
+            let style = id.strip_prefix("openStyleSample.").unwrap();
+            assert_eq!(label_key, format!("menu.view.typography.{style}"));
+        }
         for (id, label_key, shortcut) in SAMPLE_ITEMS {
             let sample = id.strip_prefix("openSample.").unwrap();
             assert_eq!(label_key, format!("menu.help.samples.{sample}"));

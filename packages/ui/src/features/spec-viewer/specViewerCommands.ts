@@ -90,6 +90,7 @@ const EDITING_COMMAND_KINDS: ReadonlySet<string> = new Set([
   'showDocumentMode',
   'newDocument',
   'openSample',
+  'openStyleSample',
   'runEditorCommand',
   'insertSnippet',
   'changeOutlineSection',

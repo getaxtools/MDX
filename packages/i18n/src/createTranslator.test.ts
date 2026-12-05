@@ -5,6 +5,7 @@ const MESSAGE_KEY_FORMAT = /^[a-z][a-zA-Z]*(\.[a-z][a-zA-Z0-9]*)+$/;
 const SAMPLE_VALUES = {
   count: 2,
   number: 1,
+  style: 'Book',
   source: 'x^2',
   rows: 3,
   columns: 2,
