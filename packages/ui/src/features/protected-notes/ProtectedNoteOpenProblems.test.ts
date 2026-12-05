@@ -315,3 +315,31 @@ describe('creating a protected note while the section locks', () => {
     void locking;
   });
 });
+
+describe('a read of the section that ends after it locked', () => {
+  it('does not show the section unlocked or its titles again', async () => {
+    const { controller, protectedNotes, snapshot } = await startUnlockedWithBankDetails();
+    await controller.execute({ kind: 'lockProtectedNotes' });
+    const list = protectedNotes.list.bind(protectedNotes);
+    let finishListing: (() => void) | undefined;
+    vi.spyOn(protectedNotes, 'list').mockImplementationOnce(async (location) => {
+      const listed = await list(location);
+      await new Promise<void>((resolve) => (finishListing = resolve));
+      return listed;
+    });
+    const unlocking = controller.execute({
+      kind: 'unlockProtectedSection',
+      password: PASSWORD,
+      shouldRemember: false,
+    });
+    await vi.waitFor(() => expect(finishListing).toBeDefined());
+    await protectedNotes.lock(JOURNAL);
+    await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('locked'));
+
+    finishListing?.();
+    await unlocking;
+
+    expect(snapshot().protectedNotes?.state).toBe('locked');
+    expect(snapshot().protectedNotes?.notes).toEqual([]);
+  });
+});

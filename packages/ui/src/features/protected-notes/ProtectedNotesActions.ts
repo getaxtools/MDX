@@ -358,11 +358,13 @@ export class ProtectedNotesActions {
   /** A section that cannot be read stays unknown and is read again on the next change. */
   private async readSection(section: ShownSection): Promise<void> {
     this.readingKey = section.key;
+    const { lockCount } = this;
     try {
       await this.dependencies.whenWindowReported();
       const status = await this.dependencies.protectedNotes.status(section.path);
       const notes = status.isUnlocked ? await this.listNotes(section) : [];
-      if (this.section !== section) return;
+      // A lock meanwhile reads the section again, so an answer from before it is thrown away.
+      if (this.section !== section || lockCount !== this.lockCount) return;
       this.status = status;
       this.notes = notes;
       if (!status.isUnlocked) this.folderWarning = undefined;
