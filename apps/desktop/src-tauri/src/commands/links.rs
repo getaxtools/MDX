@@ -13,6 +13,7 @@ use crate::documents::{
     DocumentAccessList, DocumentError, DocumentLocation, canonical_key_of, is_markdown_path,
     locate_document, names_a_notes_app_folder,
 };
+use crate::notes_location::NOTES_APP_FOLDER;
 
 const MAX_LINK_CHARACTERS: usize = 4_096;
 const EXTERNAL_SCHEMES: [&str; 3] = ["http://", "https://", "mailto:"];
@@ -137,7 +138,9 @@ fn passes_through_a_notes_app_folder(path: &Path) -> bool {
         let Ok(link_target) = fs::read_link(&link) else {
             return true;
         };
-        if is_hop_between_network_places(&link, &link_target) {
+        if leads_where_the_app_folder_beside_it_leads(&link, &link_target)
+            || is_hop_between_network_places(&link, &link_target)
+        {
             return true;
         }
         walked = link.parent().unwrap_or(&link).join(link_target);
@@ -150,6 +153,13 @@ fn passes_through_a_notes_app_folder(path: &Path) -> bool {
 fn names_a_stream(path: &Path) -> bool {
     path.components()
         .any(|part| matches!(part, Component::Normal(name) if name.to_string_lossy().contains(':')))
+}
+
+/// An app folder that is itself a link, reached by its short name, shows neither by name nor once
+/// resolved. Its target gives it away.
+fn leads_where_the_app_folder_beside_it_leads(link: &Path, target: &Path) -> bool {
+    fs::read_link(link.with_file_name(NOTES_APP_FOLDER))
+        .is_ok_and(|app_folder_target| app_folder_target == target)
 }
 
 /// Windows does not follow a link on a share to another network place unless told to, so neither
@@ -1051,6 +1061,38 @@ mod tests {
             inspected_link(&intro, "locked/kept.md", &access),
             Err(DocumentError::AccessDenied)
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_short_name_of_a_notes_app_folder_that_is_itself_a_link() {
+        let (folder, intro, access) = folder_with_documents();
+        let store = tempfile::tempdir().unwrap();
+        fs::create_dir(store.path().join("trash")).unwrap();
+        fs::write(store.path().join("trash").join("old.md"), "# Old").unwrap();
+        crate::spec_projects::test_support::link_folder(
+            &folder.path().join(".mdx-notes"),
+            store.path(),
+        );
+        if !has_the_short_name_of_the_app_folder(folder.path()) {
+            return;
+        }
+        crate::spec_projects::test_support::link_folder(
+            &folder.path().join("guide").join("shortcut"),
+            &folder.path().join("MDX-NO~1"),
+        );
+
+        for href in [
+            "../MDX-NO~1/trash/old.md",
+            "../MDX-NO~1/trash/missing.md",
+            "shortcut/trash/old.md",
+        ] {
+            assert_eq!(
+                inspected_link(&intro, href, &access),
+                Err(DocumentError::AccessDenied),
+                "{href}"
+            );
+        }
     }
 
     #[test]
