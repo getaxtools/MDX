@@ -20,6 +20,7 @@
   import type { ExportRequest, LinkedHeadingRequest, SourceRangeRequest } from '../viewer/ViewerController';
   import { keepSourceRangeOutlined } from './outlineSourceRange';
   import { keepHiddenCharactersMarked } from '../prompt-injection/hiddenCharacterMarkers';
+  import { onNextPageInput } from './sections/onNextPageInput';
   import {
     clipboardHtmlOf,
     documentClipboardHtml,
@@ -364,15 +365,22 @@
     });
   }
 
+  let stopAwaitingInputAfterPrint: () => void = () => undefined;
+
+  function letPrintedSectionsGo() {
+    stopAwaitingInputAfterPrint();
+    sectionHost?.letFarSectionsGo();
+  }
+
   /** Printing shows every section, then the far-off ones leave the page again. */
   $effect(() => {
     const drawAll = () => sectionHost?.drawAll();
-    const returnToPlaceholders = () => sectionHost?.letFarSectionsGo();
     globalThis.addEventListener('beforeprint', drawAll);
-    globalThis.addEventListener('afterprint', returnToPlaceholders);
+    globalThis.addEventListener('afterprint', letPrintedSectionsGo);
     return () => {
+      stopAwaitingInputAfterPrint();
       globalThis.removeEventListener('beforeprint', drawAll);
-      globalThis.removeEventListener('afterprint', returnToPlaceholders);
+      globalThis.removeEventListener('afterprint', letPrintedSectionsGo);
     };
   });
 
@@ -384,10 +392,15 @@
   async function printWhenDrawn(): Promise<void> {
     const shown = document;
     if (!shown) return;
+    stopAwaitingInputAfterPrint();
     sectionHost?.drawAll();
     await sectionHost?.decorated();
     await renderingSettled();
-    if (isStillShowing(shown)) onPrint();
+    if (!isStillShowing(shown)) return;
+    onPrint();
+    // A print that never starts, with no dialog, sends no afterprint. A dialog keeps input from the
+    // page, so input that reaches the page means no print is still waiting to read it.
+    stopAwaitingInputAfterPrint = onNextPageInput(globalThis, letPrintedSectionsGo);
   }
 
   /** A selection that reaches across placeholders is copied from the document, not only the page. */
