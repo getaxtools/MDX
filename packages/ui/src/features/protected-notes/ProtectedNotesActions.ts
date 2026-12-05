@@ -586,11 +586,7 @@ export class ProtectedNotesActions {
       .saveBeforeLock(section.path)
       .catch(() => false);
     if (isEverythingSaved) {
-      // The app locks only a section the window shows, so one left meanwhile may be refused.
-      await this.lockNow(section).catch((error: unknown) => {
-        if (this.section?.key === section.key) throw error;
-        this.tellLeftUnlocked(section);
-      });
+      await this.lockAskedFor(section);
       return;
     }
     if (this.wasLockedOrLeftSince(lockCount)) {
@@ -610,7 +606,15 @@ export class ProtectedNotesActions {
     const { section } = this;
     if (!section || !this.isAskingToLock) return;
     this.isAskingToLock = false;
-    await this.lockNow(section);
+    await this.lockAskedFor(section);
+  }
+
+  /** The app locks only a section the window shows, so one left meanwhile may be refused. */
+  private async lockAskedFor(section: ShownSection): Promise<void> {
+    await this.lockNow(section).catch((error: unknown) => {
+      if (this.section?.key === section.key) throw error;
+      this.tellLeftUnlocked(section);
+    });
   }
 
   private cancelLock(): void {

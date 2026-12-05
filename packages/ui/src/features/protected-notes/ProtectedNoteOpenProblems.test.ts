@@ -415,6 +415,25 @@ describe('an answer that arrives after another workspace is shown', () => {
     expect(viewer.snapshot().notice).toContain('so they stay unlocked');
   });
 
+  it('says so too when a confirmed lock is refused because the section was left', async () => {
+    const viewer = await startUnlockedWithBankDetails();
+    vi.spyOn(viewer.protectedNotes, 'saveBeforeLock').mockResolvedValueOnce(false);
+    await viewer.controller.execute({ kind: 'lockProtectedNotes' });
+    let refuse: (() => void) | undefined;
+    vi.spyOn(viewer.protectedNotes, 'lock').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => (refuse = () => reject(new ProtectedNotesError('accessDenied')))),
+    );
+    const confirming = viewer.controller.execute({ kind: 'confirmProtectedLock' });
+    await vi.waitFor(() => expect(refuse).toBeDefined());
+    await showTravel(viewer);
+
+    refuse?.();
+    await confirming;
+
+    expect(viewer.snapshot().notice).toContain('so they stay unlocked');
+  });
+
   it('asks on the shown section nothing about locking the one that was left', async () => {
     const viewer = await startUnlockedWithBankDetails();
     let failSaving: (() => void) | undefined;
