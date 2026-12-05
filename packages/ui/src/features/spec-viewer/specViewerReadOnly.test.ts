@@ -65,6 +65,7 @@ describe('a Spec viewer workspace is read-only', () => {
 
   it.each([
     { kind: 'newDocument' as const },
+    { kind: 'openSample' as const, sample: 'math' as const },
     { kind: 'togglePreviewBesideEditor' as const },
     { kind: 'showDocumentMode' as const, mode: 'edit' as const },
   ])('refuses $kind', async (command) => {

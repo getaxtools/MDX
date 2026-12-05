@@ -58,7 +58,7 @@ export class DocumentSaving {
 
   async saveActive(): Promise<void> {
     const location = this.session.currentState().tabStrip.activeTab()?.location;
-    if (location && this.isUnsaved(location)) await this.save(location);
+    if (location && (this.isUnsaved(location) || this.isSample(location))) await this.save(location);
   }
 
   /** A protected note is never saved as a plain file this way. */
@@ -205,11 +205,16 @@ export class DocumentSaving {
     this.session.updateTabs((tabStrip) => applyTabCommand(tabStrip, command));
   }
 
-  /** A new document counts once it has text, so closing an empty one does not ask to save it. */
+  /** A new document counts once it has text, so closing an empty one or an unedited sample asks nothing. */
   private isUnsaved(location: DocumentLocation): boolean {
     const { canonicalKey } = location;
     if (this.editing.hasUnsavedChanges(canonicalKey)) return true;
-    return isUntitledLocation(location) && (this.session.openedDocument(canonicalKey)?.text ?? '') !== '';
+    if (!isUntitledLocation(location) || this.isSample(location)) return false;
+    return (this.session.openedDocument(canonicalKey)?.text ?? '') !== '';
+  }
+
+  private isSample({ canonicalKey }: DocumentLocation): boolean {
+    return this.session.openedDocument(canonicalKey)?.isSample === true;
   }
 
   private openLocation(canonicalKey: string): DocumentLocation | undefined {

@@ -13,6 +13,8 @@ export interface OpenedDocument {
   readonly hasDecodingErrors?: boolean;
   readonly lineEnding: LineEnding;
   readonly modifiedAtMs: number;
+  /** A bundled sample not saved yet, which can be had again, so closing it unedited asks nothing. */
+  readonly isSample?: boolean;
 }
 
 /** What Save As writes: a copy of an open document, or the text of a document not saved yet. */

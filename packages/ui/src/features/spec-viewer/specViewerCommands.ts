@@ -89,6 +89,7 @@ const EDITING_COMMAND_KINDS: ReadonlySet<string> = new Set([
   'togglePreviewBesideEditor',
   'showDocumentMode',
   'newDocument',
+  'openSample',
   'runEditorCommand',
   'insertSnippet',
   'changeOutlineSection',

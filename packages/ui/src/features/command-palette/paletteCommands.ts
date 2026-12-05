@@ -11,6 +11,7 @@ import {
 import type { MessageKey, Translator } from '@mdx/i18n';
 import { kindNameOf } from '../control-wheel/kindPresentation';
 import { isFileArcCommand } from '../file-arc/fileArcCommands';
+import { SAMPLE_IDS, SAMPLE_NAME_KEYS } from '../samples/sampleDocuments';
 import { COMMAND_SHORTCUTS, type CommandShortcut } from '../shortcuts/commandShortcuts';
 import { describeCombination } from '../shortcuts/describeCombination';
 import type { ViewerCommand } from '../viewer/viewerCommands';
@@ -110,6 +111,7 @@ export function paletteCommands(
     ...(workspaces ? workspaceCommands(workspaces, workspaceKinds, translator) : []),
     ...(isNotesWorkspace ? notesCommands(translator) : []),
     ...(hasDocument ? documentCommands(translator) : []),
+    ...sampleCommands(translator),
     ...snippetCommands(snippets, translator),
     ...themeCommands(translator),
     ...readingWidthCommands(translator),
@@ -134,6 +136,15 @@ function menuCommands(shortcuts: PaletteContext['shortcuts'], translator: Transl
     label: translator.translate(actionKey),
   }));
   return [...withShortcuts, ...withoutShortcuts];
+}
+
+function sampleCommands(translator: Translator): PaletteCommand[] {
+  return SAMPLE_IDS.map((sample) => ({
+    command: { kind: 'openSample', sample },
+    label: translator.translate('samples.openCommand', {
+      name: translator.translate(SAMPLE_NAME_KEYS[sample]),
+    }),
+  }));
 }
 
 function editingModeCommands(translator: Translator): PaletteCommand[] {

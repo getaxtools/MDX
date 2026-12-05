@@ -388,7 +388,11 @@ export class ViewerSession {
   }
 
   /** Opens text that has no file yet, such as a converted table, in a new tab named by `nameFor`. */
-  openUntitledDocument(text: string, nameFor: (number: number) => string): OpenedDocument {
+  openUntitledDocument(
+    text: string,
+    nameFor: (number: number) => string,
+    { isSample = false } = {},
+  ): OpenedDocument {
     this.untitledCount += 1;
     const document: OpenedDocument = {
       location: untitledLocation(this.untitledCount, nameFor(this.untitledCount)),
@@ -397,6 +401,7 @@ export class ViewerSession {
       hasByteOrderMark: false,
       lineEnding: text.includes('\r\n') ? 'crlf' : 'lf',
       modifiedAtMs: this.dependencies.now(),
+      ...(isSample ? { isSample } : {}),
     };
     this.untitledDocuments.set(document.location.canonicalKey, document);
     this.replaceState({ ...this.state, tabStrip: this.state.tabStrip.openOrFocus(document.location) });

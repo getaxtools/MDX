@@ -1,5 +1,6 @@
 import { READING_WIDTHS, THEME_PREFERENCES, TYPOGRAPHIES, EDITING_MODES } from '@mdx/core';
 import { DETECT_ENCODING_ITEM, isReopenEncoding } from '../encodings/reopenEncodings';
+import type { SampleCommand } from '../samples/sampleCommands';
 import type { ExportFormat, TextSearchOptions } from '@mdx/platform';
 import type { WorkspaceKindCommand } from '../control-wheel/workspaceKindCommands';
 import type { EditingCommand } from '../editing/editingCommands';
@@ -31,6 +32,7 @@ export type ViewerCommand =
   | FavouritesFileCommand
   | FolderTreeCommand
   | EditingCommand
+  | SampleCommand
   | ExplorerActionCommand
   | RemoveExplorerFolderCommand
   | RecentFileCommand

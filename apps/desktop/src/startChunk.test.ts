@@ -16,6 +16,7 @@ const LAZY_CODE = [
   /^@lezer\//,
   /^mathlive$/,
   /^mathml-to-latex$/,
+  /^packages\/ui\/src\/features\/samples\/.*\.md\?raw$/,
 ];
 const MODULE_EXTENSIONS = ['', '.ts', '.svelte', '.js', '/index.ts'];
 /** `import x from 'y'`, `export { x } from 'y'` and `import 'y'`, leaving out type-only imports. */

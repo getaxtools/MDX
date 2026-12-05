@@ -103,6 +103,7 @@ import {
   type UnsavedChangesChoice,
   type UnsavedChangesRequest,
 } from '../saving/DocumentSaving';
+import { loadSampleText, sampleDocumentName, type SampleId } from '../samples/sampleDocuments';
 import { shortcutLabelFor } from '../shortcuts/commandShortcuts';
 import { effectiveCommandShortcuts } from '../shortcuts/effectiveCommandShortcuts';
 import { REBINDABLE_COMMANDS } from '../shortcuts/rebindableCommands';
@@ -1551,6 +1552,7 @@ export class ViewerController {
     togglePreviewBesideEditor: () => this.togglePreviewBesideEditor(),
     showDocumentMode: ({ mode }) => this.showDocumentMode(mode),
     newDocument: () => this.openNewDocument(),
+    openSample: ({ sample }) => this.openSample(sample),
     goBack: () => this.navigation.goBack(),
     goForward: () => this.navigation.goForward(),
     copyPath: ({ path }) => this.copyPath(path),
@@ -2107,6 +2109,18 @@ export class ViewerController {
   private openNewDocument(): void {
     this.openAsNewDocument('');
     this.editingActions.startEditingActiveDocument();
+  }
+
+  /** Opens a bundled sample as a new document, shown in the preview. */
+  private async openSample(sample: SampleId): Promise<void> {
+    const { session, translator } = this.dependencies;
+    try {
+      const text = await loadSampleText(sample);
+      this.openDialog = undefined;
+      session.openUntitledDocument(text, () => sampleDocumentName(sample, translator), { isSample: true });
+    } catch {
+      this.showNotice('samples.openFailed');
+    }
   }
 
   /** Keeps a folder's listing current while it is shown; call the returned function when it is hidden. */
