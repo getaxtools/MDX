@@ -30,6 +30,15 @@ describe('sample documents', () => {
     expect(await app.page.getByRole('alertdialog').count()).toBe(0);
   });
 
+  it('opens a sample from the start page', async () => {
+    const samples = app.page.getByRole('region', { name: 'Samples' });
+    expect(await findAccessibilityViolations(app.page)).toEqual([]);
+
+    await samples.getByRole('button', { name: 'Extended Syntax' }).click();
+
+    await mainWindow.waitForDocumentHeading('Extended syntax');
+  });
+
   it('shows the pictures a sample holds', async () => {
     await mainWindow.runCommandFromPalette('Open Sample: Markdown Basics');
     const picture = mainWindow.renderedElements('img[alt="A green square"]');

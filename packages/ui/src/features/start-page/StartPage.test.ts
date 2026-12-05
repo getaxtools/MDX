@@ -52,6 +52,19 @@ describe('StartPage', () => {
     expect(onCommand).toHaveBeenCalledWith({ kind: 'switchWorkspace', workspaceId: 'reading' });
   });
 
+  it.each([
+    ['Markdown Basics', 'markdownBasics'],
+    ['Extended Syntax', 'extendedSyntax'],
+    ['Math', 'math'],
+  ])('opens the %s sample from the start page', async (name, sample) => {
+    const { onCommand } = renderStartPage();
+
+    const samples = screen.getByRole('region', { name: 'Samples' });
+    await userEvent.click(within(samples).getByRole('button', { name }));
+
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'openSample', sample });
+  });
+
   it('has no Workspaces section without other workspaces', () => {
     renderStartPage();
 
@@ -76,6 +89,7 @@ describe('StartPage', () => {
     expect(screen.getByRole('button', { name: 'Guide.md' })).toBeTruthy();
     expect(screen.queryByText(/is not built yet/)).toBeNull();
     expect(onCommand).toHaveBeenCalledWith({ kind: 'showNoteTrash' });
+    expect(screen.queryByRole('region', { name: 'Samples' })).toBeNull();
   });
 
   it('shows the not-built-yet text for a previewed kind', () => {

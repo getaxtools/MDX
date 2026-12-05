@@ -294,6 +294,23 @@ const HELP_ITEMS: [CommandItem; 2] = [
     ("showAbout", "menu.help.about", None),
 ];
 
+const SAMPLES_TITLE_KEY: &str = "menu.help.samples";
+
+/// Help > Samples; each id names the bundled sample the window opens.
+const SAMPLE_ITEMS: [CommandItem; 3] = [
+    (
+        "openSample.markdownBasics",
+        "menu.help.samples.markdownBasics",
+        None,
+    ),
+    (
+        "openSample.extendedSyntax",
+        "menu.help.samples.extendedSyntax",
+        None,
+    ),
+    ("openSample.math", "menu.help.samples.math", None),
+];
+
 const MAX_TRANSLATED_LABELS: usize = 5_000;
 const MAX_TRANSLATED_LABEL_CHARACTERS: usize = 1_000;
 
@@ -617,8 +634,11 @@ impl MainMenuBuilder<'_> {
 
     fn help_menu(&self) -> tauri::Result<Submenu<Wry>> {
         let [shortcuts, about] = HELP_ITEMS.map(|item| self.command_item(item));
+        let samples = SubmenuBuilder::new(self.app, self.labels.label(SAMPLES_TITLE_KEY));
+        let samples = self.with_items(samples, &SAMPLE_ITEMS)?.build()?;
         SubmenuBuilder::new(self.app, self.labels.label("menu.help"))
             .item(&shortcuts?)
+            .item(&samples)
             .separator()
             .item(&about?)
             .build()
@@ -740,10 +760,21 @@ mod tests {
             .chain(&TAB_SWITCH_ITEMS)
             .chain(&TAB_ARRANGE_ITEMS)
             .chain(&TAB_CLOSE_ITEMS)
-            .chain(&HELP_ITEMS);
+            .chain(&HELP_ITEMS)
+            .chain(&SAMPLE_ITEMS);
 
         for (_, label_key, _) in items {
             assert!(labels.has(label_key), "{label_key}");
+        }
+    }
+
+    #[test]
+    fn each_sample_item_opens_the_sample_it_is_named_after() {
+        assert!(MenuLabels::english().has(SAMPLES_TITLE_KEY));
+        for (id, label_key, shortcut) in SAMPLE_ITEMS {
+            let sample = id.strip_prefix("openSample.").unwrap();
+            assert_eq!(label_key, format!("menu.help.samples.{sample}"));
+            assert_eq!(shortcut, None);
         }
     }
 

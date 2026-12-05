@@ -26,6 +26,9 @@ describe('commandForMenuItem', () => {
     ['togglePinActiveTab', { kind: 'togglePinActiveTab' }],
     ['closeInactiveTabs', { kind: 'closeInactiveTabs' }],
     ['showAbout', { kind: 'showAbout' }],
+    ['openSample.markdownBasics', { kind: 'openSample', sample: 'markdownBasics' }],
+    ['openSample.extendedSyntax', { kind: 'openSample', sample: 'extendedSyntax' }],
+    ['openSample.math', { kind: 'openSample', sample: 'math' }],
     ['showSettings', { kind: 'showSettings' }],
     ['toggleControlWheel', { kind: 'toggleControlWheel' }],
   ])('maps the %s menu item to %o', (menuItemId, command) => {
