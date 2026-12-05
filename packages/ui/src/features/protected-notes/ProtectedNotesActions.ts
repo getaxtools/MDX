@@ -399,11 +399,21 @@ export class ProtectedNotesActions {
       try {
         const { recoveryKey } = await this.dependencies.protectedNotes.setUp(section.path, password);
         this.unconfirmedRecoveryKeys.set(section.key, recoveryKey);
-        this.status = { isSetUp: true, isUnlocked: true, canUnlockOnThisPc: false, isReencrypting: false };
+        await this.readNewSection(section);
       } catch (error) {
         this.setUpProblem = problemOf(error, SET_UP_PROBLEMS, 'protectedNotes.setUp.failed');
       }
     });
+  }
+
+  /** Every section may have locked during the set-up, so it counts as locked until it says otherwise. */
+  private async readNewSection({ key }: ShownSection): Promise<void> {
+    // Left and shown again meanwhile, the section is a new object that may have been read too early.
+    const shown = this.section;
+    if (shown?.key !== key) return;
+    this.status = { isSetUp: true, isUnlocked: false, canUnlockOnThisPc: false, isReencrypting: false };
+    await this.readSection(shown);
+    this.offerUnconfirmedRecoveryKey();
   }
 
   /** The user typed the end of the recovery key back, so it is never shown again. */

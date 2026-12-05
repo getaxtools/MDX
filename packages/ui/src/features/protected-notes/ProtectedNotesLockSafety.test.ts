@@ -292,3 +292,88 @@ describe('a recovery key not confirmed yet', () => {
     expect(snapshot().openDialog).toBe('protectedSetUp');
   });
 });
+
+/** A section every lock reached while it was being set up: the folder is set up and stays locked. */
+class LockedWhileSettingUp extends InMemoryProtectedNotes {
+  private isKeptLocked = false;
+  isStatusUnreadable = false;
+
+  override async setUp(location: string, password: string) {
+    const answer = await super.setUp(location, password);
+    this.isKeptLocked = true;
+    return answer;
+  }
+
+  override async unlock(location: string, password: string, shouldRemember: boolean) {
+    this.isKeptLocked = false;
+    return super.unlock(location, password, shouldRemember);
+  }
+
+  override async status(location: string) {
+    const status = await super.status(location);
+    if (!status.isSetUp) return status;
+    if (this.isStatusUnreadable) throw new Error('the folder cannot be read');
+    return this.isKeptLocked ? { ...status, isUnlocked: false } : status;
+  }
+}
+
+describe('a set-up that every section locked during', () => {
+  async function setUpDuringALock(protectedNotes = new LockedWhileSettingUp()) {
+    const opened = await openWindow(protectedNotes);
+    await opened.controller.execute({ kind: 'showProtectedSetUp' });
+    await opened.controller.execute({ kind: 'setUpProtectedSection', password: PASSWORD });
+    return opened;
+  }
+
+  it('shows the section locked and keeps the recovery key covered until it is unlocked', async () => {
+    const { controller, snapshot } = await setUpDuringALock();
+
+    expect(snapshot().protectedNotes).toMatchObject({ state: 'locked', isRecoveryKeyCovered: true });
+    expect(snapshot().protectedNotes?.recoveryKey).toBeUndefined();
+    await controller.execute({ kind: 'unlockProtectedSection', password: PASSWORD, shouldRemember: false });
+
+    expect(snapshot().protectedNotes?.recoveryKey).toBeDefined();
+  });
+
+  it('shows the section locked when its state cannot be read after the set-up', async () => {
+    const protectedNotes = new LockedWhileSettingUp();
+    protectedNotes.isStatusUnreadable = true;
+
+    const { snapshot } = await setUpDuringALock(protectedNotes);
+
+    expect(snapshot().protectedNotes).toMatchObject({ state: 'locked', isRecoveryKeyCovered: true });
+    expect(snapshot().protectedNotes?.recoveryKey).toBeUndefined();
+  });
+});
+
+/** A set-up that writes the folder only once the test lets it. */
+class SetUpOnRelease extends InMemoryProtectedNotes {
+  release: () => void = () => undefined;
+
+  override async setUp(location: string, password: string) {
+    await new Promise<void>((resolve) => (this.release = resolve));
+    return super.setUp(location, password);
+  }
+}
+
+describe('a set-up whose workspace was left and shown again', () => {
+  it('shows the section set up with its recovery key once the set-up ends', async () => {
+    const protectedNotes = new SetUpOnRelease();
+    const { controller, snapshot } = await openWindow(protectedNotes);
+    const journalId = snapshot()
+      .workspaces?.registry.workspaces()
+      .find((workspace) => workspace.name === 'Journal')?.id;
+    await controller.execute({ kind: 'showProtectedSetUp' });
+    const settingUp = controller.execute({ kind: 'setUpProtectedSection', password: PASSWORD });
+    await controller.execute({ kind: 'createWorkspace', name: 'Docs', kindId: 'markdownViewer' });
+    await vi.waitFor(() => expect(snapshot().protectedNotes).toBeUndefined());
+    await controller.execute({ kind: 'switchWorkspace', workspaceId: journalId ?? '' });
+    await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('notSetUp'));
+
+    protectedNotes.release();
+    await settingUp;
+
+    expect(snapshot().protectedNotes?.state).toBe('unlocked');
+    expect(snapshot().protectedNotes?.recoveryKey).toBeDefined();
+  });
+});
