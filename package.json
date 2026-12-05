@@ -22,11 +22,13 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:ui": "vitest run --config tests/e2e/vitest.desktop.config.ts",
+    "test:web": "vitest run --config tests/e2e/vitest.web.config.ts",
     "lint": "eslint . && prettier --check . && node scripts/check-source-hygiene.mjs && node scripts/check-ui-text.mjs",
     "typecheck": "tsc -p tsconfig.json && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "fmt": "prettier --write ."
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
     "@axe-core/webdriverio": "4.14.0",
     "@eslint/js": "10.0.1",
     "@mdx/core": "workspace:*",
@@ -46,6 +48,7 @@
     "fast-check": "4.10.2",
     "happy-dom": "21.0.4",
     "jsdom": "31.0.0",
+    "playwright-core": "1.65.1",
     "prettier": "3.9.10",
     "prettier-plugin-svelte": "4.1.1",
     "svelte": "5.57.3",

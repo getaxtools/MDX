@@ -13,14 +13,22 @@ import {
   type OutlineEnvironment,
 } from './plugins/headingAnchorsPlugin';
 import { alertsPlugin, ENGLISH_ALERT_TITLES, type AlertTitles } from './plugins/alertsPlugin';
-import { wikiLinksPlugin, type NotesRendering } from './plugins/wikiLinksPlugin';
+import { wikiLinksPlugin, type NotesEnvironment, type NotesRendering } from './plugins/wikiLinksPlugin';
 import { footnotesPlugin } from './plugins/footnotesPlugin';
 import { mathPlugin } from './plugins/mathPlugin';
 import { sourceLinesPlugin, type SourceLinesEnvironment } from './plugins/sourceLinesPlugin';
 import { taskListPlugin } from './plugins/taskListPlugin';
 import {
+  specStructurePlugin,
+  type SpecStructureEnvironment,
+  type SpecStructureRendering,
+} from './plugins/specStructurePlugin';
+import { specCrossLinksPlugin } from './plugins/specCrossLinksPlugin';
+import { createSectionedDocument, type SectionedDocument } from './sections/createSectionedDocument';
+import {
   createHtmlSanitizer,
   type BrowserWindow,
+  type HtmlSanitizer,
   type ResourceUrlResolver,
 } from './sanitize/createHtmlSanitizer';
 
@@ -44,10 +52,19 @@ export interface RenderOptions {
   readonly resolveResourceUrl?: ResourceUrlResolver;
   /** Marks blocks with the source line they start on, so a preview can scroll with the editor. */
   readonly includeSourceLines?: boolean;
+  /** Wiki-links and tags for this note; replaces the renderer-wide resolution. */
+  readonly notes?: NotesRendering;
+  /** Marks requirements, scenarios and delta sections, for the documents of a spec project. */
+  readonly specStructure?: SpecStructureRendering;
 }
 
 export interface MarkdownRenderer {
   render(source: string, options?: RenderOptions): RenderedDocument;
+  /**
+   * The same rendering in sections of about `sectionLength` characters of source, each sanitized
+   * when its HTML is first asked for; joined in order they give the HTML of `render`.
+   */
+  renderSections(source: string, sectionLength: number, options?: RenderOptions): SectionedDocument;
   /** The headings of a text, without rendering or sanitizing it, for an outline that follows typing. */
   outlineOf(source: string): readonly OutlineEntry[];
 }
@@ -58,27 +75,29 @@ export function createMarkdownRenderer({
   alertTitles = ENGLISH_ALERT_TITLES,
   notes,
 }: MarkdownRendererOptions): MarkdownRenderer {
-  const markdown = createMarkdownParser(alertTitles);
-  if (notes) markdown.use(wikiLinksPlugin, notes);
-  const sanitizeHtml = createHtmlSanitizer(window);
+  const markdown = createMarkdownParser(alertTitles).use(wikiLinksPlugin, notes);
+  const parse = createDocumentParser({
+    markdown,
+    sanitizeHtml: createHtmlSanitizer(window),
+    resolveResourceUrl,
+  });
 
   return {
     render(source, options = {}) {
-      const { frontMatter, body } = splitFrontMatter(source);
-      const environment: CountedOutlineEnvironment & SourceLinesEnvironment = outlineEnvironmentFor(
-        source,
-        body,
-      );
-      const shouldMarkSourceLines = options.includeSourceLines === true;
-      if (shouldMarkSourceLines) environment.sourceLineOffset = environment.outlineLineOffset;
-      const html = sanitizeHtml(
-        markdown.render(body, environment),
-        options.resolveResourceUrl ?? resolveResourceUrl,
-        { keepSourceLines: shouldMarkSourceLines },
-      );
+      const { frontMatter, environment, tokens, sanitize } = parse(source, options);
+      const html = sanitize(markdown.renderer.render(tokens, markdown.options, environment));
       return frontMatter === undefined
         ? { html, outline: environment.outline }
         : { html, outline: environment.outline, frontMatter };
+    },
+    renderSections(source, sectionLength, options = {}) {
+      const { frontMatter, body, environment, tokens, sanitize } = parse(source, options);
+      return createSectionedDocument({
+        markdown,
+        parsed: { body, tokens, environment, frontMatter },
+        sectionLength,
+        sanitize,
+      });
     },
     outlineOf(source) {
       const { body } = splitFrontMatter(source);
@@ -91,7 +110,37 @@ export function createMarkdownRenderer({
 
 type CountedOutlineEnvironment = OutlineEnvironment & { outlineLineOffset: number };
 
-function createMarkdownParser(alertTitles: AlertTitles): MarkdownParser {
+type RenderEnvironment = CountedOutlineEnvironment &
+  SourceLinesEnvironment &
+  NotesEnvironment &
+  SpecStructureEnvironment;
+
+interface DocumentParserParts {
+  readonly markdown: MarkdownParser;
+  readonly sanitizeHtml: HtmlSanitizer;
+  readonly resolveResourceUrl: ResourceUrlResolver | undefined;
+}
+
+/** Parses a document once, with the sanitizing that its HTML, whole or in sections, goes through. */
+function createDocumentParser({ markdown, sanitizeHtml, resolveResourceUrl }: DocumentParserParts) {
+  return (source: string, options: RenderOptions) => {
+    const { frontMatter, body } = splitFrontMatter(source);
+    const environment: RenderEnvironment = outlineEnvironmentFor(source, body);
+    if (options.notes) environment.notes = options.notes;
+    if (options.specStructure) environment.specStructure = options.specStructure;
+    const shouldKeepSourceLines = options.includeSourceLines === true;
+    if (shouldKeepSourceLines) environment.sourceLineOffset = environment.outlineLineOffset;
+    const tokens = markdown.parse(body, environment);
+    const sanitize = (html: string, continuesBody = false) =>
+      sanitizeHtml(html, options.resolveResourceUrl ?? resolveResourceUrl, {
+        keepSourceLines: shouldKeepSourceLines,
+        continuesBody,
+      });
+    return { frontMatter, body, environment, tokens, sanitize };
+  };
+}
+
+export function createMarkdownParser(alertTitles: AlertTitles): MarkdownParser {
   return (
     new MarkdownIt({ html: true, linkify: true, typographer: false })
       .use(footnotesPlugin)
@@ -106,6 +155,8 @@ function createMarkdownParser(alertTitles: AlertTitles): MarkdownParser {
       .use(taskListPlugin)
       .use(mathPlugin)
       .use(headingAnchorsPlugin)
+      .use(specStructurePlugin)
+      .use(specCrossLinksPlugin)
       .use(sourceLinesPlugin)
   );
 }

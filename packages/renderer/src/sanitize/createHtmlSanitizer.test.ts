@@ -63,4 +63,10 @@ describe('createHtmlSanitizer', () => {
     );
     expect(sanitize(html)).toBe('<p>a</p><p>b</p>');
   });
+
+  it('gives no html for markup that puts a frameset in place of the body', () => {
+    const sanitize = createHtmlSanitizer(window);
+
+    expect(sanitize('<frameset><frame src="a.html"></frameset><p>text</p>')).toBe('');
+  });
 });

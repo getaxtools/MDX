@@ -244,6 +244,11 @@
     font-weight: 700;
   }
 
+  /* The accent on the selected tint falls below 4.5:1 in the dark, Nord and Solarized Dark themes; the bold weight still marks the match. */
+  li.active mark {
+    color: var(--color-text);
+  }
+
   .detail {
     flex: 1;
     min-width: 0;
@@ -271,6 +276,26 @@
     margin: 0;
     padding: var(--space-2) var(--space-3);
     color: var(--color-text-secondary);
+  }
+
+  @media (forced-colors: active) {
+    li.active {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    li.active mark,
+    li.active .detail {
+      color: HighlightText;
+    }
+
+    li.active kbd {
+      border-color: HighlightText;
+      background: Highlight;
+      box-shadow: none;
+      color: HighlightText;
+    }
   }
 
   @keyframes fade-in {

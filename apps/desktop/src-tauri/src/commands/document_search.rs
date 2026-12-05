@@ -163,6 +163,53 @@ mod tests {
     }
 
     #[test]
+    fn find_in_the_notes_folder_lists_no_protected_file() {
+        let (folder, access) = granted_folder();
+        let section = folder
+            .path()
+            .join(".mdx-notes")
+            .join("protected")
+            .join("notes");
+        fs::create_dir_all(&section).unwrap();
+        fs::write(
+            section.join("4f1c0a2e9b7d4c3a8e6f5d4c3b2a1f0e.mdxp"),
+            "sealed",
+        )
+        .unwrap();
+        fs::write(section.join("Bank details.md"), "4821").unwrap();
+        fs::write(folder.path().join("Plan.md"), "#").unwrap();
+
+        let documents = documents_in_folders(&[display_path_of(&folder)], &access);
+
+        assert_eq!(names_of(&documents), vec!["Plan.md"]);
+    }
+
+    #[test]
+    fn find_in_a_folder_inside_the_notes_app_folder_lists_nothing_from_it() {
+        let (folder, access) = granted_folder();
+        let app_folder = folder.path().join(".mdx-notes");
+        let section = app_folder.join("protected").join("notes");
+        let trash_entry = app_folder.join("trash").join("entry-1");
+        fs::create_dir_all(&section).unwrap();
+        fs::create_dir_all(&trash_entry).unwrap();
+        fs::write(section.join("Bank details.md"), "4821").unwrap();
+        fs::write(trash_entry.join("Deleted plan.md"), "#").unwrap();
+        fs::write(folder.path().join("Plan.md"), "#").unwrap();
+        let chosen_folders = [
+            folder.path().to_path_buf(),
+            app_folder,
+            section.join(".."),
+            section,
+            trash_entry,
+        ]
+        .map(|path| path.to_string_lossy().into_owned());
+
+        let documents = documents_in_folders(&chosen_folders, &access);
+
+        assert_eq!(names_of(&documents), vec!["Plan.md"]);
+    }
+
+    #[test]
     fn skips_hidden_folders() {
         let (folder, access) = granted_folder();
         fs::create_dir(folder.path().join(".git")).unwrap();

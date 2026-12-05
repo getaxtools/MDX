@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { applyViewCommand, isViewCommand } from '../view/viewCommands';
 import {
   SETTING_DEFINITIONS,
-  matchesQuery,
+  descriptionKeyOf,
   matchingSettings,
   type SettingDefinition,
 } from './settingDefinitions';
@@ -26,7 +26,7 @@ describe('setting definitions', () => {
 
   it('turns every choice into a view command that applies it', () => {
     for (const setting of SETTING_DEFINITIONS) {
-      if (setting.kind !== 'choice') continue;
+      if (setting.kind !== 'choice' || setting.id === 'editingMode') continue;
       for (const choice of setting.choices(translator)) {
         const command = setting.commandFor(choice.value);
         if (!command || !isViewCommand(command)) throw new Error(`${setting.id} ${choice.value}`);
@@ -34,6 +34,17 @@ describe('setting definitions', () => {
         expect(setting.valueIn(applyViewCommand(DEFAULT_VIEW_SETTINGS, command))).toBe(choice.value);
       }
     }
+  });
+
+  it('the editing mode choice asks for the mode, which a document too large for Rich text may refuse', () => {
+    const editingMode = settingWithId('editingMode');
+    if (editingMode.kind !== 'choice') throw new Error('editingMode');
+
+    expect(editingMode.choices(translator).map((choice) => editingMode.commandFor(choice.value))).toEqual([
+      { kind: 'setEditingMode', editingMode: 'richText' },
+      { kind: 'setEditingMode', editingMode: 'source' },
+    ]);
+    expect(editingMode.valueIn(DEFAULT_VIEW_SETTINGS)).toBe('richText');
   });
 
   it('ignores a choice that does not exist', () => {
@@ -99,6 +110,52 @@ describe('setting definitions', () => {
 describe('matchingSettings', () => {
   const idsFor = (query: string) => matchingSettings(query, translator).map((setting) => setting.id);
 
+  it('the idle lock time sends whole minutes from 1 to 120 or never, and nothing else', () => {
+    const idleLock = settingWithId('protectedIdleLock');
+    if (idleLock.kind !== 'minutes') throw new Error('protectedIdleLock');
+
+    const commands = ([1, 120, 'never', 0, 121, 2.5] as const).map((minutes) => idleLock.commandFor(minutes));
+
+    expect(commands).toEqual([
+      { kind: 'setProtectedIdleLockMinutes', minutes: 1 },
+      { kind: 'setProtectedIdleLockMinutes', minutes: 120 },
+      { kind: 'setProtectedIdleLockMinutes', minutes: 'never' },
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(idleLock.minutesIn(DEFAULT_VIEW_SETTINGS)).toBe(10);
+  });
+
+  it('finds the idle lock time by searching for its section, lock or never', () => {
+    const found = (query: string) => matchingSettings(query, translator).map((setting) => setting.id);
+
+    expect(found('protected')).toContain('protectedIdleLock');
+    expect(found('lock')).toContain('protectedIdleLock');
+    expect(found('never')).toContain('protectedIdleLock');
+  });
+
+  it('keeping protected content out of screen capture is a protected notes toggle, on by default', () => {
+    const hiddenFromCapture = settingWithId('protectedHiddenFromCapture');
+    if (hiddenFromCapture.kind !== 'toggle' || !isViewCommand(hiddenFromCapture.toggleCommand)) {
+      throw new Error('protectedHiddenFromCapture');
+    }
+
+    const turnedOff = applyViewCommand(DEFAULT_VIEW_SETTINGS, hiddenFromCapture.toggleCommand);
+
+    expect(hiddenFromCapture.section).toBe('protectedNotes');
+    expect(hiddenFromCapture.isOnIn(DEFAULT_VIEW_SETTINGS)).toBe(true);
+    expect(hiddenFromCapture.isOnIn(turnedOff)).toBe(false);
+  });
+
+  it('finds keeping protected content out of capture by searching for screenshot, capture or sharing', () => {
+    const found = (query: string) => matchingSettings(query, translator).map((setting) => setting.id);
+
+    expect(found('screenshot')).toContain('protectedHiddenFromCapture');
+    expect(found('capture')).toContain('protectedHiddenFromCapture');
+    expect(found('sharing')).toContain('protectedHiddenFromCapture');
+  });
+
   it('lists every setting for an empty query', () => {
     expect(idsFor('  ')).toHaveLength(SETTING_DEFINITIONS.length);
   });
@@ -121,11 +178,6 @@ describe('matchingSettings', () => {
     expect(idsFor('reading banana')).toEqual([]);
   });
 
-  it('matches any text against every word of a query', () => {
-    expect(matchesQuery('clear data', 'Privacy: Clear All Data')).toBe(true);
-    expect(matchesQuery('clear cache', 'Privacy: Clear All Data')).toBe(false);
-  });
-
   it('finds the workspace kind settings and the wheel keys by searching for control wheel', () => {
     expect(idsFor('control wheel')).toEqual([
       'kindSwitcher',
@@ -138,5 +190,45 @@ describe('matchingSettings', () => {
 
   it('ignores accents when searching', () => {
     expect(idsFor('thème')).toEqual(['theme']);
+  });
+});
+
+describe('the Ctrl with the mouse wheel setting', () => {
+  it('the setting offers moves between files and zooms', () => {
+    const setting = settingWithId('ctrlWheel');
+    if (setting.kind !== 'choice') throw new Error('not a choice');
+
+    expect(setting.choices(translator).map((choice) => choice.label)).toEqual([
+      'Moves between files',
+      'Zooms',
+    ]);
+    expect(setting.valueIn(DEFAULT_VIEW_SETTINGS)).toBe('moveBetweenFiles');
+    expect(setting.commandFor('zoom')).toEqual({ kind: 'setCtrlWheelAction', ctrlWheelAction: 'zoom' });
+    expect(setting.commandFor('scroll')).toBeUndefined();
+  });
+
+  it('the zoom description names the wheel only while it zooms', () => {
+    const zoom = settingWithId('zoom');
+    const descriptionWith = (ctrlWheelAction: 'moveBetweenFiles' | 'zoom') =>
+      translator.translate(descriptionKeyOf(zoom, { ...DEFAULT_VIEW_SETTINGS, ctrlWheelAction }));
+
+    expect(descriptionWith('moveBetweenFiles')).not.toContain('wheel');
+    expect(descriptionWith('zoom')).toContain('mouse wheel');
+  });
+});
+
+describe('the spelling settings', () => {
+  it('offers check spelling for each mode and a button to the language settings', () => {
+    const richText = settingWithId('spellCheckInRichText');
+    const source = settingWithId('spellCheckInSource');
+    const languages = settingWithId('spellingLanguages');
+
+    expect([richText.section, source.section, languages.section]).toEqual(['editing', 'editing', 'editing']);
+    if (richText.kind !== 'toggle' || source.kind !== 'toggle' || languages.kind !== 'action')
+      throw new Error('unexpected kinds');
+    expect(richText.isOnIn(DEFAULT_VIEW_SETTINGS)).toBe(true);
+    expect(source.isOnIn(DEFAULT_VIEW_SETTINGS)).toBe(false);
+    expect(languages.command).toEqual({ kind: 'openLanguageSettings' });
+    expect(translator.translate(languages.buttonLabelKey)).toBe('Open Language Settings');
   });
 });

@@ -19,7 +19,8 @@
         "width": 1200,
         "height": 800,
         "minWidth": 480,
-        "minHeight": 320
+        "minHeight": 320,
+        "generalAutofillEnabled": false
       }
     ],
     "security": {
@@ -84,6 +85,13 @@
         "description": "Markdown document",
         "role": "Viewer",
         "mimeType": "text/markdown"
+      },
+      {
+        "ext": ["mdxworkspace"],
+        "name": "MDX workspace",
+        "description": "MDX workspace",
+        "role": "Editor",
+        "mimeType": "application/json"
       }
     ],
     "windows": {

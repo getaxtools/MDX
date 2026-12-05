@@ -1,5 +1,6 @@
 import {
   FavouritesList,
+  MAX_RICH_TEXT_DOCUMENT_BYTES,
   parseFavouritesFile,
   toFavouritesFile,
   ViewerSession,
@@ -8,6 +9,7 @@ import {
 } from '@mdx/core';
 import { createTranslator } from '@mdx/i18n';
 import {
+  DocumentOpenError,
   InMemoryAppMenu,
   InMemoryAppState,
   InMemoryDesktopShell,
@@ -106,6 +108,30 @@ describe('ViewerController', () => {
     ]);
   });
 
+  it('shows a document longer than 64 KB in sections, joining them only when the whole HTML is asked for', async () => {
+    const parts = Array.from(
+      { length: 2000 },
+      (_, index) => `## Part ${String(index)}\n\nText of part ${String(index)}.`,
+    );
+    const { controller, documentFiles, snapshot } = createViewer({ startupPaths: [GUIDE] });
+    documentFiles.write(GUIDE, parts.join('\n\n'));
+
+    await controller.start();
+
+    const shown = snapshot().activeDocument;
+    expect(shown?.sections?.length).toBeGreaterThan(1);
+    expect(shown?.html).toBe(shown?.sections?.map((section) => section.html()).join(''));
+    expect(shown?.outline).toHaveLength(2000);
+  });
+
+  it('shows a document of 64 KB or less whole, as one piece of HTML', async () => {
+    const { controller, snapshot } = createViewer({ startupPaths: [GUIDE] });
+
+    await controller.start();
+
+    expect(snapshot().activeDocument?.sections).toBeUndefined();
+  });
+
   it('opens documents requested from outside, such as a drop or a second launch', async () => {
     const { controller, requests, snapshot } = createViewer();
     await controller.start();
@@ -152,6 +178,24 @@ describe('ViewerController', () => {
     await controller.start();
 
     expect(snapshot().notice).toBe('Your saved tabs and favourites could not be read, so MDX started fresh.');
+  });
+
+  it('names the newer version that saved state this version cannot read', async () => {
+    const { controller, snapshot } = createViewer({
+      appState: new InMemoryAppState({ schemaVersion: 2, savedByAppVersion: '2.0.0' }),
+    });
+
+    await controller.start();
+
+    expect(snapshot().notice).toContain('came from MDX 2.0.0, which is newer than this version');
+  });
+
+  it('says a newer version saved the state even when it is not named', async () => {
+    const { controller, snapshot } = createViewer({ appState: new InMemoryAppState({ schemaVersion: 2 }) });
+
+    await controller.start();
+
+    expect(snapshot().notice).toContain('came from a newer version of MDX');
   });
 
   it('saves state shortly after a change, not on every change', async () => {
@@ -235,6 +279,15 @@ describe('ViewerController', () => {
       await viewer.controller.start();
       return viewer;
     }
+
+    it('opens the operating system language settings for spelling', async () => {
+      const { controller, desktopShell } = createViewer();
+      await controller.start();
+
+      await controller.execute({ kind: 'openLanguageSettings' });
+
+      expect(desktopShell.languageSettingsOpenings).toBe(1);
+    });
 
     it('closes the active tab', async () => {
       const { controller, snapshot } = await viewerWithTwoTabs();
@@ -363,7 +416,27 @@ describe('ViewerController', () => {
     expect(html).toContain(`src="image://${encodeURIComponent(GUIDE)}/images/diagram.png"`);
   });
 
-  it('prints only when a document is open', async () => {
+  it('renders a block of an open document with its pictures resolved as in its preview', async () => {
+    const documentFiles = new InMemoryDocumentFiles({ [GUIDE]: '# Guide' });
+    const controller = new ViewerController({
+      session: new ViewerSession({ documentFiles, appState: new InMemoryAppState(), now: () => 0 }),
+      requests: new InMemoryDocumentRequests([GUIDE]),
+      renderer: createMarkdownRenderer({ window }),
+      translator: createTranslator(),
+      resources: {
+        imageUrl: (documentPath, source) => `image://${encodeURIComponent(documentPath)}/${source}`,
+      },
+    });
+    await controller.start();
+
+    const html = controller.renderDocumentBlock(GUIDE.toLowerCase(), '![Diagram](images/diagram.png)');
+    const unknown = controller.renderDocumentBlock('c:\\elsewhere.md', '![Diagram](images/diagram.png)');
+
+    expect(html).toContain(`src="image://${encodeURIComponent(GUIDE)}/images/diagram.png"`);
+    expect(unknown).not.toContain('src=');
+  });
+
+  it('prints only when a document is open, once the shown document has drawn', async () => {
     const printer = { printActiveDocument: vi.fn() };
     const empty = new ViewerController({
       session: new ViewerSession({
@@ -391,9 +464,15 @@ describe('ViewerController', () => {
       translator: createTranslator(),
       printer,
     });
+    let printRequest: number | undefined;
+    withDocument.subscribe((snapshot) => (printRequest = snapshot.printRequest));
     await withDocument.start();
     await withDocument.execute({ kind: 'print' });
+    const wasPrintedBeforeDrawing = printer.printActiveDocument.mock.calls.length > 0;
+    withDocument.printShownDocument();
 
+    expect(printRequest).toBe(1);
+    expect(wasPrintedBeforeDrawing).toBe(false);
     expect(printer.printActiveDocument).toHaveBeenCalledOnce();
   });
 
@@ -675,6 +754,27 @@ describe('ViewerController', () => {
       ]);
     });
 
+    it('keeps the outline up to date without making the whole html of a document in sections', async () => {
+      const parts = Array.from(
+        { length: 2000 },
+        (_, index) => `## Part ${String(index)}\n\nText of a part, long enough for sections.`,
+      );
+      const { controller, documentFiles, snapshot } = createViewer({ startupPaths: [GUIDE] });
+      documentFiles.write(GUIDE, parts.join('\n\n'));
+      await controller.start();
+      await controller.execute({ kind: 'toggleEditing' });
+      const sectionHtmlSpies = (snapshot().activeDocument?.sections ?? []).map((section) =>
+        vi.spyOn(section, 'html'),
+      );
+
+      controller.updateEditedText(guideKey, `# Added\n\n${parts.join('\n\n')}`);
+      await vi.advanceTimersByTimeAsync(OUTLINE_REFRESH_DELAY_MS);
+
+      expect(snapshot().activeDocument?.outline).toHaveLength(2001);
+      expect(sectionHtmlSpies.length).toBeGreaterThan(1);
+      expect(sectionHtmlSpies.filter((spy) => spy.mock.calls.length > 0)).toEqual([]);
+    });
+
     it('a section moved in the outline opens the editor with the change unsaved', async () => {
       const viewer = createViewer({ startupPaths: [GUIDE] });
       await viewer.controller.start();
@@ -785,6 +885,53 @@ describe('ViewerController', () => {
         expect(snapshot().editorRequest).toMatchObject({ kind: 'replaceText', text: '# Updated elsewhere' }),
       );
       expect(snapshot().notice).toBeUndefined();
+    });
+
+    it('the clipboard read runs only from the menu command', async () => {
+      const { controller, desktopShell, snapshot } = createViewer({ startupPaths: [GUIDE] });
+      desktopShell.clipboardText = 'Area \\(x\\)';
+      await controller.start();
+      await controller.execute({ kind: 'pastePlainText' });
+      const readsWhileShown = desktopShell.clipboardReads;
+      await controller.execute({ kind: 'toggleEditing' });
+      await controller.execute({ kind: 'runEditorCommand', command: 'undo' });
+      const readsWhileEditing = desktopShell.clipboardReads;
+
+      await controller.execute({ kind: 'pastePlainText' });
+
+      expect(readsWhileShown).toBe(0);
+      expect(readsWhileEditing).toBe(0);
+      expect(desktopShell.clipboardReads).toBe(1);
+      expect(snapshot().editorRequest).toMatchObject({ kind: 'insertPlainText', text: 'Area \\(x\\)' });
+    });
+
+    it('Paste as Plain Text drops the text when another document became active during the read', async () => {
+      const { controller, desktopShell, snapshot } = createViewer({ startupPaths: [GUIDE, NOTES] });
+      await controller.start();
+      controller.activateTab(guideKey);
+      await controller.execute({ kind: 'toggleEditing' });
+      controller.activateTab(InMemoryDocumentFiles.locationOf(NOTES).canonicalKey);
+      await controller.execute({ kind: 'toggleEditing' });
+      vi.spyOn(desktopShell, 'readClipboardText').mockImplementation(() => {
+        controller.activateTab(guideKey);
+        return Promise.resolve('meant for Notes');
+      });
+
+      await controller.execute({ kind: 'pastePlainText' });
+
+      expect(snapshot().editorRequest?.kind).not.toBe('insertPlainText');
+    });
+
+    it('Paste as Plain Text names a clipboard over the editor limit', async () => {
+      const { controller, desktopShell, snapshot } = createViewer({ startupPaths: [GUIDE] });
+      vi.spyOn(desktopShell, 'readClipboardText').mockRejectedValue(new DocumentOpenError('tooLarge', ''));
+      await controller.start();
+      await controller.execute({ kind: 'toggleEditing' });
+
+      await controller.execute({ kind: 'pastePlainText' });
+
+      expect(snapshot().notice).toBe('The clipboard text is larger than 1 MB, so it was not pasted.');
+      expect(snapshot().editorRequest?.kind).not.toBe('insertPlainText');
     });
 
     it('sends menu commands to the editor only while editing, with Find going to the editor', async () => {
@@ -964,6 +1111,135 @@ describe('ViewerController', () => {
 
       expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(false);
       expect(snapshot().isActiveDocumentEditing).toBe(true);
+    });
+  });
+
+  describe('document mode', () => {
+    async function startOnGuide() {
+      const viewer = createViewer({ startupPaths: [GUIDE] });
+      await viewer.controller.start();
+      return viewer;
+    }
+
+    it('split opens the editor with the preview beside it', async () => {
+      const { controller, snapshot } = await startOnGuide();
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'split' });
+
+      expect(snapshot().isActiveDocumentEditing).toBe(true);
+      expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(true);
+    });
+
+    it('edit keeps the editor open and hides the preview beside it', async () => {
+      const { controller, snapshot } = await startOnGuide();
+      await controller.execute({ kind: 'showDocumentMode', mode: 'split' });
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'edit' });
+
+      expect(snapshot().isActiveDocumentEditing).toBe(true);
+      expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(false);
+    });
+
+    it('preview closes the editor and keeps the side by side choice for the next edit', async () => {
+      const { controller, snapshot } = await startOnGuide();
+      await controller.execute({ kind: 'showDocumentMode', mode: 'split' });
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'preview' });
+
+      expect(snapshot().isActiveDocumentEditing).toBeUndefined();
+      expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(true);
+    });
+
+    it('choosing edit while editing keeps the editor open', async () => {
+      const { controller, snapshot } = await startOnGuide();
+      await controller.execute({ kind: 'showDocumentMode', mode: 'edit' });
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'edit' });
+
+      expect(snapshot().isActiveDocumentEditing).toBe(true);
+      expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(false);
+    });
+
+    it('choosing preview while previewing keeps the editor closed', async () => {
+      const { controller, snapshot } = await startOnGuide();
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'preview' });
+
+      expect(snapshot().isActiveDocumentEditing).toBeUndefined();
+    });
+
+    it('leaves the side by side choice alone while no document is shown', async () => {
+      const { controller, snapshot } = createViewer();
+      await controller.start();
+
+      await controller.execute({ kind: 'showDocumentMode', mode: 'split' });
+
+      expect(snapshot().viewer.viewSettings.isPreviewBesideEditor).toBe(false);
+    });
+
+    describe('on a document too large for rich text', () => {
+      const SOURCE_NOTICE = 'Guide.md is larger than 1 MB, so it is edited in Source mode.';
+
+      async function startOnLargeGuide() {
+        const viewer = createViewer({ startupPaths: [GUIDE] });
+        viewer.documentFiles.write(GUIDE, 'a'.repeat(MAX_RICH_TEXT_DOCUMENT_BYTES + 1));
+        await viewer.controller.start();
+        return viewer;
+      }
+
+      it('opening the editor says it is edited in source', async () => {
+        const { controller, snapshot } = await startOnLargeGuide();
+
+        await controller.execute({ kind: 'toggleEditing' });
+
+        expect(snapshot().notice).toBe(SOURCE_NOTICE);
+      });
+
+      it.each(['edit', 'split'] as const)('choosing %s says it is edited in source', async (mode) => {
+        const { controller, snapshot } = await startOnLargeGuide();
+
+        await controller.execute({ kind: 'showDocumentMode', mode });
+
+        expect(snapshot().notice).toBe(SOURCE_NOTICE);
+      });
+
+      it('showing the preview beside the editor says it is edited in source', async () => {
+        const { controller, snapshot } = await startOnLargeGuide();
+        expect(snapshot()).not.toHaveProperty('notice');
+
+        await controller.execute({ kind: 'togglePreviewBesideEditor' });
+
+        expect(snapshot().notice).toBe(SOURCE_NOTICE);
+      });
+
+      it('editing its properties says it is edited in source', async () => {
+        const { controller, snapshot } = await startOnLargeGuide();
+
+        await controller.execute({ kind: 'editPropertiesInNote' });
+
+        expect(snapshot().notice).toBe(SOURCE_NOTICE);
+      });
+
+      it('inserting a snippet says it is edited in source', async () => {
+        const { controller, snapshot } = await startOnLargeGuide();
+        const snippet = { id: 'user.1', name: 'Sign-off', trigger: 'sig', body: 'Best' };
+        await controller.execute({ kind: 'saveSnippet', snippet });
+
+        await controller.execute({ kind: 'insertSnippet', snippetId: 'user.1' });
+
+        expect(snapshot().notice).toBe(SOURCE_NOTICE);
+      });
+
+      it('moving an outline section says it is edited in source', async () => {
+        const viewer = createViewer({ startupPaths: [GUIDE] });
+        const padding = 'a'.repeat(MAX_RICH_TEXT_DOCUMENT_BYTES + 1);
+        viewer.documentFiles.write(GUIDE, `# One\n\n${padding}\n\n# Two\n`);
+        await viewer.controller.start();
+
+        await viewer.controller.execute({ kind: 'changeOutlineSection', line: 0, action: 'moveDown' });
+
+        expect(viewer.snapshot().notice).toBe(SOURCE_NOTICE);
+      });
     });
   });
 
@@ -1272,16 +1548,27 @@ describe('ViewerController', () => {
         theme: 'system',
         readingWidth: 'medium',
         typography: 'github',
+        editingMode: 'richText',
         isSidebarVisible: true,
         isOutlineVisible: false,
         isStatusBarVisible: true,
         isSourceView: false,
         isPreviewBesideEditor: false,
+        isShowingHiddenCharacters: false,
       });
 
       menu.choose('theme.dark');
 
       await vi.waitFor(() => expect(menu.shownViewState?.theme).toBe('dark'));
+    });
+
+    it('View menu checks the current mode', async () => {
+      const { controller, menu } = createViewer();
+      await controller.start();
+
+      menu.choose('editingMode.source');
+
+      await vi.waitFor(() => expect(menu.shownViewState?.editingMode).toBe('source'));
     });
 
     it('checks Source View in the menu while the source is shown', async () => {
@@ -1347,7 +1634,7 @@ describe('ViewerController', () => {
     });
 
     it('asks before clearing all data, then forgets the session and says so', async () => {
-      const { controller, snapshot } = createViewer({ startupPaths: [GUIDE] });
+      const { controller, snapshot, appState } = createViewer({ startupPaths: [GUIDE] });
       await controller.start();
       await controller.execute({ kind: 'toggleFavourite' });
 
@@ -1359,6 +1646,7 @@ describe('ViewerController', () => {
       expect(snapshot().viewer.tabStrip.tabs()).toEqual([]);
       expect(snapshot().viewer.favourites.favourites()).toEqual([]);
       expect(snapshot().viewer.recentFiles.entries()).toEqual([]);
+      expect(appState.backupRemovalCount).toBe(1);
       expect(snapshot().notice).toBe('All MDX data on this PC was cleared.');
     });
 
@@ -1748,7 +2036,7 @@ describe('ViewerController', () => {
       await vi.waitFor(() => expect(snapshot().openDialog).toBe('controlWheel'));
     });
 
-    it('Choose Workspace Kinds opens the wheel with the kind choices, and the wheel shortcut closes it', async () => {
+    it('the kinds that are on setting opens the wheel with the kind choices, and the wheel shortcut closes it', async () => {
       const { controller, snapshot } = createViewer();
       await controller.start();
 

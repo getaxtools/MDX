@@ -72,7 +72,8 @@ Feature-first. Everything for a feature is easy to find by its name:
 packages/core/src/favourites/          domain logic + unit tests
 packages/ui/src/features/favourites/   views + component tests
 apps/desktop/src-tauri/src/storage/    Rust persistence
-tests/e2e/desktop/favourites/          UI tests
+tests/e2e/web/specs/favourites/        UI tests of the interface
+tests/e2e/desktop/favourites/          UI tests that need the app
 ```
 
 | Rule                                                                                                                | Enforced by                                                   |
@@ -87,14 +88,19 @@ tests/e2e/desktop/favourites/          UI tests
 
 **Every feature ships with tests. A PR without tests isn't mergeable.**
 
-| Layer            | Tool                     | Location                                         |
-| ---------------- | ------------------------ | ------------------------------------------------ |
-| TypeScript unit  | Vitest                   | next to the code: `FavouritesList.test.ts`       |
-| Svelte component | Vitest + Testing Library | next to the component: `TabStripView.test.ts`    |
-| Rust unit        | cargo-nextest            | `#[cfg(test)] mod tests` in the same file        |
-| Rust integration | cargo-nextest            | `apps/desktop/src-tauri/tests/`                  |
-| UI (end-to-end)  | WebdriverIO              | `tests/e2e/desktop/<feature>/<behavior>.spec.ts` |
-| Fixtures         | -                        | `tests/fixtures/` (synthetic data only)          |
+| Layer            | Tool                     | Location                                           |
+| ---------------- | ------------------------ | -------------------------------------------------- |
+| TypeScript unit  | Vitest                   | next to the code: `FavouritesList.test.ts`         |
+| Svelte component | Vitest + Testing Library | next to the component: `TabStripView.test.ts`      |
+| Rust unit        | cargo-nextest            | `#[cfg(test)] mod tests` in the same file          |
+| Rust integration | cargo-nextest            | `apps/desktop/src-tauri/tests/`                    |
+| UI (interface)   | Playwright, headless     | `tests/e2e/web/specs/<feature>/<behavior>.spec.ts` |
+| UI (end-to-end)  | WebdriverIO              | `tests/e2e/desktop/<feature>/<behavior>.spec.ts`   |
+| Fixtures         | -                        | `tests/fixtures/` (synthetic data only)            |
+
+A UI test runs headless on the in-memory back ends when only the interface decides its outcome. It runs
+in the desktop app when it needs files on disk, encryption, restarts, several windows, timing budgets or
+anything else the native side does.
 
 Rules:
 

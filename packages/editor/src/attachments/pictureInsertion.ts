@@ -1,4 +1,5 @@
 import { EditorSelection, type EditorState, type TransactionSpec } from '@codemirror/state';
+import { escapeAltText } from '@mdx/core';
 
 /** The start of the line nearest to a position: a drop low on a line goes before the next line. */
 export function nearestLineStart(state: EditorState, position: number): number {
@@ -24,7 +25,10 @@ export function pictureLinksAt(
   };
 }
 
-const HTTP_IMAGE = /^https?:\/\//i;
+const WEB_PROTOCOLS = new Set(['http:', 'https:']);
+const LINK_TARGET_SPECIAL_CHARACTERS = /[\\()&$]/g;
+const BACKTICK = /`/g;
+const WHITESPACE_RUN = /\s+/g;
 
 /**
  * Pasted HTML whose only content is remote pictures becomes Markdown links to them; nothing is
@@ -33,11 +37,24 @@ const HTTP_IMAGE = /^https?:\/\//i;
 export function remotePictureMarkdown(html: string, parse: (html: string) => Document): string | undefined {
   const document = parse(html);
   const text = document.body.textContent.trim();
-  const images = [...document.querySelectorAll('img')].filter((image) =>
-    HTTP_IMAGE.test(image.getAttribute('src') ?? ''),
-  );
-  if (images.length === 0 || text !== '') return undefined;
-  return images
-    .map((image) => `![${image.getAttribute('alt') ?? ''}](${image.getAttribute('src') ?? ''})`)
-    .join('\n');
+  const links = [...document.querySelectorAll('img')]
+    .map((image) => remotePictureLink(image))
+    .filter((link) => link !== undefined);
+  if (links.length === 0 || text !== '') return undefined;
+  return links.join('\n');
+}
+
+function remotePictureLink(image: HTMLImageElement): string | undefined {
+  const target = webLinkTarget(image.getAttribute('src') ?? '');
+  if (target === undefined) return undefined;
+  const altText = (image.getAttribute('alt') ?? '').replace(WHITESPACE_RUN, ' ').trim();
+  return `![${escapeAltText(altText)}](${target})`;
+}
+
+/** Escaped rather than encoded where encoding would change the address, as `&` in a query would. */
+function webLinkTarget(source: string): string | undefined {
+  if (!URL.canParse(source)) return undefined;
+  const address = new URL(source);
+  if (!WEB_PROTOCOLS.has(address.protocol)) return undefined;
+  return address.href.replace(BACKTICK, '%60').replace(LINK_TARGET_SPECIAL_CHARACTERS, String.raw`\$&`);
 }
