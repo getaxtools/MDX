@@ -8,8 +8,27 @@ import DocumentView from './DocumentView.svelte';
 const renderer = createMarkdownRenderer({ window });
 const SCREEN_HEIGHT_PX = 800;
 
-function longDocument(): RenderedActiveDocument {
-  const source = Array.from({ length: 30 }, (_, index) => `## Part ${String(index)}`).join('\n\n');
+/** Drawing of formulas that stays unfinished until the test finishes it. */
+function heldDrawing() {
+  let release = () => undefined as unknown;
+  const done = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { done, finish: () => void release() };
+}
+
+function richBlocksHeldBy(drawing: () => Promise<void>): RichBlockRenderer {
+  return {
+    renderInto: drawing,
+    typesetMath: () => Promise.resolve(undefined),
+    previewFormula: () => Promise.resolve({ kind: 'unavailable' }),
+  };
+}
+
+const pendingWorkDone = () => new Promise((resolve) => globalThis.setTimeout(resolve));
+
+function longDocument(name = 'Part'): RenderedActiveDocument {
+  const source = Array.from({ length: 30 }, (_, index) => `## ${name} ${String(index)}`).join('\n\n');
   return {
     canonicalKey: 'long.md',
     displayPath: 'long.md',
@@ -68,24 +87,58 @@ describe('DocumentView printing a long document', () => {
     expect(placeholderCount()).toBeGreaterThan(0);
   });
 
+  it('asked to print twice while the document is being drawn, it prints once', async () => {
+    const drawing = heldDrawing();
+    const onPrint = vi.fn();
+    const { view, props } = showLongDocument(
+      onPrint,
+      richBlocksHeldBy(() => drawing.done),
+    );
+    await view.rerender({ ...props, printRequest: 1 });
+    await view.rerender({ ...props, printRequest: 2 });
+
+    drawing.finish();
+    await pendingWorkDone();
+
+    expect(onPrint).toHaveBeenCalledOnce();
+  });
+
+  it('input keeps every section while a newer print request is still being drawn', async () => {
+    const first = heldDrawing();
+    const second = heldDrawing();
+    let drawing = first.done;
+    const onPrint = vi.fn();
+    const { view, props } = showLongDocument(
+      onPrint,
+      richBlocksHeldBy(() => drawing),
+    );
+    await view.rerender({ ...props, printRequest: 1 });
+    drawing = second.done;
+    await view.rerender({ ...props, document: longDocument('Changed'), printRequest: 2 });
+    first.finish();
+    await pendingWorkDone();
+
+    await fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+
+    expect(placeholderCount()).toBe(0);
+    second.finish();
+    await vi.waitFor(() => expect(onPrint).toHaveBeenCalledOnce());
+  });
+
   it('input while the document is still being drawn for printing keeps every section', async () => {
-    let release = () => undefined as unknown;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const drawing = heldDrawing();
     let placeholdersWhenPrinted: number | undefined;
     const onPrint = vi.fn(() => {
       placeholdersWhenPrinted = placeholderCount();
     });
-    const { view, props } = showLongDocument(onPrint, {
-      renderInto: () => held,
-      typesetMath: () => Promise.resolve(undefined),
-      previewFormula: () => Promise.resolve({ kind: 'unavailable' }),
-    });
+    const { view, props } = showLongDocument(
+      onPrint,
+      richBlocksHeldBy(() => drawing.done),
+    );
     await view.rerender({ ...props, printRequest: 1 });
 
     await fireEvent.keyDown(document.body, { key: 'ArrowDown' });
-    release();
+    drawing.finish();
 
     await vi.waitFor(() => expect(onPrint).toHaveBeenCalled());
     expect(placeholdersWhenPrinted).toBe(0);

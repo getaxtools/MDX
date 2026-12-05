@@ -389,14 +389,18 @@
     return document?.canonicalKey === shown.canonicalKey;
   }
 
+  let latestPrint = 0;
+
   async function printWhenDrawn(): Promise<void> {
     const shown = document;
     if (!shown) return;
+    const thisPrint = ++latestPrint;
     stopAwaitingInputAfterPrint();
     sectionHost?.drawAll();
     await sectionHost?.decorated();
     await renderingSettled();
-    if (!isStillShowing(shown)) return;
+    // A newer request prints instead: only the last one may print and later let the sections go.
+    if (thisPrint !== latestPrint || !isStillShowing(shown)) return;
     onPrint();
     // A print that never starts, with no dialog, sends no afterprint. A dialog keeps input from the
     // page, so input that reaches the page means no print is still waiting to read it.
