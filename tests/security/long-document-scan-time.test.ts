@@ -26,4 +26,17 @@ describe('a long document shown in sections', () => {
 
     expect(performance.now() - startedAt).toBeLessThan(ONE_PASS_BUDGET_MS);
   });
+
+  it.each([
+    ['plain headings', '# h\n', 12_000],
+    ['headings holding raw HTML', '# h <i>x</i>\n', MEGABYTE / 4 / 13],
+  ])('gives thousands of %s with the same text their ids in one pass', (_, heading, repeats) => {
+    const count = Math.floor(repeats);
+    const startedAt = performance.now();
+
+    const { sections } = renderer.renderSections(heading.repeat(count), SECTION_LENGTH);
+
+    expect(performance.now() - startedAt).toBeLessThan(ONE_PASS_BUDGET_MS);
+    expect(sections.at(-1)?.headingIds.at(-1)).toMatch(new RegExp(`-${String(count - 1)}$`));
+  });
 });
