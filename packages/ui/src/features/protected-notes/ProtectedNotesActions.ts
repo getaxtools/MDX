@@ -350,6 +350,7 @@ export class ProtectedNotesActions {
     this.setUpProblem = undefined;
     this.unlockProblem = undefined;
     this.folderWarning = undefined;
+    this.isAskingToLock = false;
     this.wrongPasswordsInARow = 0;
     this.moves.forget();
     this.moveOut.forget();
@@ -412,6 +413,7 @@ export class ProtectedNotesActions {
         this.unconfirmedRecoveryKeys.set(section.key, recoveryKey);
         await this.readNewSection(section);
       } catch (error) {
+        if (this.section?.key !== section.key) return;
         this.setUpProblem = problemOf(error, SET_UP_PROBLEMS, 'protectedNotes.setUp.failed');
       }
     });
@@ -449,11 +451,14 @@ export class ProtectedNotesActions {
         if (this.wrongPasswordsInARow >= WRONG_PASSWORDS_BEFORE_DELAY)
           await this.dependencies.wait(RETRY_DELAY_MS);
         const { folderWarning } = await attempt(section.path);
+        // What the answer says belongs to its own section, which may not be shown any more.
+        if (this.section?.key !== section.key) return;
         this.wrongPasswordsInARow = 0;
         this.folderWarning = folderWarning;
-        await this.readSection(section);
+        await this.readSection(this.section);
         this.offerUnconfirmedRecoveryKey();
       } catch (error) {
+        if (this.section?.key !== section.key) return;
         if (error instanceof ProtectedNotesError && error.failure === 'wrongPassword')
           this.wrongPasswordsInARow += 1;
         this.unlockProblem = problemOf(error, problems, 'protectedNotes.unlock.failed');
@@ -467,7 +472,7 @@ export class ProtectedNotesActions {
     if (!section || this.folderWarning === undefined) return;
     try {
       await this.dependencies.protectedNotes.acceptFolder(section.path);
-      this.folderWarning = undefined;
+      if (this.section === section) this.folderWarning = undefined;
     } catch {
       await this.readSection(section);
     }
@@ -576,15 +581,29 @@ export class ProtectedNotesActions {
   private async lock(): Promise<void> {
     const { section } = this;
     if (!section || this.status?.isUnlocked !== true || this.isAskingToLock) return;
+    const { lockCount } = this;
     const isEverythingSaved = await this.dependencies.protectedNotes
       .saveBeforeLock(section.path)
       .catch(() => false);
     if (isEverythingSaved) {
-      await this.lockNow(section);
+      // The app locks only a section the window shows, so one left meanwhile may be refused.
+      await this.lockNow(section).catch((error: unknown) => {
+        if (this.section?.key === section.key) throw error;
+        this.tellLeftUnlocked(section);
+      });
+      return;
+    }
+    if (this.wasLockedOrLeftSince(lockCount)) {
+      this.tellLeftUnlocked(section);
       return;
     }
     this.isAskingToLock = true;
     this.dependencies.onChange();
+  }
+
+  /** A lock asked for before the section was left, and not carried out, is never dropped silently. */
+  private tellLeftUnlocked({ key }: ShownSection): void {
+    if (this.section?.key !== key) this.dependencies.showNotice('protectedNotes.lock.leftUnlocked');
   }
 
   private async confirmLock(): Promise<void> {
@@ -616,7 +635,7 @@ export class ProtectedNotesActions {
     if (!section) return;
     if (locationKeys.includes(section.key)) await this.closeNotesOf(section);
     await this.readSection(section);
-    if (this.status?.isUnlocked === false) await this.closeNotesOf(section);
+    if (this.section === section && this.status?.isUnlocked === false) await this.closeNotesOf(section);
     this.dependencies.onChange();
   }
 

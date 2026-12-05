@@ -376,3 +376,100 @@ describe('a lock that ends after another workspace is shown', () => {
     expect(snapshot().notice).toContain('Passport');
   });
 });
+
+describe('an answer that arrives after another workspace is shown', () => {
+  async function showTravel({
+    controller,
+    protectedNotes,
+    snapshot,
+  }: Awaited<ReturnType<typeof startUnlockedWithBankDetails>>) {
+    await protectedNotes.setUp(TRAVEL, PASSWORD);
+    await controller.execute({
+      kind: 'createWorkspace',
+      name: 'Travel',
+      kindId: 'notes',
+      notesLocationPath: TRAVEL,
+    });
+    await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('unlocked'));
+  }
+
+  it.each([
+    ['are saved', true],
+    ['cannot be saved', false],
+  ])('says a section left during a lock stays unlocked, when its edits %s', async (_when, isSaved) => {
+    const viewer = await startUnlockedWithBankDetails();
+    let finishSaving: (() => void) | undefined;
+    vi.spyOn(viewer.protectedNotes, 'saveBeforeLock').mockImplementationOnce(
+      () => new Promise((resolve) => (finishSaving = () => resolve(isSaved))),
+    );
+    // The app refuses to lock a section the window no longer shows.
+    vi.spyOn(viewer.protectedNotes, 'lock').mockRejectedValue(new ProtectedNotesError('accessDenied'));
+    const locking = viewer.controller.execute({ kind: 'lockProtectedNotes' });
+    await vi.waitFor(() => expect(finishSaving).toBeDefined());
+    await showTravel(viewer);
+
+    finishSaving?.();
+    await locking;
+
+    expect(viewer.snapshot().protectedNotes?.state).toBe('unlocked');
+    expect(viewer.snapshot().notice).toContain('so they stay unlocked');
+  });
+
+  it('asks on the shown section nothing about locking the one that was left', async () => {
+    const viewer = await startUnlockedWithBankDetails();
+    let failSaving: (() => void) | undefined;
+    vi.spyOn(viewer.protectedNotes, 'saveBeforeLock').mockImplementationOnce(
+      () => new Promise((resolve) => (failSaving = () => resolve(false))),
+    );
+    const locking = viewer.controller.execute({ kind: 'lockProtectedNotes' });
+    await vi.waitFor(() => expect(failSaving).toBeDefined());
+    await showTravel(viewer);
+
+    failSaving?.();
+    await locking;
+
+    expect(viewer.snapshot().protectedNotes?.isAskingToLock).toBeUndefined();
+  });
+
+  it('drops a lock question already asked about the section that is left', async () => {
+    const viewer = await startUnlockedWithBankDetails();
+    vi.spyOn(viewer.protectedNotes, 'saveBeforeLock').mockResolvedValueOnce(false);
+    await viewer.controller.execute({ kind: 'lockProtectedNotes' });
+    expect(viewer.snapshot().protectedNotes?.isAskingToLock).toBe(true);
+
+    await showTravel(viewer);
+
+    expect(viewer.snapshot().protectedNotes?.isAskingToLock).toBeUndefined();
+  });
+
+  it.each(['an unlock that failed', 'a folder warning'])(
+    'shows nothing of %s on the other section',
+    async (answer) => {
+      const viewer = await startUnlockedWithBankDetails();
+      await viewer.controller.execute({ kind: 'lockProtectedNotes' });
+      let finish: (() => void) | undefined;
+      vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            finish = () =>
+              answer === 'a folder warning'
+                ? resolve({ folderWarning: 'olderNotes' })
+                : reject(new ProtectedNotesError('wrongPassword'));
+          }),
+      );
+      const unlocking = viewer.controller.execute({
+        kind: 'unlockProtectedSection',
+        password: PASSWORD,
+        shouldRemember: false,
+      });
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      await showTravel(viewer);
+
+      finish?.();
+      await unlocking;
+
+      expect(viewer.snapshot().protectedNotes?.unlockProblem).toBeUndefined();
+      expect(viewer.snapshot().protectedNotes?.folderWarning).toBeUndefined();
+    },
+  );
+});

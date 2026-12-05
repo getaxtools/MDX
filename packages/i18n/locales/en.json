@@ -1599,6 +1599,7 @@
   "protectedNotes.lock.command": "Lock Protected Notes",
   "protectedNotes.lock.button": "Lock",
   "protectedNotes.status.unlocked": "Protected notes unlocked",
+  "protectedNotes.lock.leftUnlocked": "The protected notes you asked to lock could not be locked after you left them, so they stay unlocked. Show them again to lock them.",
   "protectedNotes.lock.unfinished": "Something being done with a protected note ended after it was closed. Check that it did what you wanted.",
   "protectedNotes.lock.editsLost": "Some edits to protected notes could not be saved before the section locked.",
   "protectedNotes.lock.unsavedTitle": "Lock without the unsaved edits?",
