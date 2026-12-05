@@ -31,6 +31,7 @@ export interface ViewSettings {
   /** What the side bar shows: the Explorer, Find in Folders or the outline of the document. */
   readonly sidebarView: SidebarView;
   readonly isStatusBarVisible: boolean;
+  readonly isToolbarVisible: boolean;
   /** Folder, file and current heading above the document. */
   readonly isBreadcrumbsVisible: boolean;
   readonly collapsedExplorerSections: readonly ExplorerSection[];
@@ -140,6 +141,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   isSidebarVisible: true,
   sidebarView: 'explorer',
   isStatusBarVisible: true,
+  isToolbarVisible: true,
   isBreadcrumbsVisible: true,
   collapsedExplorerSections: [],
   explorerSectionHeights: {},
@@ -269,6 +271,7 @@ export function parseViewSettings(saved: unknown): ViewSettings {
     isSidebarVisible,
     sidebarView,
     isStatusBarVisible,
+    isToolbarVisible,
     isBreadcrumbsVisible,
     isPreviewBesideEditor,
     editorSharePercent,
@@ -282,6 +285,7 @@ export function parseViewSettings(saved: unknown): ViewSettings {
     isSidebarVisible: booleanOr(isSidebarVisible, true),
     sidebarView: oneOf(SIDEBAR_VIEWS, sidebarView, DEFAULT_VIEW_SETTINGS.sidebarView),
     isStatusBarVisible: booleanOr(isStatusBarVisible, true),
+    isToolbarVisible: booleanOr(isToolbarVisible, true),
     isBreadcrumbsVisible: booleanOr(isBreadcrumbsVisible, true),
     ...parseExplorerLayout(saved as Record<string, unknown>),
     isPreviewBesideEditor: isPreviewBesideEditor === true,

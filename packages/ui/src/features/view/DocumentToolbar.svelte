@@ -3,7 +3,7 @@
   import type { Translator } from '@mdx/i18n';
   import { tick } from 'svelte';
   import ContextMenu from '../../components/ContextMenu.svelte';
-  import type { ContextMenuRequest } from '../../components/ContextMenuItem';
+  import { contextMenuPosition, type ContextMenuRequest } from '../../components/ContextMenuItem';
   import { groupsThatFit, toolbarFocusAfter } from '../../components/toolbarKeyboard';
   import { tooltipWithShortcut } from '../shortcuts/commandShortcuts';
   import type { ViewerCommand } from '../viewer/viewerCommands';
@@ -39,6 +39,7 @@
 
   type ShownMenu =
     | { readonly kind: 'moreOptions'; readonly position: ContextMenuRequest }
+    | { readonly kind: 'toolbar'; readonly position: ContextMenuRequest }
     | { readonly kind: 'viewOption'; readonly id: ViewOptionMenuId; readonly position: ContextMenuRequest };
 
   const { open: openCommand, favourite: favouriteCommand } = DOCUMENT_BUTTON_COMMANDS;
@@ -55,6 +56,7 @@
   let menu: ShownMenu | undefined = $state();
   let lastFocusedButton: HTMLButtonElement | undefined;
   let wasMenuOpenWhenPressed = false;
+  let focusedBeforeToolbarMenu: Element | null = null;
   const islandWidths: number[] = [];
 
   const hiddenIslands = $derived(DOCUMENT_TOOLBAR_ISLANDS.slice(shownIslandCount));
@@ -129,6 +131,14 @@
     else if (menu) menu = { kind: 'viewOption', id: actionId, position: menu.position };
   }
 
+  function openToolbarMenu(event: MouseEvent) {
+    // A menu opened from the toolbar sits inside it and keeps its own right-clicks.
+    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
+    event.preventDefault();
+    focusedBeforeToolbarMenu = globalThis.document.activeElement;
+    menu = { kind: 'toolbar', position: contextMenuPosition(event) };
+  }
+
   function chooseViewOption(choiceId: string) {
     const command = shownViewMenu?.commandFor(choiceId);
     if (command) onCommand(command);
@@ -141,10 +151,15 @@
     menu = undefined;
     if (!isFocusInMenu) return;
     await tick();
-    const returnTarget = moreButton?.isConnected
-      ? moreButton
-      : toolbarButtons().find((button) => button.tabIndex === 0);
-    returnTarget?.focus();
+    focusReturnTargetOf(closing)?.focus();
+  }
+
+  function focusReturnTargetOf(closed: ShownMenu['kind']): HTMLElement | undefined {
+    if (closed === 'toolbar') {
+      const before = focusedBeforeToolbarMenu;
+      return before instanceof HTMLElement && before.isConnected ? before : undefined;
+    }
+    return moreButton?.isConnected ? moreButton : toolbarButtons().find((button) => button.tabIndex === 0);
   }
 
   function measureIslands(element: HTMLElement) {
@@ -192,6 +207,7 @@
   bind:this={toolbar}
   onkeydown={moveFocus}
   onfocusin={rememberFocus}
+  oncontextmenu={openToolbarMenu}
 >
   {#if isIslandShown(0)}
     <div class="island" data-toolbar-island="0">
@@ -269,7 +285,7 @@
         aria-label={moreLabel}
         title={moreLabel}
         aria-haspopup="menu"
-        aria-expanded={menu !== undefined}
+        aria-expanded={menu !== undefined && menu.kind !== 'toolbar'}
         onpointerdown={rememberMenuOpen}
         onclick={toggleMoreOptions}
       >
@@ -289,6 +305,14 @@
     position={menu.position}
     onChoose={chooseMoreOption}
     onClose={() => void closeMenu('moreOptions')}
+  />
+{:else if menu?.kind === 'toolbar'}
+  <ContextMenu
+    label={translator.translate('toolbar.label')}
+    items={[{ id: 'hideToolbar', label: translator.translate('toolbar.hide') }]}
+    position={menu.position}
+    onChoose={() => onCommand({ kind: 'toggleToolbar' })}
+    onClose={() => void closeMenu('toolbar')}
   />
 {:else if menu && shownViewMenu}
   <ContextMenu

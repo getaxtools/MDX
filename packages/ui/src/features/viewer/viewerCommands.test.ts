@@ -22,6 +22,7 @@ describe('commandForMenuItem', () => {
     ['typography.book', { kind: 'setTypography', typography: 'book' }],
     ['toggleSidebar', { kind: 'toggleSidebar' }],
     ['toggleStatusBar', { kind: 'toggleStatusBar' }],
+    ['toggleToolbar', { kind: 'toggleToolbar' }],
     ['moveTabLeft', { kind: 'moveActiveTab', step: -1 }],
     ['togglePinActiveTab', { kind: 'togglePinActiveTab' }],
     ['closeInactiveTabs', { kind: 'closeInactiveTabs' }],

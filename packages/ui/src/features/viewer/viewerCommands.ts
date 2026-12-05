@@ -121,6 +121,7 @@ const COMMANDS_BY_MENU_ITEM: Readonly<Record<string, ViewerCommand>> = {
   toggleSidebar: { kind: 'toggleSidebar' },
   toggleOutline: { kind: 'toggleOutline' },
   toggleStatusBar: { kind: 'toggleStatusBar' },
+  toggleToolbar: { kind: 'toggleToolbar' },
   nextTab: { kind: 'nextTab' },
   previousTab: { kind: 'previousTab' },
   moveTabLeft: { kind: 'moveActiveTab', step: -1 },

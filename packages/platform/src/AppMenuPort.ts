@@ -8,6 +8,7 @@ export interface ViewMenuState {
   readonly isSidebarVisible: boolean;
   readonly isOutlineVisible: boolean;
   readonly isStatusBarVisible: boolean;
+  readonly isToolbarVisible: boolean;
   readonly isSourceView: boolean;
   readonly isPreviewBesideEditor: boolean;
   readonly isShowingHiddenCharacters: boolean;

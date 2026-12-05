@@ -41,6 +41,7 @@ export type ViewCommand =
   | { readonly kind: 'toggleSidebarView'; readonly sidebarView: SidebarView }
   | { readonly kind: 'toggleOutline' }
   | { readonly kind: 'toggleStatusBar' }
+  | { readonly kind: 'toggleToolbar' }
   | { readonly kind: 'toggleBreadcrumbs' }
   | { readonly kind: 'showSidebarView'; readonly sidebarView: SidebarView }
   | { readonly kind: 'toggleExplorerSection'; readonly section: ExplorerSection }
@@ -86,6 +87,7 @@ const VIEW_COMMAND_HANDLERS: ViewCommandHandlers = {
   toggleSidebarView: (settings, { sidebarView }) => toggleSidebarView(settings, sidebarView),
   toggleOutline: (settings) => toggleSidebarView(settings, 'outline'),
   toggleStatusBar: (settings) => ({ ...settings, isStatusBarVisible: !settings.isStatusBarVisible }),
+  toggleToolbar: (settings) => ({ ...settings, isToolbarVisible: !settings.isToolbarVisible }),
   toggleBreadcrumbs: (settings) => ({ ...settings, isBreadcrumbsVisible: !settings.isBreadcrumbsVisible }),
   showSidebarView: (settings, { sidebarView }) => showSidebarView(settings, sidebarView),
   toggleExplorerSection: (settings, { section }) => toggleExplorerSection(settings, section),

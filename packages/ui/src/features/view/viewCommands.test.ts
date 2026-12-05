@@ -19,6 +19,7 @@ describe('view commands', () => {
       isSidebarVisible: false,
       sidebarView: 'explorer',
       isStatusBarVisible: true,
+      isToolbarVisible: true,
       isBreadcrumbsVisible: true,
       collapsedExplorerSections: [],
       explorerSectionHeights: {},
@@ -90,6 +91,10 @@ describe('view commands', () => {
   });
 
   it('shows and hides the status bar', () => {
+    const withoutToolbar = applyViewCommand(DEFAULT_VIEW_SETTINGS, { kind: 'toggleToolbar' });
+    expect(withoutToolbar.isToolbarVisible).toBe(false);
+    expect(applyViewCommand(withoutToolbar, { kind: 'toggleToolbar' }).isToolbarVisible).toBe(true);
+
     const withoutStatusBar = applyViewCommand(DEFAULT_VIEW_SETTINGS, { kind: 'toggleStatusBar' });
 
     expect(withoutStatusBar.isStatusBarVisible).toBe(false);

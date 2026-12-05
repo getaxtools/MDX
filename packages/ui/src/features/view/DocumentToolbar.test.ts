@@ -1,6 +1,6 @@
 import { DEFAULT_VIEW_SETTINGS } from '@mdx/core';
 import { createTranslator } from '@mdx/i18n';
-import { render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -529,5 +529,45 @@ describe('DocumentToolbar', () => {
 
     expect(screen.queryByRole('menu')).toBeNull();
     expect(focusedElement()).toBe(moreButton);
+  });
+});
+
+describe("the toolbar's own menu", () => {
+  function openMenuOn(element: Element) {
+    return fireEvent.contextMenu(element, { clientX: 10, clientY: 10 });
+  }
+
+  it('offers to hide the toolbar on a right-click and sends the toggle', async () => {
+    const { onCommand } = renderToolbar();
+    await openMenuOn(screen.getByRole('button', { name: 'Open' }));
+
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide Toolbar' }));
+
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'toggleToolbar' });
+  });
+
+  it('leaves a right-click inside a menu of the toolbar to that menu', async () => {
+    renderToolbar();
+    await userEvent.click(screen.getByRole('button', { name: /^Theme/ }));
+    const [choice] = screen.getAllByRole('menuitemcheckbox');
+
+    await openMenuOn(choice as Element);
+
+    expect(screen.queryByRole('menuitem', { name: 'Hide Toolbar' })).toBeNull();
+    expect(screen.getAllByRole('menuitemcheckbox').length).toBeGreaterThan(1);
+  });
+
+  it('does not mark More options as open, and gives focus back where it was on Escape', async () => {
+    layOutToolbarAt(100);
+    renderToolbar();
+    await tick();
+    const open = screen.getByRole('button', { name: 'Open' });
+    open.focus();
+    await openMenuOn(open);
+
+    expect(screen.getByRole('button', { name: 'More options' }).getAttribute('aria-expanded')).toBe('false');
+    await userEvent.keyboard('{Escape}');
+
+    await vi.waitFor(() => expect(globalThis.document.activeElement).toBe(open));
   });
 });

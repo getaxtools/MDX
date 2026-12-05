@@ -1552,6 +1552,7 @@ describe('ViewerController', () => {
         isSidebarVisible: true,
         isOutlineVisible: false,
         isStatusBarVisible: true,
+        isToolbarVisible: true,
         isSourceView: false,
         isPreviewBesideEditor: false,
         isShowingHiddenCharacters: false,

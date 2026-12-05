@@ -1692,6 +1692,7 @@ export class ViewerController {
       typography,
       editingMode,
       isStatusBarVisible,
+      isToolbarVisible,
       isPreviewBesideEditor,
       isShowingHiddenCharacters,
     } = viewSettings;
@@ -1703,6 +1704,7 @@ export class ViewerController {
       isSidebarVisible: isSidebarViewShown(viewSettings, 'explorer'),
       isOutlineVisible: isSidebarViewShown(viewSettings, 'outline'),
       isStatusBarVisible,
+      isToolbarVisible,
       isSourceView: this.isSourceView,
       isPreviewBesideEditor,
       isShowingHiddenCharacters,

@@ -60,16 +60,11 @@ const TEXT_EDITING_KEYS: readonly KeyboardShortcut[] = [
   },
 ];
 
-const PLANNED_FEATURE_KEYS: readonly KeyboardShortcut[] = [
-  { combinations: [['ctrl', 'F1']], actionKey: 'shortcuts.planned.showToolbar' },
-];
-
 const KEPT_SHORTCUTS: readonly KeyboardShortcut[] = [
   ...SHORTCUTS_HANDLED_IN_PLACE,
   ...STANDARD_KEYS,
   ...EDITOR_FORMATTING_SHORTCUTS,
   ...TEXT_EDITING_KEYS,
-  ...PLANNED_FEATURE_KEYS,
 ];
 
 /** Whether the user may give these keys to a command, given the keys every command has now. */

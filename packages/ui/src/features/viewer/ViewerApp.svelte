@@ -325,6 +325,21 @@
     );
   }
 
+  let wasToolbarVisible: boolean | undefined;
+
+  // Hiding the toolbar takes any focus inside it, or in its menu, away with it; the document gets it.
+  $effect(() => {
+    const isToolbarVisible = snapshot?.viewer.viewSettings.isToolbarVisible;
+    if (wasToolbarVisible === true && isToolbarVisible === false) void focusDocumentIfFocusWasLost();
+    wasToolbarVisible = isToolbarVisible;
+  });
+
+  async function focusDocumentIfFocusWasLost() {
+    await tick();
+    const focused = globalThis.document.activeElement;
+    if (focused === null || focused === globalThis.document.body) focusDocument();
+  }
+
   /** While editing, the first tab stop may be the preview splitter, and an editor still loading takes focus once ready. */
   function focusDocument() {
     const readingArea = globalThis.document.querySelector('.reading-area');
@@ -652,30 +667,34 @@
               ? undefined
               : () => void controller.execute({ kind: 'showSidebar' })}
           />
-          <div class="document-header">
-            {#if viewSettings.isBreadcrumbsVisible && activeTab && snapshot.activeDocument}
-              <Breadcrumbs
-                displayPath={snapshot.activeDocument.displayPath}
-                fileName={snapshot.activeDocument.fileName}
-                hasFolder={!snapshot.activeDocument.isUntitled}
-                outline={snapshot.activeDocument.outline}
-                {currentHeadingId}
-                {translator}
-                onRevealInExplorer={() =>
-                  void controller.execute({ kind: 'showSidebarView', sidebarView: 'explorer' })}
-                onSelectHeading={goToHeading}
-              />
-            {/if}
-            <DocumentToolbar
-              {viewSettings}
-              hasDocument={snapshot.activeDocument !== undefined}
-              canBeFavourite={activeTab !== undefined && !isActiveUntitled}
-              isFavourite={isActiveFavourite}
-              isEditing={snapshot.isActiveDocumentEditing ?? false}
-              {translator}
-              onCommand={(command: ViewerCommand) => void controller.execute(command)}
-            />
-          </div>
+          {#if viewSettings.isToolbarVisible || (viewSettings.isBreadcrumbsVisible && activeTab && snapshot.activeDocument)}
+            <div class="document-header">
+              {#if viewSettings.isBreadcrumbsVisible && activeTab && snapshot.activeDocument}
+                <Breadcrumbs
+                  displayPath={snapshot.activeDocument.displayPath}
+                  fileName={snapshot.activeDocument.fileName}
+                  hasFolder={!snapshot.activeDocument.isUntitled}
+                  outline={snapshot.activeDocument.outline}
+                  {currentHeadingId}
+                  {translator}
+                  onRevealInExplorer={() =>
+                    void controller.execute({ kind: 'showSidebarView', sidebarView: 'explorer' })}
+                  onSelectHeading={goToHeading}
+                />
+              {/if}
+              {#if viewSettings.isToolbarVisible}
+                <DocumentToolbar
+                  {viewSettings}
+                  hasDocument={snapshot.activeDocument !== undefined}
+                  canBeFavourite={activeTab !== undefined && !isActiveUntitled}
+                  isFavourite={isActiveFavourite}
+                  isEditing={snapshot.isActiveDocumentEditing ?? false}
+                  {translator}
+                  onCommand={(command: ViewerCommand) => void controller.execute(command)}
+                />
+              {/if}
+            </div>
+          {/if}
           {#if editedDocument}
             <FormattingToolbar
               formatting={editorFormatting}

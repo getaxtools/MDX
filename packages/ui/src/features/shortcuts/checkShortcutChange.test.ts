@@ -44,9 +44,9 @@ describe('checkShortcutChange', () => {
   });
 
   it.each([
-    [['ctrl', 'F1'], 'shortcuts.planned.showToolbar'],
+    [['ctrl', 'F1'], 'menu.view.toggleToolbar'],
     [['ctrl', 'alt', 'W'], 'workspaces.switch'],
-  ])('refuses keys kept for planned features or used by a command, such as %j', (combination, actionKey) => {
+  ])('refuses keys kept for the editor or used by a command, such as %j', (combination, actionKey) => {
     expect(check(combination)).toEqual({ isAccepted: false, refusal: { reason: 'usedBy', actionKey } });
   });
 

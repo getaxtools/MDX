@@ -124,6 +124,11 @@ export const COMMAND_SHORTCUTS: readonly CommandShortcut[] = [
     actionKey: 'menu.window.moveTabRight',
   },
   {
+    command: { kind: 'toggleToolbar' },
+    combinations: [['ctrl', 'F1']],
+    actionKey: 'menu.view.toggleToolbar',
+  },
+  {
     command: { kind: 'toggleEditing' },
     combinations: [['ctrl', 'E']],
     actionKey: 'menu.view.toggleEditing',

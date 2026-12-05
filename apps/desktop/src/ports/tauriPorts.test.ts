@@ -326,6 +326,7 @@ describe('TauriAppMenu', () => {
       isSidebarVisible: false,
       isOutlineVisible: true,
       isStatusBarVisible: true,
+      isToolbarVisible: true,
       isSourceView: false,
       isPreviewBesideEditor: false,
       isShowingHiddenCharacters: true,

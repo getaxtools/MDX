@@ -478,6 +478,15 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   ),
   layoutToggle(
     {
+      id: 'toolbar',
+      labelKey: 'menu.view.toggleToolbar',
+      descriptionKey: 'settings.toolbar.description',
+      toggleCommand: { kind: 'toggleToolbar' },
+    },
+    (settings) => settings.isToolbarVisible,
+  ),
+  layoutToggle(
+    {
       id: 'statusBar',
       labelKey: 'menu.view.toggleStatusBar',
       descriptionKey: 'settings.statusBar.description',

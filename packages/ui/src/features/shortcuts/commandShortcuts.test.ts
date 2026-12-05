@@ -84,6 +84,7 @@ describe('commandForShortcut on Windows', () => {
     [keys('u', { ctrlKey: true }), { kind: 'toggleSourceView' }],
     [keys('p', { ctrlKey: true }), { kind: 'print' }],
     [keys('F1'), { kind: 'showKeyboardShortcuts' }],
+    [keys('F1', { ctrlKey: true }), { kind: 'toggleToolbar' }],
     [keys('P', { ctrlKey: true, shiftKey: true }), { kind: 'showCommandPalette' }],
     [keys('O', { ctrlKey: true, shiftKey: true }), { kind: 'toggleOutline' }],
     [keys('PageUp', { ctrlKey: true, shiftKey: true }), { kind: 'moveActiveTab', step: -1 }],

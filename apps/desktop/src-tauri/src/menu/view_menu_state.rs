@@ -7,6 +7,7 @@ pub const EDITING_MODE_ITEM_PREFIX: &str = "editingMode.";
 pub const TOGGLE_SIDEBAR_ITEM_ID: &str = "toggleSidebar";
 pub const TOGGLE_OUTLINE_ITEM_ID: &str = "toggleOutline";
 pub const TOGGLE_STATUS_BAR_ITEM_ID: &str = "toggleStatusBar";
+pub const TOGGLE_TOOLBAR_ITEM_ID: &str = "toggleToolbar";
 pub const TOGGLE_SOURCE_VIEW_ITEM_ID: &str = "toggleSourceView";
 pub const TOGGLE_PREVIEW_BESIDE_EDITOR_ITEM_ID: &str = "togglePreviewBesideEditor";
 pub const TOGGLE_HIDDEN_CHARACTERS_ITEM_ID: &str = "toggleHiddenCharacters";
@@ -23,11 +24,17 @@ pub struct ViewMenuState {
     pub is_sidebar_visible: bool,
     pub is_outline_visible: bool,
     pub is_status_bar_visible: bool,
+    #[serde(default = "shown_by_default")]
+    pub is_toolbar_visible: bool,
     pub is_source_view: bool,
     #[serde(default)]
     pub is_preview_beside_editor: bool,
     #[serde(default)]
     pub is_showing_hidden_characters: bool,
+}
+
+fn shown_by_default() -> bool {
+    true
 }
 
 impl ViewMenuState {
@@ -48,6 +55,7 @@ impl ViewMenuState {
             TOGGLE_SIDEBAR_ITEM_ID => self.is_sidebar_visible,
             TOGGLE_OUTLINE_ITEM_ID => self.is_outline_visible,
             TOGGLE_STATUS_BAR_ITEM_ID => self.is_status_bar_visible,
+            TOGGLE_TOOLBAR_ITEM_ID => self.is_toolbar_visible,
             TOGGLE_SOURCE_VIEW_ITEM_ID => self.is_source_view,
             TOGGLE_PREVIEW_BESIDE_EDITOR_ITEM_ID => self.is_preview_beside_editor,
             TOGGLE_HIDDEN_CHARACTERS_ITEM_ID => self.is_showing_hidden_characters,
@@ -69,10 +77,30 @@ mod tests {
             is_sidebar_visible: true,
             is_outline_visible: false,
             is_status_bar_visible: true,
+            is_toolbar_visible: true,
             is_source_view: false,
             is_preview_beside_editor: true,
             is_showing_hidden_characters: false,
         }
+    }
+
+    #[test]
+    fn checks_the_toolbar_item_while_the_toolbar_is_shown() {
+        let mut state = state();
+
+        assert!(state.is_checked("toggleToolbar"));
+        state.is_toolbar_visible = false;
+        assert!(!state.is_checked("toggleToolbar"));
+    }
+
+    #[test]
+    fn shows_the_toolbar_when_the_window_does_not_say() {
+        let saved = r#"{"theme":"dark","readingWidth":"wide","isSidebarVisible":true,
+            "isOutlineVisible":false,"isStatusBarVisible":true,"isSourceView":false}"#;
+
+        let state: ViewMenuState = serde_json::from_str(saved).unwrap();
+
+        assert!(state.is_toolbar_visible);
     }
 
     #[test]

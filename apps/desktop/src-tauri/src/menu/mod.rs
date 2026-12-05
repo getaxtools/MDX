@@ -22,7 +22,7 @@ use view_menu_state::{
     EDITING_MODE_ITEM_PREFIX, READING_WIDTH_ITEM_PREFIX, THEME_ITEM_PREFIX,
     TOGGLE_HIDDEN_CHARACTERS_ITEM_ID, TOGGLE_OUTLINE_ITEM_ID, TOGGLE_PREVIEW_BESIDE_EDITOR_ITEM_ID,
     TOGGLE_SIDEBAR_ITEM_ID, TOGGLE_SOURCE_VIEW_ITEM_ID, TOGGLE_STATUS_BAR_ITEM_ID,
-    TYPOGRAPHY_ITEM_PREFIX,
+    TOGGLE_TOOLBAR_ITEM_ID, TYPOGRAPHY_ITEM_PREFIX,
 };
 
 pub const MENU_COMMAND_EVENT: &str = "menu-command";
@@ -215,7 +215,7 @@ const PREVIEW_BESIDE_EDITOR_TOGGLE_ITEM: CommandItem = (
     Some("Ctrl+\\"),
 );
 
-const PANEL_TOGGLE_ITEMS: [CommandItem; 3] = [
+const PANEL_TOGGLE_ITEMS: [CommandItem; 4] = [
     (
         TOGGLE_SIDEBAR_ITEM_ID,
         "menu.view.toggleSidebar",
@@ -225,6 +225,11 @@ const PANEL_TOGGLE_ITEMS: [CommandItem; 3] = [
         TOGGLE_OUTLINE_ITEM_ID,
         "menu.view.toggleOutline",
         Some("Ctrl+Shift+O"),
+    ),
+    (
+        TOGGLE_TOOLBAR_ITEM_ID,
+        "menu.view.toggleToolbar",
+        Some("Ctrl+F1"),
     ),
     (TOGGLE_STATUS_BAR_ITEM_ID, "menu.view.toggleStatusBar", None),
 ];

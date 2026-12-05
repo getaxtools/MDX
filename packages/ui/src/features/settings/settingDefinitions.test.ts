@@ -167,6 +167,7 @@ describe('matchingSettings', () => {
       'explorer',
       'outline',
       'breadcrumbs',
+      'toolbar',
       'statusBar',
       'previewBesideEditor',
     ]);
