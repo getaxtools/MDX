@@ -67,6 +67,8 @@ export interface ProtectedNotesActionsDependencies {
   readonly showSetUpDialog: () => void;
   readonly closeSetUpDialog: () => void;
   readonly showNotice: (key: MessageKey, values?: Readonly<Record<string, string>>) => void;
+  /** Takes away a notice raised while the section was unlocked, which may name its notes. */
+  readonly dismissSectionNotice: () => void;
   /** Saves the unsaved edits of this window's protected notes before a lock; false when one was not saved. */
   readonly saveProtectedEdits: () => Promise<boolean>;
   /** Whether this window still has unsaved edits of protected notes. */
@@ -136,6 +138,8 @@ export class ProtectedNotesActions {
   private folderWarning: ProtectedFolderWarning | undefined;
   private wrongPasswordsInARow = 0;
   private isAskingToLock = false;
+  /** Goes up whenever the section locks or is left. */
+  private lockCount = 0;
   private readingKey: string | undefined;
   private forgettingRenders: Promise<void> = Promise.resolve();
   private readonly moves: ProtectedNoteMoves;
@@ -165,6 +169,7 @@ export class ProtectedNotesActions {
       protectedNotes,
       changeableSection: () => this.changeableSection(),
       showNotice,
+      noticesFromNow: () => this.noticesFromNow(),
       now: () => new Date(dependencies.now()),
       onSealed: () => this.pictureUrls.relist(),
     });
@@ -272,6 +277,7 @@ export class ProtectedNotesActions {
       ...this.dependencies,
       changeableSection: () => this.changeableSection(),
       relistNotes: (section: ShownSection) => this.relistAfterMove(section),
+      noticesFromNow: () => this.noticesFromNow(),
     };
   }
 
@@ -332,6 +338,7 @@ export class ProtectedNotesActions {
 
   /** Another workspace is shown; an unfinished set-up waits, and the user is told it does. */
   private forgetSection(): void {
+    this.leaveContent();
     if (this.section && this.unconfirmedRecoveryKeys.has(this.section.key)) {
       this.dependencies.closeSetUpDialog();
       this.dependencies.showNotice('protectedNotes.setUp.unfinished');
@@ -493,9 +500,10 @@ export class ProtectedNotesActions {
       session.updateTabs((tabStrip) => tabStrip.openOrFocus(location));
       return true;
     }
+    const { lockCount } = this;
     try {
       const opened = await protectedNotes.open(section.path, noteId);
-      if (this.section !== section || this.status?.isUnlocked !== true) return false;
+      if (this.wasLockedOrLeftSince(lockCount) || this.section !== section) return false;
       // A move out may have started while the note was read.
       if (!this.openableListing(noteId)) return false;
       session.openProtectedNote(this.documentOf(location, opened), (text) =>
@@ -505,10 +513,21 @@ export class ProtectedNotesActions {
         this.dependencies.showNotice('protectedNotes.open.olderCopy', { name: listing.title });
       return true;
     } catch (error) {
-      const key = problemOf(error, OPEN_PROBLEMS, 'protectedNotes.open.failed');
-      this.dependencies.showNotice(key, { name: listing.title });
+      this.reportOpenFailure(error, listing, lockCount);
       return false;
     }
+  }
+
+  /** The status still answers unlocked for a moment while a lock closes the section. */
+  private wasLockedOrLeftSince(lockCountAtStart: number): boolean {
+    return lockCountAtStart !== this.lockCount || this.status?.isUnlocked !== true;
+  }
+
+  /** Locked or left while the note was read, it must not be named any more. */
+  private reportOpenFailure(error: unknown, { title }: ProtectedNoteListing, lockCountAtStart: number): void {
+    if (lockCountAtStart !== this.lockCount) return;
+    const key = problemOf(error, OPEN_PROBLEMS, 'protectedNotes.open.failed');
+    this.dependencies.showNotice(key, { name: title });
   }
 
   private documentOf(location: DocumentLocation, opened: ProtectedNoteText): OpenedDocument {
@@ -594,8 +613,25 @@ export class ProtectedNotesActions {
     this.dependencies.onChange();
   }
 
+  /** Notices for an operation starting now; after a lock or leave, one that would name something does not. */
+  private noticesFromNow(): (key: MessageKey, values?: Readonly<Record<string, string>>) => void {
+    const lockCountAtStart = this.lockCount;
+    return (key, values) => {
+      const isStale = values !== undefined && lockCountAtStart !== this.lockCount;
+      if (isStale) this.dependencies.showNotice('protectedNotes.lock.unfinished');
+      else this.dependencies.showNotice(key, values);
+    };
+  }
+
+  /** What was shown while the section was unlocked goes; a section already seen as locked showed none. */
+  private leaveContent(): void {
+    this.lockCount += 1;
+    if (this.status?.isUnlocked === true) this.dependencies.dismissSectionNotice();
+  }
+
   /** Closes the section's tabs and drops whatever was rendered of them. */
   private async closeNotesOf(section: ShownSection): Promise<void> {
+    this.leaveContent();
     this.notes = [];
     this.search.forget();
     this.pictureUrls.forget();

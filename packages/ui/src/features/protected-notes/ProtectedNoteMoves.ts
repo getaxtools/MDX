@@ -13,10 +13,14 @@ export interface ChangeableSection {
   readonly key: string;
 }
 
+export type ShowNotice = (key: MessageKey, values?: Readonly<Record<string, string>>) => void;
+
 export interface ProtectedNoteMovesDependencies {
   readonly session: ViewerSession;
   readonly protectedNotes: ProtectedNotesPort;
-  readonly showNotice: (key: MessageKey, values?: Readonly<Record<string, string>>) => void;
+  readonly showNotice: ShowNotice;
+  /** For an operation starting now: once the section locks or is left, its notices name nothing. */
+  readonly noticesFromNow: () => ShowNotice;
   readonly hasUnsavedEdits: (canonicalKey: string) => boolean;
   /** The section only while it is unlocked and no folder warning waits. */
   readonly changeableSection: () => ChangeableSection | undefined;
@@ -48,6 +52,8 @@ export class ProtectedNoteMoves {
   private movingIn: DocumentLocation | undefined;
   private isMoving = false;
 
+  private showMoveNotice: ShowNotice = () => undefined;
+
   constructor(private readonly dependencies: ProtectedNoteMovesDependencies) {}
 
   movingInName(): string | undefined {
@@ -78,6 +84,7 @@ export class ProtectedNoteMoves {
     this.dependencies.onChange();
     if (!note || !section || this.isRefusedForUnsavedEdits(note)) return;
     this.isMoving = true;
+    this.showMoveNotice = this.dependencies.noticesFromNow();
     try {
       await this.moveAway(section, note);
     } finally {
@@ -109,10 +116,10 @@ export class ProtectedNoteMoves {
 
   /** The note's name is now a protected title, so nothing kept outside the section names it. */
   private async forgetPlainNote(note: DocumentLocation, outcome: MoveInOutcome): Promise<void> {
-    const { session, showNotice } = this.dependencies;
+    const { session } = this.dependencies;
     await session.forgetDocument(note.canonicalKey).catch(() => {
       const notice = LISTS_KEPT_NOTICES[outcome];
-      if (notice) showNotice(notice, { fileName: note.fileName });
+      if (notice) this.showMoveNotice(notice, { fileName: note.fileName });
     });
     this.dependencies.onDocumentGone(note.canonicalKey);
     await forgetRenders();
@@ -125,7 +132,7 @@ export class ProtectedNoteMoves {
   }
 
   private async moveIn(section: ChangeableSection, note: DocumentLocation): Promise<MoveInOutcome> {
-    const { protectedNotes, showNotice } = this.dependencies;
+    const { protectedNotes } = this.dependencies;
     const { fileName, displayPath } = note;
     try {
       const { isPlainCopyKept, isIndexCopyKept } = await protectedNotes.moveIn(section.path, {
@@ -134,15 +141,17 @@ export class ProtectedNoteMoves {
         isConfirmed: true,
       });
       if (isPlainCopyKept) {
-        showNotice('protectedNotes.moveIn.plainCopyKept', { fileName, path: displayPath });
+        this.showMoveNotice('protectedNotes.moveIn.plainCopyKept', { fileName, path: displayPath });
         return 'movedPlainCopyKept';
       }
       if (!isIndexCopyKept) return 'moved';
-      showNotice('protectedNotes.moveIn.indexKept', { fileName });
+      this.showMoveNotice('protectedNotes.moveIn.indexKept', { fileName });
       return 'movedIndexKept';
     } catch (error) {
       const failure = error instanceof ProtectedNotesError ? error.failure : undefined;
-      showNotice((failure && MOVE_IN_PROBLEMS[failure]) ?? 'protectedNotes.moveIn.failed', { fileName });
+      this.showMoveNotice((failure && MOVE_IN_PROBLEMS[failure]) ?? 'protectedNotes.moveIn.failed', {
+        fileName,
+      });
       return failure === 'plainNoteChangedCopyKept' ? 'stoppedCopyKept' : 'notMoved';
     }
   }

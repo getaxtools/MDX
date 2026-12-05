@@ -23,6 +23,7 @@ export interface ProtectedPicturesDependencies {
   /** The shown section while it is unlocked and no folder warning waits. */
   readonly changeableSection: () => PictureSection | undefined;
   readonly showNotice: (key: MessageKey, values?: Readonly<Record<string, string>>) => void;
+  readonly noticesFromNow: () => (key: MessageKey, values: Readonly<Record<string, string>>) => void;
   readonly now: () => Date;
   /** Pictures were added to the section, so its list is read again before they are shown. */
   readonly onSealed: () => void;
@@ -42,6 +43,11 @@ const PICTURE_PROBLEMS: Partial<Record<ProtectedNotesFailure, MessageKey>> = {
   tooLarge: 'protectedNotes.attachments.tooLarge',
   invalidRequest: 'protectedNotes.attachments.notAPicture',
 };
+
+function problemKeyOf(error: unknown): MessageKey {
+  const failure = error instanceof ProtectedNotesError ? error.failure : undefined;
+  return (failure && PICTURE_PROBLEMS[failure]) ?? 'protectedNotes.attachments.failed';
+}
 
 /** Seals pasted and dropped pictures into the protected section of the note they are added to. */
 export class ProtectedPictures {
@@ -70,27 +76,24 @@ export class ProtectedPictures {
   }
 
   private async sealEach(location: DocumentLocation, pictures: readonly PictureToSeal[]): Promise<string[]> {
+    const showSealNotice = this.dependencies.noticesFromNow();
     const note = await this.noteInSection(location);
     if (!note) return [];
     const links: string[] = [];
     for (const picture of pictures) {
-      const link = await this.sealed(note, picture);
+      const link = await this.sealed(note, picture).catch((error: unknown) => {
+        showSealNotice(problemKeyOf(error), { name: picture.name });
+        return undefined;
+      });
       if (link !== undefined) links.push(link);
     }
     if (links.length > 0) this.dependencies.onSealed();
     return links;
   }
 
-  private async sealed(note: NoteInSection, picture: PictureToSeal): Promise<string | undefined> {
-    try {
-      const { fileName } = await picture.seal(note.sectionPath);
-      return imageMarkdown(protectedAttachmentPath(note.folder, fileName));
-    } catch (error) {
-      const failure = error instanceof ProtectedNotesError ? error.failure : undefined;
-      const key = (failure && PICTURE_PROBLEMS[failure]) ?? 'protectedNotes.attachments.failed';
-      this.dependencies.showNotice(key, { name: picture.name });
-      return undefined;
-    }
+  private async sealed(note: NoteInSection, picture: PictureToSeal): Promise<string> {
+    const { fileName } = await picture.seal(note.sectionPath);
+    return imageMarkdown(protectedAttachmentPath(note.folder, fileName));
   }
 
   /** A link is relative to the note's folder, so the note must still be in the shown, unlocked section. */

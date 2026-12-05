@@ -281,6 +281,12 @@ export interface RenderedActiveDocument {
   readonly source: string;
 }
 
+interface DocumentNotice {
+  readonly key: MessageKey;
+  readonly values: Readonly<Record<string, string>>;
+  readonly actions?: readonly NoticeAction[];
+}
+
 export interface ViewerSnapshot {
   readonly viewer: ViewerState;
   readonly activeDocument?: RenderedActiveDocument;
@@ -483,6 +489,9 @@ export class ViewerController {
   private pendingProtectedCopy: PendingProtectedCopy | undefined;
   private printRequest = 0;
   private externalLinkRequest: string | undefined;
+  /** The document the web link asked about was in. */
+  private externalLinkSourceKey: string | undefined;
+  private isNoticeFilledIn = false;
   private outsideLinkRequest: OutsideLinkRequest | undefined;
   private linkedHeadingRequest: LinkedHeadingRequest | undefined;
   private isSourceView = false;
@@ -754,6 +763,7 @@ export class ViewerController {
         this.publish(this.composeSnapshot(this.snapshot.notice));
       },
       showNotice: (key, values) => this.showNotice(key, values),
+      dismissSectionNotice: () => this.dismissSectionNotice(),
       saveProtectedEdits: () => this.saveProtectedEdits(),
       hasUnsavedProtectedEdits: () => this.unsavedProtectedLocations().length > 0,
       startEditing: () => this.editingActions.startEditingActiveDocument(),
@@ -1031,12 +1041,18 @@ export class ViewerController {
     const { session, translator } = this.dependencies;
     return new DocumentSaving(session, this.editing, {
       onChange: () => this.publish(this.composeSnapshot(this.snapshot.notice)),
-      onSaveFailed: (fileName) => this.showNotice('errors.document.saveFailed', { path: fileName }),
+      onSaveFailed: ({ canonicalKey, fileName }) =>
+        this.showDocumentNotice(canonicalKey, {
+          key: 'errors.document.saveFailed',
+          values: { path: fileName },
+        }),
       onChangedOnDisk: (location) => this.showChangedOnDiskNotice(location, 'errors.document.changedOnDisk'),
-      onCannotSaveInPlace: (location, failure) =>
-        this.showNotice(`errors.document.${failure}`, { path: location.fileName }, [
-          { label: translator.translate('menu.file.saveAs'), command: { kind: 'saveDocumentAs' } },
-        ]),
+      onCannotSaveInPlace: ({ canonicalKey, fileName }, failure) =>
+        this.showDocumentNotice(canonicalKey, {
+          key: `errors.document.${failure}`,
+          values: { path: fileName },
+          actions: [{ label: translator.translate('menu.file.saveAs'), command: { kind: 'saveDocumentAs' } }],
+        }),
     });
   }
 
@@ -1367,6 +1383,7 @@ export class ViewerController {
   async openLink(link: DocumentLink): Promise<void> {
     if (link.kind === 'external') {
       this.externalLinkRequest = link.href;
+      this.externalLinkSourceKey = this.activeDocument?.canonicalKey;
       this.publish(this.composeSnapshot(this.snapshot.notice));
       return;
     }
@@ -2102,9 +2119,11 @@ export class ViewerController {
     const fileName = exportFileNameFor(document.fileName, format);
     try {
       const savedPath = await documentExport.exportDocument(contents, fileName, format);
-      if (savedPath) this.showNotice('export.done', { path: savedPath });
+      if (savedPath)
+        this.showDocumentNotice(document.canonicalKey, { key: 'export.done', values: { path: savedPath } });
     } catch {
-      this.showNotice('export.failed', { fileName: document.fileName });
+      const values = { fileName: document.fileName };
+      this.showDocumentNotice(document.canonicalKey, { key: 'export.failed', values });
     }
   }
 
@@ -2182,11 +2201,24 @@ export class ViewerController {
     values?: Readonly<Record<string, string | number>>,
     actions: readonly NoticeAction[] = [],
   ): void {
+    this.isNoticeFilledIn = values !== undefined;
     this.noticeActions = actions;
     this.publish(this.composeSnapshot(this.dependencies.translator.translate(key, values)));
   }
 
+  /** A notice naming a document; a protected note that was left meanwhile is not named. */
+  private showDocumentNotice(canonicalKey: string, { key, values, actions }: DocumentNotice): void {
+    if (this.isLeftProtectedNote(canonicalKey)) this.showNotice('protectedNotes.lock.unfinished');
+    else this.showNotice(key, values, actions);
+  }
+
+  /** A notice with nothing filled in names nothing the section held; any other one goes. */
+  private dismissSectionNotice(): void {
+    if (this.isNoticeFilledIn) this.dismissNotice();
+  }
+
   dismissNotice(): void {
+    this.isNoticeFilledIn = false;
     this.noticeActions = [];
     this.publish(this.composeSnapshot(undefined));
   }
@@ -2260,11 +2292,23 @@ export class ViewerController {
 
   /** A protected note whose tab is gone, as on a switch of workspace or a lock, is never published again. */
   private dropLeftProtectedNote(): void {
+    this.dropLeftDocument();
+    this.dropLinkQuestionOfLeftNote();
+    // Last, since giving up a question publishes.
+    this.saving.forgetQuestionsAbout((key) => this.isLeftProtectedNote(key));
+  }
+
+  private dropLeftDocument(): void {
     const key = this.activeDocument?.canonicalKey;
     if (key === undefined || !this.isLeftProtectedNote(key)) return;
     this.activeDocument = undefined;
     this.renderedDocument = undefined;
     this.renderedText = undefined;
+  }
+
+  private dropLinkQuestionOfLeftNote(): void {
+    const key = this.externalLinkSourceKey;
+    if (key !== undefined && this.isLeftProtectedNote(key)) this.externalLinkRequest = undefined;
   }
 
   private isLeftProtectedNote(canonicalKey: string): boolean {

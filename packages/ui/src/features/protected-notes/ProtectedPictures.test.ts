@@ -201,6 +201,7 @@ describe('pictures added to a protected note', () => {
       protectedNotes,
       changeableSection: () => ({ path: OTHER_NOTES, key: 'e:\\other' }),
       showNotice,
+      noticesFromNow: () => showNotice,
       now: () => PASTED_AT,
       onSealed: vi.fn(),
     });
@@ -222,6 +223,7 @@ describe('pictures added to a protected note', () => {
       protectedNotes,
       changeableSection: () => ({ path: JOURNAL, key: 'e:\\journal' }),
       showNotice: vi.fn(),
+      noticesFromNow: () => vi.fn(),
       now: () => PASTED_AT,
       onSealed,
     });

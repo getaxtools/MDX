@@ -2,6 +2,7 @@ import { ViewerSession, WorkspaceKindsState, workspaceKindsFor } from '@mdx/core
 import { createTranslator } from '@mdx/i18n';
 import {
   InMemoryAppState,
+  InMemoryDocumentExport,
   InMemoryDocumentFiles,
   InMemoryDocumentRequests,
   InMemoryNoteFiles,
@@ -32,8 +33,10 @@ async function startUnlockedWithBankDetails() {
     now: () => 1_000,
     createId: () => `workspace-${String((nextId += 1))}`,
   });
+  const documentExport = new InMemoryDocumentExport();
   const controller = new ViewerController({
     session,
+    documentExport,
     requests: new InMemoryDocumentRequests(),
     renderer: createMarkdownRenderer({ window }),
     translator: createTranslator(),
@@ -63,7 +66,7 @@ async function startUnlockedWithBankDetails() {
   await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('locked'));
   await controller.execute({ kind: 'unlockProtectedSection', password: PASSWORD, shouldRemember: false });
   const openBankDetails = () => controller.execute({ kind: 'openProtectedNote', noteId: bankId });
-  return { protectedNotes, snapshot, openBankDetails };
+  return { controller, session, documentExport, protectedNotes, snapshot, openBankDetails };
 }
 
 const tabNamesOf = (snapshot: ViewerSnapshot) =>
@@ -96,5 +99,192 @@ describe('opening a protected note that changed on disk', () => {
     expect(snapshot().notice).toBe(
       'An older copy replaced the protected note "Bank details". It may be missing recent changes.',
     );
+  });
+});
+
+describe('what named a protected note, once the section locks', () => {
+  it.each(['damaged', 'an older copy'])('drops the notice that a note is %s', async (problem) => {
+    const { controller, protectedNotes, snapshot, openBankDetails } = await startUnlockedWithBankDetails();
+    const open = protectedNotes.open.bind(protectedNotes);
+    vi.spyOn(protectedNotes, 'open').mockImplementation(async (location, noteId) => {
+      if (problem === 'damaged') throw new ProtectedNotesError('tampered');
+      return { ...(await open(location, noteId)), isOlderCopy: true };
+    });
+    await openBankDetails();
+    expect(snapshot().notice).toContain('Bank details');
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(snapshot().notice ?? '').not.toContain('Bank details');
+  });
+
+  it('drops the notice naming a note when another workspace is shown', async () => {
+    const { controller, session, protectedNotes, snapshot, openBankDetails } =
+      await startUnlockedWithBankDetails();
+    vi.spyOn(protectedNotes, 'open').mockRejectedValue(new ProtectedNotesError('tampered'));
+    await openBankDetails();
+
+    await controller.execute({
+      kind: 'switchWorkspace',
+      workspaceId: session.workspaces()?.workspaces()[0]?.id ?? '',
+    });
+
+    await vi.waitFor(() => expect(snapshot().notice ?? '').not.toContain('Bank details'));
+  });
+
+  it('drops the notice that a protected note could not be saved', async () => {
+    const { controller, protectedNotes, snapshot, openBankDetails } = await startUnlockedWithBankDetails();
+    await openBankDetails();
+    await controller.execute({ kind: 'toggleEditing' });
+    controller.updateEditedText(snapshot().activeDocument?.canonicalKey ?? '', 'PIN 4821');
+    const save = vi.spyOn(protectedNotes, 'save').mockRejectedValue(new Error('disk full'));
+    await controller.execute({ kind: 'saveDocument' });
+    expect(snapshot().notice).toContain('Bank details');
+
+    controller.updateEditedText(snapshot().activeDocument?.canonicalKey ?? '', '');
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(save).toHaveBeenCalled();
+    expect(snapshot().notice ?? '').not.toContain('Bank details');
+  });
+
+  it('drops the question about a web link taken from a protected note', async () => {
+    const { controller, snapshot, openBankDetails } = await startUnlockedWithBankDetails();
+    await openBankDetails();
+    await controller.openLink({ kind: 'external', href: 'https://example.com/account-4821' });
+    expect(snapshot().externalLinkRequest).toBe('https://example.com/account-4821');
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(snapshot().externalLinkRequest).toBeUndefined();
+  });
+
+  it('drops any notice raised while the section was unlocked, such as one of a move', async () => {
+    const { controller, snapshot, openBankDetails } = await startUnlockedWithBankDetails();
+    await openBankDetails();
+    controller.showNotice('notes.tree.saveFirst', { name: 'Bank details' });
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(snapshot().notice ?? '').not.toContain('Bank details');
+  });
+
+  it('keeps a notice when a section that stayed locked is left', async () => {
+    const { controller, session, snapshot } = await startUnlockedWithBankDetails();
+    await controller.execute({ kind: 'lockProtectedNotes' });
+    controller.showNotice('protectedNotes.create.failed');
+    const shown = snapshot().notice;
+    const otherId = session.workspaces()?.workspaces()[0]?.id ?? '';
+
+    await controller.execute({ kind: 'switchWorkspace', workspaceId: otherId });
+    await vi.waitFor(() => expect(snapshot().protectedNotes).toBeUndefined());
+
+    expect(snapshot().notice).toBe(shown);
+  });
+
+  it('names no note when a read of it fails after the section locked', async () => {
+    const { controller, protectedNotes, snapshot, openBankDetails } = await startUnlockedWithBankDetails();
+    let failRead: () => void = () => undefined;
+    const read = vi
+      .spyOn(protectedNotes, 'open')
+      .mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => (failRead = () => reject(new ProtectedNotesError('tampered')))),
+      );
+    const opening = openBankDetails();
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    failRead();
+    await opening;
+
+    expect(snapshot().notice ?? '').not.toContain('Bank details');
+  });
+
+  it('opens no tab when a read of a note ends while the section is locking', async () => {
+    const { controller, protectedNotes, snapshot, openBankDetails } = await startUnlockedWithBankDetails();
+    const open = protectedNotes.open.bind(protectedNotes);
+    let finishRead: () => void = () => undefined;
+    const read = vi.spyOn(protectedNotes, 'open').mockImplementation(async (location, noteId) => {
+      const opened = await open(location, noteId);
+      await new Promise<void>((resolve) => (finishRead = resolve));
+      return opened;
+    });
+    const opening = openBankDetails();
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The status still answers unlocked until the lock's own read of it returns.
+    vi.spyOn(protectedNotes, 'status').mockReturnValue(new Promise(() => undefined));
+    const locking = controller.execute({ kind: 'lockProtectedNotes' });
+
+    finishRead();
+    await opening;
+
+    expect(tabNamesOf(snapshot())).toEqual([]);
+    void locking;
+  });
+
+  async function editingBankDetails() {
+    const opened = await startUnlockedWithBankDetails();
+    await opened.openBankDetails();
+    await opened.controller.execute({ kind: 'toggleEditing' });
+    const key = opened.snapshot().activeDocument?.canonicalKey ?? '';
+    opened.controller.updateEditedText(key, 'PIN 4821');
+    return { ...opened, key };
+  }
+
+  it('names no note when a save of it fails after the section locked', async () => {
+    const { controller, protectedNotes, snapshot } = await editingBankDetails();
+    let failSave: () => void = () => undefined;
+    const write = vi
+      .spyOn(protectedNotes, 'save')
+      .mockImplementationOnce(
+        () => new Promise((_resolve, reject) => (failSave = () => reject(new Error('disk full')))),
+      );
+    const saving = controller.execute({ kind: 'saveDocument' });
+    await vi.waitFor(() => expect(write).toHaveBeenCalled());
+    await protectedNotes.lock(JOURNAL);
+    await vi.waitFor(() => expect(snapshot().activeDocument).toBeUndefined());
+
+    failSave();
+    await saving;
+
+    expect(snapshot().notice ?? '').not.toContain('Bank details');
+    expect(snapshot().notice).toBeDefined();
+  });
+
+  it('names no note when an export of it fails after the section locked', async () => {
+    const { controller, documentExport, snapshot, openBankDetails } = await startUnlockedWithBankDetails();
+    await openBankDetails();
+    await vi.waitFor(() => expect(snapshot().activeDocument?.fileName).toBe('Bank details'));
+    let failExport: () => void = () => undefined;
+    vi.spyOn(documentExport, 'exportDocument').mockImplementation(
+      () => new Promise((_resolve, reject) => (failExport = () => reject(new Error('disk full')))),
+    );
+    const exporting = controller.execute({ kind: 'saveExport', format: 'html', contents: '<p>x</p>' });
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    failExport();
+    await exporting;
+
+    expect(snapshot().notice ?? '').not.toContain('Bank details');
+  });
+
+  it('drops the question about saving a note once the section locks from elsewhere', async () => {
+    const { controller, protectedNotes, snapshot, key } = await editingBankDetails();
+    vi.spyOn(protectedNotes, 'save').mockRejectedValue(new Error('disk full'));
+    controller.closeTab(key);
+    expect(snapshot().unsavedChanges?.fileNames).toEqual(['Bank details']);
+    const shownWithoutTheTab: string[] = [];
+    controller.subscribe((published) => {
+      if (published.viewer.tabStrip.isOpen(key)) return;
+      shownWithoutTheTab.push(published.activeDocument?.canonicalKey ?? '');
+    });
+
+    await protectedNotes.lock(JOURNAL);
+
+    await vi.waitFor(() => expect(snapshot().unsavedChanges).toBeUndefined());
+    expect(shownWithoutTheTab.length).toBeGreaterThan(0);
+    expect(shownWithoutTheTab.filter((shown) => shown === key)).toEqual([]);
   });
 });

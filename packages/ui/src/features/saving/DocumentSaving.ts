@@ -17,7 +17,7 @@ export interface UnsavedChangesRequest {
 
 export interface DocumentSavingCallbacks {
   readonly onChange: () => void;
-  readonly onSaveFailed: (fileName: string) => void;
+  readonly onSaveFailed: (location: DocumentLocation) => void;
   /** Another program changed the file since it was opened, so saving would overwrite that. */
   readonly onChangedOnDisk: (location: DocumentLocation) => void;
   /** Saving over the file would lose text: the encoding cannot store it, or could not read it. */
@@ -109,6 +109,16 @@ export class DocumentSaving {
     );
   }
 
+  /** Takes documents that are gone out of the pending question, which is given up if none remain. */
+  forgetQuestionsAbout(isGone: (canonicalKey: string) => boolean): void {
+    const pending = this.pendingClose;
+    if (!pending?.locations.some(({ canonicalKey }) => isGone(canonicalKey))) return;
+    const locations = pending.locations.filter(({ canonicalKey }) => !isGone(canonicalKey));
+    this.pendingClose = locations.length === 0 ? undefined : { ...pending, locations };
+    if (locations.length === 0) pending.abandon();
+    this.callbacks.onChange();
+  }
+
   async answer(choice: UnsavedChangesChoice): Promise<void> {
     const pending = this.pendingClose;
     if (!pending) return;
@@ -152,7 +162,7 @@ export class DocumentSaving {
       if (saved) this.continueEditingUnder(canonicalKey, saved.canonicalKey, wasEditing);
       return saved;
     } catch {
-      this.callbacks.onSaveFailed(location.fileName);
+      this.callbacks.onSaveFailed(location);
       return undefined;
     }
   }
@@ -198,7 +208,7 @@ export class DocumentSaving {
     if (failure === 'changedOnDisk') this.callbacks.onChangedOnDisk(location);
     else if (failure === 'cannotEncode' || failure === 'lossyDecoding') {
       this.callbacks.onCannotSaveInPlace(location, failure);
-    } else this.callbacks.onSaveFailed(location.fileName);
+    } else this.callbacks.onSaveFailed(location);
   }
 
   private applyTabCommand(command: TabCommand): void {

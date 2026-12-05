@@ -534,3 +534,29 @@ describe('moving a plain note into Protected Notes', () => {
     );
   });
 });
+
+describe('a move in that ends after the section locked', () => {
+  it('names no note when it reports what was left behind', async () => {
+    const { controller, protectedNotes, snapshot } = await startWithPlainNote();
+    let finish: () => void = () => undefined;
+    const moveIn = vi
+      .spyOn(protectedNotes, 'moveIn')
+      .mockImplementation(
+        () =>
+          new Promise(
+            (resolve) =>
+              (finish = () => resolve({ noteId: 'n1', isPlainCopyKept: false, isIndexCopyKept: true })),
+          ),
+      );
+    const { moving } = await startMove(controller);
+    await vi.waitFor(() => expect(moveIn).toHaveBeenCalled());
+    await protectedNotes.lock(JOURNAL);
+    await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('locked'));
+
+    finish();
+    await moving;
+
+    expect(snapshot().notice ?? '').not.toContain('Bank');
+    expect(snapshot().notice).toBeDefined();
+  });
+});

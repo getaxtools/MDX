@@ -369,7 +369,9 @@ describe('moving a protected note out of Protected Notes', () => {
     ).moving;
 
     expect(moveOut).not.toHaveBeenCalled();
-    expect(snapshot().notice).toBe('Bank could not be moved out of Protected Notes. It is still protected.');
+    expect(snapshot().notice).toBe(
+      'The note could not be moved out of Protected Notes. It is still protected.',
+    );
   });
 
   it('an open still reading when the move starts adds no tab', async () => {
@@ -403,5 +405,32 @@ describe('moving a protected note out of Protected Notes', () => {
     await moving;
 
     expect(tabsAfterOpen).toEqual([]);
+  });
+});
+
+describe('a move out that ends after the section locked', () => {
+  it.each(['saving in other windows', 'writing the plain note'])('names no note after %s', async (heldAt) => {
+    const { controller, protectedNotes, snapshot, noteId } = await startWithProtectedNote();
+    let finish: () => void = () => undefined;
+    const held =
+      heldAt === 'saving in other windows'
+        ? vi
+            .spyOn(protectedNotes, 'saveBeforeLock')
+            .mockImplementation(() => new Promise((resolve) => (finish = () => resolve(true))))
+        : vi
+            .spyOn(protectedNotes, 'moveOut')
+            .mockImplementation(
+              () => new Promise((_resolve, reject) => (finish = () => reject(new Error('disk full')))),
+            );
+    const { moving } = await startMove(controller, noteId);
+    await vi.waitFor(() => expect(held).toHaveBeenCalled());
+    await protectedNotes.lock(JOURNAL);
+    await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('locked'));
+
+    finish();
+    await moving;
+
+    expect(snapshot().notice ?? '').not.toContain('Bank');
+    expect(snapshot().notice).toBeDefined();
   });
 });
