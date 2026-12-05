@@ -288,3 +288,30 @@ describe('what named a protected note, once the section locks', () => {
     expect(shownWithoutTheTab.filter((shown) => shown === key)).toEqual([]);
   });
 });
+
+describe('creating a protected note while the section locks', () => {
+  it('lists and opens nothing of a note made as the section locks', async () => {
+    const { controller, protectedNotes, snapshot } = await startUnlockedWithBankDetails();
+    const list = protectedNotes.list.bind(protectedNotes);
+    let finishListing: (() => void) | undefined;
+    vi.spyOn(protectedNotes, 'list').mockImplementationOnce(async (location) => {
+      const listed = await list(location);
+      await new Promise<void>((resolve) => (finishListing = resolve));
+      return listed;
+    });
+    const creating = controller.execute({ kind: 'createProtectedNote', title: 'Passport' });
+    await vi.waitFor(() => expect(finishListing).toBeDefined());
+    // The status still answers unlocked until the lock's own read of it returns.
+    vi.spyOn(protectedNotes, 'status').mockReturnValue(new Promise(() => undefined));
+    const locking = controller.execute({ kind: 'lockProtectedNotes' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    finishListing?.();
+    await creating;
+
+    // Nothing read after the lock began is listed or opened.
+    expect(snapshot().protectedNotes?.notes.map((note) => note.title)).not.toContain('Passport');
+    expect(tabNamesOf(snapshot())).toEqual([]);
+    void locking;
+  });
+});

@@ -375,8 +375,10 @@ export class ProtectedNotesActions {
 
   /** A section locked or left meanwhile keeps the listing its own lock or switch gave it. */
   private async relistAfterMove(section: ShownSection): Promise<void> {
+    const { lockCount } = this;
     const notes = await this.listNotes(section).catch(() => undefined);
-    if (notes && this.section?.key === section.key && this.status?.isUnlocked === true) this.notes = notes;
+    if (notes && this.section?.key === section.key && !this.wasLockedOrLeftSince(lockCount))
+      this.notes = notes;
   }
 
   private async listNotes(section: ShownSection): Promise<ProtectedNoteListing[]> {
@@ -552,12 +554,15 @@ export class ProtectedNotesActions {
     const { section } = this;
     const trimmedTitle = title.trim();
     if (!section || trimmedTitle === '' || this.folderWarning !== undefined) return;
+    const { lockCount } = this;
     try {
       const noteId = await this.dependencies.protectedNotes.create(section.path, {
         title: trimmedTitle,
         folder: '',
       });
-      this.notes = await this.listNotes(section);
+      const notes = await this.listNotes(section);
+      if (this.wasLockedOrLeftSince(lockCount)) return;
+      this.notes = notes;
       this.dependencies.onChange();
       if (await this.openNote(noteId)) this.dependencies.startEditing();
     } catch {
