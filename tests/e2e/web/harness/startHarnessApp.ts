@@ -29,7 +29,7 @@ import { prepareDisplayLanguage } from '@mdx/ui/startup';
 import { mount } from 'svelte';
 import { followIdleLockTime } from '../../../../apps/desktop/src/followIdleLockTime';
 import { reportInputForIdleLock } from '../../../../apps/desktop/src/reportInputForIdleLock';
-import { DEFAULT_NOTES_FOLDER, type HarnessSeed } from './HarnessSeed';
+import { DEFAULT_NOTES_FOLDER, type HarnessSeed, type SeededNotesLocations } from './HarnessSeed';
 import { IdleLockWatch } from './IdleLockWatch';
 import { FoldersOverDocuments } from './FoldersOverDocuments';
 import { NoteFilesOnDocuments } from './NoteFilesOnDocuments';
@@ -92,11 +92,24 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
   };
 }
 
-function notesLocationsOf({ noteFiles = {} }: HarnessSeed): InMemoryNotesLocations {
+function notesLocationsOf({ noteFiles = {}, notesLocations: seeded }: HarnessSeed): InMemoryNotesLocations {
   const notesLocations = new InMemoryNotesLocations();
   if (Object.keys(noteFiles).length > 0)
     notesLocations.inspections.set(DEFAULT_NOTES_FOLDER.toLowerCase(), 'existingFiles');
+  if (!seeded) return notesLocations;
+  for (const [path, id] of Object.entries(seeded.existingLocationIds))
+    notesLocations.existingLocationIds.set(path, id);
+  for (const path of seeded.missingPaths) notesLocations.missingPaths.add(path);
+  if (seeded.knownFolders) notesLocations.folders = seeded.knownFolders;
   return notesLocations;
+}
+
+function seededLocationsOf(notesLocations: InMemoryNotesLocations): SeededNotesLocations {
+  return {
+    existingLocationIds: Object.fromEntries(notesLocations.existingLocationIds),
+    missingPaths: [...notesLocations.missingPaths],
+    knownFolders: notesLocations.folders,
+  };
 }
 
 function createSession({ documentFiles, appState, workspaceStore }: SharedFakes): ViewerSession {
@@ -204,6 +217,9 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
       if (text !== undefined) fakes.desktopShell.clipboardText = text;
       if (html !== undefined) fakes.desktopShell.clipboardHtml = html;
     },
+    bringNotesFolderBack: () => {
+      fakes.notesLocations.missingPaths.delete(DEFAULT_NOTES_FOLDER.toLowerCase());
+    },
     notePaths: () => fakes.noteFiles.notePaths(),
     writeNote: (path, text) => {
       if (fakes.noteFiles.textOf(path) === undefined) throw new Error(`There is no note at ${path}`);
@@ -250,6 +266,7 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
         documentsByFolder: documentsByFolderOf(fakes.folders),
         workspaceStore: await snapshotOfWorkspaceStore(fakes.workspaceStore),
         noteFiles: notesOf(fakes.noteFiles),
+        notesLocations: seededLocationsOf(fakes.notesLocations),
       };
     },
   };

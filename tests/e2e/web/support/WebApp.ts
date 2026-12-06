@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { KnownFolders } from '@mdx/platform';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { inject } from 'vitest';
 import {
@@ -7,6 +8,7 @@ import {
   type ClipboardContents,
   type HarnessSeed,
   type ProtectedSectionStatus,
+  type SeededNotesLocations,
   type SeededProtectedSection,
 } from '../harness/HarnessSeed';
 import { readSpecProjectFixture } from './readSpecProjectFixture';
@@ -94,13 +96,18 @@ export interface WebLaunchOptions {
   readonly timezoneId?: string;
   /** Notes the first Notes workspace's folder already holds, by path inside it with `/` between the parts. */
   readonly notes?: Readonly<Record<string, string>>;
+  /** The folders Windows names, which decide where a new Notes workspace suggests its folder. */
+  readonly knownFolders?: KnownFolders;
 }
 
 /** What a restart opens at start-up, apart from the documents the app remembers. */
 export type RestartOptions = Pick<
   WebLaunchOptions,
   'documentFileNames' | 'writtenDocuments' | 'workspaceFile'
->;
+> & {
+  /** The first Notes workspace's folder is gone when the app starts again, as a removed drive is. */
+  readonly notesFolderIsMissing?: boolean;
+};
 
 interface SavedLocation {
   readonly canonicalKey: string;
@@ -244,6 +251,11 @@ export class WebApp {
   /** What a note holds now, by its path inside the Notes folder; none if there is no such note. */
   async noteText(notePath: string): Promise<string | undefined> {
     return this.page.evaluate((path) => window.mdxHarness?.documentText(path), notePathOf(notePath));
+  }
+
+  /** Makes the first Notes workspace's folder reachable again; Try Again then shows its notes. */
+  async bringNotesFolderBack(): Promise<void> {
+    await this.page.evaluate(() => window.mdxHarness?.bringNotesFolderBack());
   }
 
   /** The notes of the first Notes workspace's folder, by their paths in it with `/` between the parts. */
@@ -427,7 +439,13 @@ function seedFor(options: WebLaunchOptions): HarnessSeed {
     ...startupWorkspaceFileOf(options.workspaceFile),
     ...specProjectsOf(options.specProjectFixture),
     ...notesOf(options.notes),
+    ...knownFoldersOf(options.knownFolders),
   };
+}
+
+function knownFoldersOf(knownFolders: KnownFolders | undefined) {
+  if (!knownFolders) return {};
+  return { notesLocations: { existingLocationIds: {}, missingPaths: [], knownFolders } };
 }
 
 function notesOf(notes: WebLaunchOptions['notes']) {
@@ -459,7 +477,7 @@ function protectedSectionOf({
 
 function withStartupDocuments(
   remembered: HarnessSeed,
-  { documentFileNames = [], writtenDocuments = {}, workspaceFile }: RestartOptions,
+  { documentFileNames = [], writtenDocuments = {}, workspaceFile, notesFolderIsMissing }: RestartOptions,
 ): HarnessSeed {
   const texts = [
     ...documentFileNames.map((name) => [name, fixtureText(name)] as const),
@@ -473,7 +491,13 @@ function withStartupDocuments(
     },
     startupPaths: texts.map(([name]) => documentPathOf(name)),
     ...startupWorkspaceFileOf(workspaceFile),
+    ...(notesFolderIsMissing ? { notesLocations: withNotesFolderMissing(remembered.notesLocations) } : {}),
   };
+}
+
+function withNotesFolderMissing(notesLocations: SeededNotesLocations | undefined): SeededNotesLocations {
+  const known = notesLocations ?? { existingLocationIds: {}, missingPaths: [] };
+  return { ...known, missingPaths: [...known.missingPaths, DEFAULT_NOTES_FOLDER.toLowerCase()] };
 }
 
 function fixtureText(fileName: string): string {

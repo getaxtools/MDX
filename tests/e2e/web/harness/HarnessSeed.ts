@@ -1,4 +1,9 @@
-import type { InMemorySpecProject, StoredWorkspace, WorkspaceFileContents } from '@mdx/platform';
+import type {
+  InMemorySpecProject,
+  KnownFolders,
+  StoredWorkspace,
+  WorkspaceFileContents,
+} from '@mdx/platform';
 
 /** The workspaces the store holds, as a restart finds them. */
 export interface WorkspaceStoreSnapshot {
@@ -29,6 +34,15 @@ export interface ProtectedSectionStatus {
   readonly canUnlockOnThisPc: boolean;
 }
 
+/** The folders the Notes locations know, as an earlier session left them. */
+export interface SeededNotesLocations {
+  /** The location id of each folder that is a Notes location, by its lowercased path. */
+  readonly existingLocationIds: Readonly<Record<string, string>>;
+  /** The lowercased paths of the Notes folders that are gone. */
+  readonly missingPaths: readonly string[];
+  readonly knownFolders?: KnownFolders;
+}
+
 /** What the fake back ends hold when the page starts. */
 export interface HarnessSeed {
   readonly textByPath: Readonly<Record<string, string>>;
@@ -47,6 +61,8 @@ export interface HarnessSeed {
   readonly startupWorkspaceFile?: WorkspaceFileContents;
   /** The notes the first Notes workspace's folder holds, by their paths in it. */
   readonly noteFiles?: Readonly<Record<string, string>>;
+  /** The Notes locations an earlier launch made, and the folders Windows names. */
+  readonly notesLocations?: SeededNotesLocations;
 }
 
 /** What the system clipboard holds, as text and as HTML. */
@@ -74,6 +90,8 @@ export interface HarnessProbe {
   clipboard(): ClipboardContents;
   /** Puts text or HTML on the clipboard as another program would; what is left out stays as it was. */
   setClipboard(contents: Partial<ClipboardContents>): void;
+  /** Makes the first Notes workspace's folder reachable again, as a drive coming back would. */
+  bringNotesFolderBack(): void;
   /** The full paths of every note the Notes workspaces hold, sorted. */
   notePaths(): string[];
   /** Writes a note as another program would, without telling the app; the note must exist. */

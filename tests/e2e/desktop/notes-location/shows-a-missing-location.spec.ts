@@ -1,10 +1,9 @@
-import { existsSync, renameSync } from 'node:fs';
+import { renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ControlWheelPage } from '../../pages/ControlWheelPage';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { DesktopApp } from '../../support/DesktopApp';
-import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
 const MISSING_HEADING = 'h1=Your notes folder is not available';
@@ -58,18 +57,6 @@ describe('a Notes workspace whose folder is missing', () => {
     await dialog.$('button=Create').click();
     await app.browser.waitUntil(async () => (await mainWindow.windowTitle()) === `${name} - MDX`);
   }
-
-  it('an unavailable location shows the three actions', async () => {
-    const panel = app.browser.$('main[aria-labelledby="notes-location-missing-heading"]');
-    await app.browser.$(MISSING_HEADING).waitForDisplayed();
-
-    const buttons = await panel.$$('button').map((button) => button.getText());
-
-    expect(buttons).toEqual(['Try Again', 'Locate Folder…', 'Choose Another Folder…']);
-    expect((await panel.getText()).toLowerCase()).toContain(notesFolder.toLowerCase());
-    expect(existsSync(notesFolder)).toBe(false);
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-  });
 
   it('Try Again shows the notes once the folder is back', async () => {
     await app.browser.$(MISSING_HEADING).waitForDisplayed();
