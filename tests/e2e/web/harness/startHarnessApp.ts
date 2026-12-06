@@ -146,6 +146,14 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
     reportFolderChange: (folderPath) => {
       fakes.folderWatcher.reportChanges([folderPath]);
     },
+    clipboard: () => ({
+      text: fakes.desktopShell.clipboardText,
+      html: fakes.desktopShell.clipboardHtml,
+    }),
+    setClipboard: ({ text, html }) => {
+      if (text !== undefined) fakes.desktopShell.clipboardText = text;
+      if (html !== undefined) fakes.desktopShell.clipboardHtml = html;
+    },
     seedForRestart: async () => {
       await controller.saveNow();
       return {

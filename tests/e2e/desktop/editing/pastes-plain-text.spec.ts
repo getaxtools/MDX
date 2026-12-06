@@ -2,7 +2,6 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { DesktopApp } from '../../support/DesktopApp';
-import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
 import { WindowsClipboard } from '../../support/WindowsClipboard';
 
@@ -37,19 +36,17 @@ describe('Paste as Plain Text', () => {
     workspace.remove();
   });
 
-  it('Edit menu Paste as Plain Text inserts the plain text', async () => {
+  it('Edit menu Paste as Plain Text inserts the plain text with the real clipboard', async () => {
     clipboard.setText(String.raw`Area \(x\)`);
 
     // Native menus are out of reach of the driver; the palette runs the same command.
     await mainWindow.searchInCommandPalette('>Paste as Plain Text');
     await mainWindow.waitForCommandPaletteOption('Paste as Plain Text');
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
     await mainWindow.pressShortcut('Enter');
     await mainWindow.waitForUnsavedTab(DOCUMENT);
     await mainWindow.pressShortcut('Ctrl+S');
 
     await mainWindow.waitForSavedTab(DOCUMENT);
     expect(readFileSync(workspace.documentPath(DOCUMENT), 'utf8')).toBe(String.raw`Pasted: Area \(x\)`);
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
   });
 });

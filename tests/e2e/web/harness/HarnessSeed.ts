@@ -22,6 +22,12 @@ export interface HarnessSeed {
   readonly workspaceStore?: WorkspaceStoreSnapshot;
 }
 
+/** What the system clipboard holds, as text and as HTML. */
+export interface ClipboardContents {
+  readonly text: string;
+  readonly html: string;
+}
+
 /** What the tests read that the page itself does not show. */
 export interface HarnessProbe {
   /** The title the app asks the system to give its window. */
@@ -38,6 +44,9 @@ export interface HarnessProbe {
   setFolderDocuments(folderPath: string, documentPaths: readonly string[]): void;
   /** Tells the app, as the folder watcher does, that a folder changed on disk. */
   reportFolderChange(folderPath: string): void;
+  clipboard(): ClipboardContents;
+  /** Puts text or HTML on the clipboard as another program would; what is left out stays as it was. */
+  setClipboard(contents: Partial<ClipboardContents>): void;
   /** What a restarted app finds: the state saved at a clean quit, every document and every folder. */
   seedForRestart(): Promise<HarnessSeed>;
 }

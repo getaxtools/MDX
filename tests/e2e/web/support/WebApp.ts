@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { inject } from 'vitest';
-import type { HarnessSeed } from '../harness/HarnessSeed';
+import type { ClipboardContents, HarnessSeed } from '../harness/HarnessSeed';
 
 const FIXTURE_DOCUMENTS_FOLDER = join(import.meta.dirname, '..', '..', '..', 'fixtures', 'documents');
 /** What the documents folder lists, in the order the Explorer shows it. */
@@ -188,6 +188,18 @@ export class WebApp {
       (folder) => window.mdxHarness?.reportFolderChange(folder),
       DOCUMENTS_FOLDER_PATH,
     );
+  }
+
+  /** What the system clipboard holds now, as the app left it or as the test put it. */
+  async clipboard(): Promise<ClipboardContents> {
+    const contents = await this.page.evaluate(() => window.mdxHarness?.clipboard());
+    if (!contents) throw new Error('The page has no harness to read the clipboard from');
+    return contents;
+  }
+
+  /** Puts text or HTML on the clipboard as another program would. */
+  async setClipboard(contents: Partial<ClipboardContents>): Promise<void> {
+    await this.page.evaluate((put) => window.mdxHarness?.setClipboard(put), contents);
   }
 
   /**

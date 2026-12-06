@@ -4,6 +4,14 @@ import { expect } from 'vitest';
 
 const translator = createTranslator();
 
+/** What a paste carries: any of the kinds the clipboard hands to a page. */
+export interface PastedContents {
+  readonly text?: string;
+  readonly html?: string;
+  /** The bytes of a PNG picture. */
+  readonly pictureBytes?: readonly number[];
+}
+
 export class WebMainWindowPage {
   constructor(readonly page: Page) {}
 
@@ -224,6 +232,28 @@ export class WebMainWindowPage {
 
   async editorText(): Promise<string> {
     return this.editorTextBox().innerText();
+  }
+
+  /**
+   * Sends the paste event the browser fires for the focused element, carrying what a copy in another
+   * program would leave on the clipboard.
+   */
+  async pasteIntoFocusedElement({ text, html, pictureBytes }: PastedContents): Promise<void> {
+    await this.page.evaluate(
+      (contents) => {
+        const transfer = new DataTransfer();
+        if (contents.text !== undefined) transfer.setData('text/plain', contents.text);
+        if (contents.html !== undefined) transfer.setData('text/html', contents.html);
+        if (contents.pictureBytes)
+          transfer.items.add(
+            new File([new Uint8Array(contents.pictureBytes)], 'image.png', { type: 'image/png' }),
+          );
+        (document.activeElement ?? document.body).dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }),
+        );
+      },
+      { text, html, pictureBytes },
+    );
   }
 
   async typeAtEndOfDocument(text: string): Promise<void> {
