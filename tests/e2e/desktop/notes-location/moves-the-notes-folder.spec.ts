@@ -9,9 +9,6 @@ import { TestWorkspace } from '../../support/TestWorkspace';
 
 const SEARCH_WAIT_MS = 10_000;
 const MOVE_WAIT_MS = 30_000;
-/** Long enough per file to type while the move runs; the notes folder holds four files. */
-const SLOW_MOVE_PAUSE_MS = 2_500;
-const MOVING_STATUS = 'notes are read-only';
 
 describe('moving the notes folder', () => {
   let workspace: TestWorkspace;
@@ -25,7 +22,7 @@ describe('moving the notes folder', () => {
     workspace.remove();
   });
 
-  async function startWithNotes(environment: Readonly<Record<string, string>> = {}): Promise<void> {
+  async function startWithNotes(): Promise<void> {
     workspace = TestWorkspace.create();
     notesFolder = join(workspace.homeDocumentsFolder, 'MDX Notes');
     newFolder = join(workspace.homeDocumentsFolder, 'Moved Notes');
@@ -35,7 +32,7 @@ describe('moving the notes folder', () => {
     writeFileSync(join(notesFolder, 'Plan.md'), '# Plan\n\nSee [[Paris]].\n');
     app = await DesktopApp.launch({
       workspace,
-      environment: { MDX_PICKED_FOLDER: newFolder, ...environment },
+      environment: { MDX_PICKED_FOLDER: newFolder },
     });
     mainWindow = new MainWindowPage(app.browser);
     await mainWindow.emptyStateText();
@@ -113,25 +110,5 @@ describe('moving the notes folder', () => {
     const settings = app.browser.$('section[aria-labelledby="settings-section-notes"]');
     expect((await settings.getText()).toLowerCase()).toContain(newFolder.toLowerCase());
     expect(await mainWindow.windowTitle()).toBe('Journal - MDX');
-  });
-
-  it('typing is refused during a move', async () => {
-    await startWithNotes({ MDX_MOVE_FILE_PAUSE_MS: String(SLOW_MOVE_PAUSE_MS) });
-    await (await mainWindow.treeItem('notes.tree.title', 'Plan')).click();
-    await mainWindow.waitForDocumentHeading('Plan');
-    await mainWindow.startEditing();
-    await changeLocation();
-    await app.browser.$('[role="alertdialog"]').$('button=Move Notes').click();
-    await mainWindow.waitForStatusBarText(MOVING_STATUS);
-
-    await mainWindow.typeAtEndOfDocument(' typed during the move');
-
-    const editorText = await app.browser.$('[role="textbox"][aria-label^="Source of"]').getText();
-    expect(editorText).not.toContain('typed during the move');
-    expect(await mainWindow.statusBarText()).toContain(MOVING_STATUS);
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-    await removalOffer();
-    await mainWindow.pressShortcut('Escape');
-    expect(readFileSync(join(notesFolder, 'Plan.md'), 'utf8')).toBe('# Plan\n\nSee [[Paris]].\n');
   });
 });

@@ -98,6 +98,10 @@ export interface WebLaunchOptions {
   readonly notes?: Readonly<Record<string, string>>;
   /** The folders Windows names, which decide where a new Notes workspace suggests its folder. */
   readonly knownFolders?: KnownFolders;
+  /** The folder the folder picker answers with, as the user chooses it; the user cancels it by default. */
+  readonly pickedFolder?: string;
+  /** Moves of the notes folder run until `finishNotesMove` lets them go on. */
+  readonly holdsNotesMoves?: boolean;
 }
 
 /** What a restart opens at start-up, apart from the documents the app remembers. */
@@ -251,6 +255,16 @@ export class WebApp {
   /** What a note holds now, by its path inside the Notes folder; none if there is no such note. */
   async noteText(notePath: string): Promise<string | undefined> {
     return this.page.evaluate((path) => window.mdxHarness?.documentText(path), notePathOf(notePath));
+  }
+
+  /** Lets a held move of the notes folder go on, as the copy of the last file finishing would. */
+  async finishNotesMove(): Promise<void> {
+    await this.page.evaluate(() => window.mdxHarness?.finishNotesMove());
+  }
+
+  /** What the app asked of the notes moves, in order: the step and what it was asked about. */
+  async notesMoveCalls(): Promise<string[]> {
+    return (await this.page.evaluate(() => window.mdxHarness?.notesMoveCalls())) ?? [];
   }
 
   /** Makes the first Notes workspace's folder reachable again; Try Again then shows its notes. */
@@ -438,8 +452,16 @@ function seedFor(options: WebLaunchOptions): HarnessSeed {
       : {}),
     ...startupWorkspaceFileOf(options.workspaceFile),
     ...specProjectsOf(options.specProjectFixture),
+    ...notesSeedOf(options),
+  };
+}
+
+function notesSeedOf(options: WebLaunchOptions) {
+  return {
     ...notesOf(options.notes),
     ...knownFoldersOf(options.knownFolders),
+    ...(options.pickedFolder === undefined ? {} : { pickedFolder: options.pickedFolder }),
+    ...(options.holdsNotesMoves ? { holdsNotesMoves: true } : {}),
   };
 }
 

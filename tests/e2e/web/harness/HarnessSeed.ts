@@ -63,6 +63,10 @@ export interface HarnessSeed {
   readonly noteFiles?: Readonly<Record<string, string>>;
   /** The Notes locations an earlier launch made, and the folders Windows names. */
   readonly notesLocations?: SeededNotesLocations;
+  /** The folder the folder picker answers with; none when the user cancels it. */
+  readonly pickedFolder?: string;
+  /** Moves of the notes folder run until the test lets them finish. */
+  readonly holdsNotesMoves?: boolean;
 }
 
 /** What the system clipboard holds, as text and as HTML. */
@@ -90,6 +94,10 @@ export interface HarnessProbe {
   clipboard(): ClipboardContents;
   /** Puts text or HTML on the clipboard as another program would; what is left out stays as it was. */
   setClipboard(contents: Partial<ClipboardContents>): void;
+  /** Lets a held move of the notes folder go on. */
+  finishNotesMove(): void;
+  /** What the app asked of the notes moves, in order, such as `plan C:\Moved` or `keep <location id>`. */
+  notesMoveCalls(): string[];
   /** Makes the first Notes workspace's folder reachable again, as a drive coming back would. */
   bringNotesFolderBack(): void;
   /** The full paths of every note the Notes workspaces hold, sorted. */

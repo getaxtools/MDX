@@ -93,6 +93,23 @@ export class WebNotesPage {
     return this.page.locator('.cm-tooltip-autocomplete [role="option"] .cm-completionLabel').allInnerTexts();
   }
 
+  /** Opens Change Location in Settings and waits for the question about moving the notes to a folder. */
+  async startMovingNotes(newFolder: string): Promise<void> {
+    await this.mainWindow.pressShortcut('Ctrl+,');
+    const section = this.page.locator('section[aria-labelledby="settings-section-notes"]');
+    await section.getByRole('button', { name: 'Change Location…' }).click();
+    await this.page.getByRole('alertdialog').getByText(`Move your notes to ${newFolder}?`).waitFor();
+  }
+
+  async confirmMovingNotes(): Promise<void> {
+    await this.page.getByRole('alertdialog').getByRole('button', { name: 'Move Notes' }).click();
+  }
+
+  /** What the app offers once the notes are in their new folder. */
+  removalOffer(newFolder: string): Locator {
+    return this.page.getByRole('alertdialog').filter({ hasText: `Your notes are now in ${newFolder}` });
+  }
+
   async openTrash(): Promise<Locator> {
     await this.page.locator('button[aria-label="Show Trash"]').click();
     const trash = this.dialog();

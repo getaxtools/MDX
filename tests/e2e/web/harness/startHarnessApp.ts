@@ -47,6 +47,7 @@ interface SharedFakes {
   readonly noteFiles: NoteFilesOnDocuments;
   readonly notesIndex: NotesIndexOverNoteFiles;
   readonly notesLocations: InMemoryNotesLocations;
+  readonly notesMoves: InMemoryNotesMoves;
   readonly appState: InMemoryAppState;
   readonly desktopShell: InMemoryDesktopShell;
   readonly documentWatcher: InMemoryDocumentWatcher;
@@ -78,6 +79,7 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
     noteFiles,
     notesIndex: new NotesIndexOverNoteFiles(noteFiles),
     notesLocations: notesLocationsOf(seed),
+    notesMoves: notesMovesOf(seed),
     appState: new InMemoryAppState(seed.savedState),
     desktopShell: new InMemoryDesktopShell(),
     documentWatcher: new InMemoryDocumentWatcher(),
@@ -112,6 +114,12 @@ function seededLocationsOf(notesLocations: InMemoryNotesLocations): SeededNotesL
   };
 }
 
+function notesMovesOf({ holdsNotesMoves = false }: HarnessSeed): InMemoryNotesMoves {
+  const notesMoves = new InMemoryNotesMoves();
+  notesMoves.isHoldingRuns = holdsNotesMoves;
+  return notesMoves;
+}
+
 function createSession({ documentFiles, appState, workspaceStore }: SharedFakes): ViewerSession {
   return new ViewerSession({
     documentFiles,
@@ -125,10 +133,15 @@ function createSession({ documentFiles, appState, workspaceStore }: SharedFakes)
   });
 }
 
-function foldersOf({ documentsByFolder = {} }: HarnessSeed, documentFiles: InMemoryDocumentFiles) {
+function foldersOf(
+  { documentsByFolder = {}, pickedFolder }: HarnessSeed,
+  documentFiles: InMemoryDocumentFiles,
+) {
   const contents: Record<string, InMemoryFolderContents> = {};
   for (const [path, documents] of Object.entries(documentsByFolder)) contents[path] = { documents };
-  return new FoldersOverDocuments(contents, documentFiles);
+  const folders = new FoldersOverDocuments(contents, documentFiles);
+  folders.pickedFolder = pickedFolder;
+  return folders;
 }
 
 function createController(
@@ -154,7 +167,7 @@ function createController(
     attachments: new InMemoryAttachments(),
     workspaceFiles: fakes.workspaceFiles,
     notesLocations: fakes.notesLocations,
-    notesMoves: new InMemoryNotesMoves(),
+    notesMoves: fakes.notesMoves,
     noteFiles: fakes.noteFiles,
     noteTransfer: new InMemoryNoteTransfer(),
     notesIndex: fakes.notesIndex,
@@ -217,6 +230,10 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
       if (text !== undefined) fakes.desktopShell.clipboardText = text;
       if (html !== undefined) fakes.desktopShell.clipboardHtml = html;
     },
+    finishNotesMove: () => {
+      fakes.notesMoves.finishRun();
+    },
+    notesMoveCalls: () => [...fakes.notesMoves.calls],
     bringNotesFolderBack: () => {
       fakes.notesLocations.missingPaths.delete(DEFAULT_NOTES_FOLDER.toLowerCase());
     },
