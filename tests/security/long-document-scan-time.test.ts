@@ -5,6 +5,8 @@ const MEGABYTE = 1024 * 1024;
 const SECTION_LENGTH = 4096;
 /** A quadratic scan of these sources takes about a minute; one pass takes a few milliseconds. */
 const ONE_PASS_BUDGET_MS = 1000;
+/** One pass takes over a second when the whole suite runs with coverage; a quadratic one takes three or more alone. */
+const HEADING_IDS_BUDGET_MS = 2500;
 
 const renderer = createMarkdownRenderer({ window });
 
@@ -36,7 +38,7 @@ describe('a long document shown in sections', () => {
 
     const { sections } = renderer.renderSections(heading.repeat(count), SECTION_LENGTH);
 
-    expect(performance.now() - startedAt).toBeLessThan(ONE_PASS_BUDGET_MS);
+    expect(performance.now() - startedAt).toBeLessThan(HEADING_IDS_BUDGET_MS);
     expect(sections.at(-1)?.headingIds.at(-1)).toMatch(new RegExp(`-${String(count - 1)}$`));
   });
 });
