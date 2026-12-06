@@ -167,6 +167,11 @@ export class WebMainWindowPage {
     await expect.poll(() => unsaved.count()).toBe(0);
   }
 
+  /** Types into the focused text field the way an input method inserts text. */
+  async typeInFocusedField(text: string): Promise<void> {
+    await this.page.keyboard.insertText(text);
+  }
+
   toolbarButton(labelKey: MessageKey): Locator {
     return this.page.getByRole('toolbar').locator(`button[aria-label="${translator.translate(labelKey)}"]`);
   }
