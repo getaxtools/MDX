@@ -13,6 +13,11 @@ mod notes;
 mod notes_index;
 mod notes_location;
 mod notes_transfer;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the engine that fills it comes next")
+)]
+mod notes_vectors;
 mod open_requests;
 mod platform;
 #[cfg(windows)]
