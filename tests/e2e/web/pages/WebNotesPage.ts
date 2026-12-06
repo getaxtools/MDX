@@ -53,4 +53,45 @@ export class WebNotesPage {
     await this.noteRow(name).click();
     await this.mainWindow.waitForDocumentHeading(name);
   }
+
+  async createNote(name: string): Promise<void> {
+    await this.startNewNote(name);
+    await this.mainWindow.waitForActiveTab(`${name}.md`);
+  }
+
+  /** Types a name into New Note and presses Enter, whether or not a note is made. */
+  async startNewNote(name: string): Promise<void> {
+    await this.page.locator('button[aria-label="New Note"]').click();
+    const input = this.page.locator('input[aria-label="Name of the new note"]');
+    await input.fill(name);
+    await input.press('Enter');
+  }
+
+  async renameNote(name: string, newName: string): Promise<void> {
+    await this.noteRow(name).press('F2');
+    const input = this.page.locator(`input[aria-label="New name for ${name}"]`);
+    await input.fill(newName);
+    await input.press('Enter');
+  }
+
+  /** Cuts a note and pastes it under another one, as that note's child. */
+  async moveNoteUnder(name: string, parentName: string): Promise<void> {
+    await this.mainWindow.openContextMenuOn(this.noteRow(name));
+    await this.mainWindow.chooseMenuItem('notes.tree.cut');
+    await this.mainWindow.openContextMenuOn(this.noteRow(parentName));
+    await this.mainWindow.chooseMenuItem('notes.tree.pasteAsChild');
+  }
+
+  /** Presses Delete on a note and agrees to move it to the trash. */
+  async moveNoteToTrash(name: string): Promise<void> {
+    await this.noteRow(name).press('Delete');
+    await this.page.getByRole('alertdialog').getByRole('button', { name: 'Move to Trash' }).click();
+  }
+
+  async openTrash(): Promise<Locator> {
+    await this.page.locator('button[aria-label="Show Trash"]').click();
+    const trash = this.dialog();
+    await trash.waitFor();
+    return trash;
+  }
 }

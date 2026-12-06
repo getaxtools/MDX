@@ -3,11 +3,25 @@ import {
   type DocumentLocation,
   type InMemoryDocumentFiles,
   type NoteCreation,
+  type NoteDeletion,
   type NoteInFolder,
+  type NoteMove,
+  type NoteRename,
+  type NoteRestore,
+  type NoteTrashEntry,
 } from '@mdx/platform';
+
+const NOTE_EXTENSION = /\.(md|markdown|mdown|mkd|mdx)$/i;
+
+interface TrashedTexts {
+  readonly note: string;
+  readonly texts: ReadonlyMap<string, string>;
+}
 
 /** Notes that open as documents: what a note holds is what the document of the same path holds. */
 export class NoteFilesOnDocuments extends InMemoryNoteFiles {
+  private readonly trashedTexts = new Map<string, TrashedTexts>();
+
   constructor(
     private readonly documentFiles: InMemoryDocumentFiles,
     seededNotes: Readonly<Record<string, string>> = {},
@@ -32,6 +46,63 @@ export class NoteFilesOnDocuments extends InMemoryNoteFiles {
     this.documentFiles.write(note.displayPath, creation.text);
     return note;
   }
+
+  override async renameNote(rename: NoteRename): Promise<DocumentLocation> {
+    const renamed = await super.renameNote(rename);
+    this.relocateDocuments(rename.note, renamed.displayPath);
+    return renamed;
+  }
+
+  override async moveNote(move: NoteMove): Promise<DocumentLocation> {
+    const moved = await super.moveNote(move);
+    this.relocateDocuments(move.note, moved.displayPath);
+    return moved;
+  }
+
+  override async deleteNote(deletion: NoteDeletion): Promise<NoteTrashEntry> {
+    const texts = this.documentTextsOfNoteAndChildren(deletion.note);
+    const entry = await super.deleteNote(deletion);
+    for (const path of texts.keys()) this.documentFiles.delete(path);
+    this.trashedTexts.set(entry.id, { note: deletion.note, texts });
+    return entry;
+  }
+
+  override async restoreNote(restore: NoteRestore): Promise<DocumentLocation> {
+    const restored = await super.restoreNote(restore);
+    const trashed = this.trashedTexts.get(restore.entryId);
+    if (trashed) {
+      this.trashedTexts.delete(restore.entryId);
+      for (const [path, text] of trashed.texts)
+        this.documentFiles.write(placedAfterMove(path, trashed.note, restored.displayPath), text);
+    }
+    return restored;
+  }
+
+  private documentTextsOfNoteAndChildren(note: string): Map<string, string> {
+    const children = childrenFolderOf(note).toLowerCase();
+    const texts = new Map<string, string>();
+    for (const [path, text] of Object.entries(this.documentFiles.textsByPath())) {
+      const key = path.toLowerCase();
+      if (key === note.toLowerCase() || key.startsWith(`${children}\\`)) texts.set(path, text);
+    }
+    return texts;
+  }
+
+  private relocateDocuments(fromNote: string, toNote: string): void {
+    for (const [path, text] of this.documentTextsOfNoteAndChildren(fromNote)) {
+      this.documentFiles.delete(path);
+      this.documentFiles.write(placedAfterMove(path, fromNote, toNote), text);
+    }
+  }
+}
+
+function childrenFolderOf(note: string): string {
+  return note.replace(NOTE_EXTENSION, '');
+}
+
+function placedAfterMove(path: string, fromNote: string, toNote: string): string {
+  if (path.toLowerCase() === fromNote.toLowerCase()) return toNote;
+  return childrenFolderOf(toNote) + path.slice(childrenFolderOf(fromNote).length);
 }
 
 /** The folders between the notes folder and each note, outermost first. */
