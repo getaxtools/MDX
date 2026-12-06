@@ -32,29 +32,6 @@ describe('switching between Rich text and Source', () => {
     workspace.remove();
   });
 
-  it('Ctrl+E switches to editing and back', async () => {
-    await mainWindow.pressShortcut('Ctrl+E');
-    await app.browser.$('[role="textbox"][aria-label="Source of modes.md"]').waitForDisplayed();
-
-    await mainWindow.pressShortcut('Ctrl+E');
-
-    await app.browser.$('[role="textbox"][aria-label="Source of modes.md"]').waitForExist({ reverse: true });
-    await mainWindow.waitForDocumentHeading('A setext heading');
-  });
-
-  it('Ctrl+/ switches to Source and back', async () => {
-    await mainWindow.openEditor();
-    expect(await mainWindow.isEditorInRichText()).toBe(true);
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-
-    await mainWindow.switchEditingMode();
-    expect(await mainWindow.isEditorInRichText()).toBe(false);
-    await mainWindow.switchEditingMode();
-
-    expect(await mainWindow.isEditorInRichText()).toBe(true);
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-  });
-
   it('saving after mode switches leaves a CRLF file with a BOM byte-identical', async () => {
     const before = readFileSync(workspace.documentPath(DOCUMENT));
     await mainWindow.openEditor();

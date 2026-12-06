@@ -146,6 +146,22 @@ export class WebMainWindowPage {
     return this.page.locator('[role="textbox"][aria-label^="Source of"]');
   }
 
+  /** Ctrl+/ between Rich text and Source, waiting for the editor to show the other mode. */
+  async switchEditingMode(): Promise<void> {
+    const wasRichText = await this.isEditorInRichText();
+    await this.pressShortcut('Ctrl+/');
+    await expect.poll(() => this.isEditorInRichText()).toBe(!wasRichText);
+  }
+
+  /** The editor marks Rich text with a class only; the mode has no role or accessible name of its own. */
+  async isEditorInRichText(): Promise<boolean> {
+    return (await this.page.locator('.cm-editor.cm-rich-text').count()) > 0;
+  }
+
+  async editorText(): Promise<string> {
+    return this.editorTextBox().innerText();
+  }
+
   async typeAtEndOfDocument(text: string): Promise<void> {
     await this.editorTextBox().click();
     await this.pressShortcut('Ctrl+End');
@@ -170,6 +186,32 @@ export class WebMainWindowPage {
   /** Types into the focused text field the way an input method inserts text. */
   async typeInFocusedField(text: string): Promise<void> {
     await this.page.keyboard.insertText(text);
+  }
+
+  async waitForUnsavedTab(fileName: string): Promise<void> {
+    const hint = translator.translate('tabs.status.unsavedHint');
+    await this.page
+      .getByRole('tab', { selected: true })
+      .filter({ hasText: fileName })
+      .filter({ hasText: hint })
+      .waitFor();
+  }
+
+  async answerUnsavedChanges(labelKey: MessageKey): Promise<void> {
+    await this.page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: translator.translate(labelKey), exact: true })
+      .click();
+  }
+
+  async waitForNotice(messageKey: MessageKey, values: Record<string, string>): Promise<void> {
+    const message = translator.translate(messageKey, values);
+    await this.page.locator('[aria-live="polite"] span', { hasText: message }).first().waitFor();
+  }
+
+  async clickNoticeAction(labelKey: MessageKey): Promise<void> {
+    const label = translator.translate(labelKey);
+    await this.page.locator('[aria-live="polite"]').getByRole('button', { name: label, exact: true }).click();
   }
 
   toolbarButton(labelKey: MessageKey): Locator {
