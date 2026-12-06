@@ -456,3 +456,4 @@ export {
   type WebAddressRefusal,
   type WebAddressResult,
 } from './remote-documents/parseWebAddress';
+export { resolveWebLink, type WebLinkRefusal, type WebLinkTarget } from './remote-documents/resolveWebLink';
