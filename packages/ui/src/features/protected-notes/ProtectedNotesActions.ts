@@ -490,8 +490,14 @@ export class ProtectedNotesActions {
       this.folderWarnings.delete(section.key);
     } catch {
       await this.readSection(section);
+      this.tellFolderNotKept(section);
     }
     this.dependencies.onChange();
+  }
+
+  private tellFolderNotKept({ key }: ShownSection): void {
+    if (this.section?.key === key && this.folderWarning !== undefined)
+      this.dependencies.showNotice('protectedNotes.folderWarning.keepFailed');
   }
 
   private async forgetThisPc(): Promise<void> {

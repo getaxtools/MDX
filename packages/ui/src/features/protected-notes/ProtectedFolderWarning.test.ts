@@ -56,6 +56,7 @@ async function startWithTwoSections() {
     ),
   );
   const section = () => latest?.protectedNotes;
+  const notice = () => latest?.notice;
   const titles = () => section()?.notes.map((note) => note.title);
   const createWorkspace = (name: string, notesLocationPath: string) =>
     controller.execute({ kind: 'createWorkspace', name, kindId: 'notes', notesLocationPath });
@@ -80,7 +81,17 @@ async function startWithTwoSections() {
     }));
     return unlock();
   };
-  return { controller, protectedNotes, section, titles, showTravel, showJournal, unlock, unlockWithWarning };
+  return {
+    controller,
+    protectedNotes,
+    section,
+    notice,
+    titles,
+    showTravel,
+    showJournal,
+    unlock,
+    unlockWithWarning,
+  };
 }
 
 describe('a folder warning on a section that is left', () => {
@@ -161,6 +172,43 @@ describe('a folder warning on a section that is left', () => {
 
     expect(viewer.section()?.folderWarning).toBeUndefined();
     expect(viewer.titles()).toEqual(['Bank details']);
+  });
+});
+
+describe('a folder that could not be kept', () => {
+  it('leaves the warning in place of the notes and says so', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlockWithWarning();
+    vi.spyOn(viewer.protectedNotes, 'acceptFolder').mockRejectedValueOnce(
+      new ProtectedNotesError('accessDenied'),
+    );
+
+    await viewer.controller.execute({ kind: 'acceptProtectedFolder' });
+
+    expect(viewer.section()).toMatchObject({ folderWarning: 'olderNotes', notes: [] });
+    expect(viewer.notice()).toBe(
+      'The folder could not be kept, so the notes stay hidden. Try again, or lock Protected Notes.',
+    );
+  });
+
+  it('says nothing of it when the section turns out to be locked', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlockWithWarning();
+    vi.spyOn(viewer.protectedNotes, 'acceptFolder').mockImplementationOnce(() => {
+      // Locked in a way this window was never told of.
+      vi.spyOn(viewer.protectedNotes, 'status').mockResolvedValue({
+        isSetUp: true,
+        isUnlocked: false,
+        canUnlockOnThisPc: false,
+        isReencrypting: false,
+      });
+      return Promise.reject(new ProtectedNotesError('locked'));
+    });
+
+    await viewer.controller.execute({ kind: 'acceptProtectedFolder' });
+
+    expect(viewer.section()?.state).toBe('locked');
+    expect(viewer.notice()).toBeUndefined();
   });
 });
 
