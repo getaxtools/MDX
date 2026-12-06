@@ -44,6 +44,13 @@ getrandom = "=0.4.3"
 # Constant-time comparison of key commitments, already in the tree through the cipher crates.
 ctutils = "=0.4.8"
 zeroize = { version = "=1.9.1", features = ["derive", "serde"] }
+# Web documents: HTTP/1.1 over rustls with the ring provider, the system certificate store and the
+# system proxy; no HTTP/2, cookies or decompression.
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "=0.7.1"
+# Already in the tree through Tauri and reqwest; only its timer, to bound a name lookup and a whole fetch.
+tokio = { version = "=1.53.3", default-features = false, features = ["time"] }
 
 [target.'cfg(windows)'.dependencies]
 # The Windows calls that need unsafe code (Recycle Bin, volume names, registry), kept out of this crate.
