@@ -138,6 +138,7 @@ export class ProtectedNotesActions {
   /** Warnings the user has not accepted yet, by section. Only an unlock reports one, so it is kept. */
   private readonly folderWarnings = new Map<string, ProtectedFolderWarning>();
   private wrongPasswordsInARow = 0;
+  private unlockingKey: string | undefined;
   private isAskingToLock = false;
   /** Goes up whenever the section locks or is left. */
   private lockCount = 0;
@@ -376,14 +377,19 @@ export class ProtectedNotesActions {
       const status = await this.dependencies.protectedNotes.status(section.path);
       const notes = status.isUnlocked ? await this.listNotes(section) : [];
       if (isOutdated()) return;
-      this.status = status;
-      this.showListing(notes);
+      this.status = this.statusToShow(section, status);
+      this.showListing(this.status.isUnlocked ? notes : []);
       if (!status.isUnlocked) this.folderWarnings.delete(section.key);
     } catch {
       if (!isOutdated() && this.status === undefined) this.section = undefined;
     } finally {
       if (this.pendingRead === read) this.pendingRead = undefined;
     }
+  }
+
+  /** A folder warning may come with an unlock's answer, so until then its section counts as locked. */
+  private statusToShow({ key }: ShownSection, status: ProtectedStatus): ProtectedStatus {
+    return this.unlockingKey === key ? { ...status, isUnlocked: false } : status;
   }
 
   /** A section locked or left meanwhile keeps the listing its own lock or switch gave it. */
@@ -465,8 +471,7 @@ export class ProtectedNotesActions {
       try {
         if (this.wrongPasswordsInARow >= WRONG_PASSWORDS_BEFORE_DELAY)
           await this.dependencies.wait(RETRY_DELAY_MS);
-        const { folderWarning } = await attempt(section.path);
-        if (folderWarning !== undefined) this.folderWarnings.set(section.key, folderWarning);
+        await this.attemptUnlock(section, attempt);
         // What else the answer says is only for its own section, which may not be shown any more.
         if (this.section?.key !== section.key) return;
         this.wrongPasswordsInARow = 0;
@@ -477,8 +482,23 @@ export class ProtectedNotesActions {
         if (error instanceof ProtectedNotesError && error.failure === 'wrongPassword')
           this.wrongPasswordsInARow += 1;
         this.unlockProblem = problemOf(error, problems, 'protectedNotes.unlock.failed');
+        // Shown again meanwhile, it was read as locked, though another window may have unlocked it.
+        if (this.section !== section) await this.readSection(this.section);
       }
     });
+  }
+
+  private async attemptUnlock(
+    section: ShownSection,
+    attempt: (path: string) => Promise<UnlockResult>,
+  ): Promise<void> {
+    this.unlockingKey = section.key;
+    try {
+      const { folderWarning } = await attempt(section.path);
+      if (folderWarning !== undefined) this.folderWarnings.set(section.key, folderWarning);
+    } finally {
+      this.unlockingKey = undefined;
+    }
   }
 
   /** Only the folder warning's own button keeps the folder, which updates what this PC saw of it. */

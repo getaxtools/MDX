@@ -175,6 +175,55 @@ describe('a folder warning on a section that is left', () => {
   });
 });
 
+describe('a section left and shown again before its unlock answers', () => {
+  /** The folder is unlocked already, but the answer, which may carry a warning, is held back. */
+  async function returnDuringAnUnlock(answerWith: () => Promise<UnlockResult>) {
+    const viewer = await startWithTwoSections();
+    const realUnlock = viewer.protectedNotes.unlock.bind(viewer.protectedNotes);
+    let answer: (() => void) | undefined;
+    vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => {
+      await realUnlock(...attempt);
+      await new Promise<void>((resolve) => (answer = resolve));
+      return answerWith();
+    });
+    const unlocking = viewer.unlock();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    await viewer.showTravel();
+    await viewer.showJournal();
+    const finishUnlock = async () => {
+      answer?.();
+      await unlocking;
+    };
+    return { ...viewer, finishUnlock };
+  }
+
+  it('names no note while the answer is awaited, then shows the warning', async () => {
+    const viewer = await returnDuringAnUnlock(() => Promise.resolve({ folderWarning: 'olderNotes' }));
+
+    expect(viewer.section()).toMatchObject({ state: 'locked', isBusy: true, notes: [] });
+    await viewer.finishUnlock();
+
+    expect(viewer.section()).toMatchObject({ state: 'unlocked', folderWarning: 'olderNotes', notes: [] });
+  });
+
+  it('lists the notes once an answer without a warning arrives', async () => {
+    const viewer = await returnDuringAnUnlock(() => Promise.resolve({}));
+
+    await viewer.finishUnlock();
+
+    expect(viewer.titles()).toEqual(['Bank details']);
+  });
+
+  it('shows what the section is when the unlock fails after another window unlocked it', async () => {
+    const viewer = await returnDuringAnUnlock(() => Promise.reject(new ProtectedNotesError('unlockFailed')));
+
+    await viewer.finishUnlock();
+
+    expect(viewer.section()?.state).toBe('unlocked');
+    expect(viewer.titles()).toEqual(['Bank details']);
+  });
+});
+
 describe('a folder that could not be kept', () => {
   it('leaves the warning in place of the notes and says so', async () => {
     const viewer = await startWithTwoSections();
