@@ -74,6 +74,18 @@ export class WebNotesPage {
     await input.press('Enter');
   }
 
+  /**
+   * Renames a note that other notes link to. The key is sent as a keydown alone: with a full Enter press
+   * the dialog that offers the link updates opens between the keydown and its keypress, which then
+   * lands on the dialog's focused button.
+   */
+  async renameNoteLinkedFromOthers(name: string, newName: string): Promise<void> {
+    await this.noteRow(name).press('F2');
+    const input = this.page.locator(`input[aria-label="New name for ${name}"]`);
+    await input.fill(newName);
+    await input.dispatchEvent('keydown', { key: 'Enter' });
+  }
+
   /** Cuts a note and pastes it under another one, as that note's child. */
   async moveNoteUnder(name: string, parentName: string): Promise<void> {
     await this.mainWindow.openContextMenuOn(this.noteRow(name));

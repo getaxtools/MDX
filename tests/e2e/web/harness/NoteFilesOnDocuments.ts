@@ -1,7 +1,9 @@
 import {
   InMemoryNoteFiles,
+  type AppliedLinkUpdates,
   type DocumentLocation,
   type InMemoryDocumentFiles,
+  type LinkUpdatesToApply,
   type NoteCreation,
   type NoteDeletion,
   type NoteInFolder,
@@ -57,6 +59,18 @@ export class NoteFilesOnDocuments extends InMemoryNoteFiles {
     const moved = await super.moveNote(move);
     this.relocateDocuments(move.note, moved.displayPath);
     return moved;
+  }
+
+  override async applyLinkUpdates(updates: LinkUpdatesToApply): Promise<AppliedLinkUpdates> {
+    const applied = await super.applyLinkUpdates(updates);
+    const notUpdated = new Set(applied.notUpdated.map(({ path }) => path));
+    for (const { path } of updates.updates) {
+      if (notUpdated.has(path)) continue;
+      const absolute = `${updates.location}\\${path.replaceAll('/', '\\')}`;
+      const text = super.textOf(absolute);
+      if (text !== undefined) this.documentFiles.write(absolute, text);
+    }
+    return applied;
   }
 
   override async deleteNote(deletion: NoteDeletion): Promise<NoteTrashEntry> {
