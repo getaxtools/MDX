@@ -22,6 +22,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:ui": "vitest run --config tests/e2e/vitest.desktop.config.ts",
+    "test:budgets": "vitest run --config tests/e2e/vitest.budget.config.ts",
     "test:web": "vitest run --config tests/e2e/vitest.web.config.ts",
     "lint": "eslint . && prettier --check . && node scripts/check-source-hygiene.mjs && node scripts/check-ui-text.mjs",
     "typecheck": "tsc -p tsconfig.json && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",

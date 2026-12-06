@@ -48,9 +48,13 @@ build-ui-test-app:
 test-web:
     pnpm test:web
 
-# Run UI tests against the desktop app
-test-ui: build-ui-test-app
-    pnpm test:ui
+# Run the desktop UI tests without the budget specs; name spec paths to run only those, e.g. just test-ui desktop/tabs
+test-ui *specs: build-ui-test-app
+    pnpm test:ui {{ specs }}
+
+# Run the desktop specs that assert time, memory or CPU budgets, one file at a time; run it on an idle machine
+test-budgets *specs: build-ui-test-app
+    pnpm test:budgets {{ specs }}
 
 # Run unit tests whose path contains the feature name, e.g. just test-feature favourites
 test-feature name:
@@ -83,4 +87,4 @@ audit:
     cargo deny --manifest-path {{ native_manifest }} check
 
 # Run everything CI runs
-check: lint coverage test-rust test-web test-ui
+check: lint coverage test-rust test-web test-ui test-budgets

@@ -1,21 +1,26 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { crc32, deflateSync } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ControlWheelPage } from '../../pages/ControlWheelPage';
-import { MainWindowPage } from '../../pages/MainWindowPage';
-import { DesktopApp } from '../../support/DesktopApp';
-import { DevTools, devToolsBrowserArguments, freeDevToolsPort } from '../../support/DevTools';
+import type { ControlWheelPage } from '../../pages/ControlWheelPage';
+import type { DesktopApp } from '../../support/DesktopApp';
+import type { DevTools } from '../../support/DevTools';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
-import { TestWorkspace } from '../../support/TestWorkspace';
+import {
+  BACKDROPS,
+  type ControlWheelPassSession,
+  startControlWheelPass,
+  openAndReadAnimations,
+  PASS_FOLDER,
+  preparePassFolder,
+  SETTLE_MS,
+} from '../../support/ControlWheelPassSession';
+import type { MainWindowPage } from '../../pages/MainWindowPage';
 
 /**
  * Records what the control wheel's manual passes can measure: screenshots per theme and backdrop,
- * contrast ratios, long frames while it opens, the names assistive technology reads, reduced motion
- * and the shortcut during input method composition. What it writes goes to MDX_WHEEL_PASS_FOLDER.
+ * contrast ratios, the names assistive technology reads, reduced motion and the shortcut during input
+ * method composition. What it writes goes to MDX_WHEEL_PASS_FOLDER.
  */
-const PASS_FOLDER = process.env.MDX_WHEEL_PASS_FOLDER ?? join(tmpdir(), 'mdx-wheel-passes');
 const THEMES = [
   ['light', 'Light'],
   ['dark', 'Dark'],
@@ -23,80 +28,13 @@ const THEMES = [
   ['nord', 'Nord'],
   ['highContrast', 'High Contrast'],
 ] as const;
-const BACKDROPS = [
-  ['white page', 'white.md', [255, 255, 255]],
-  ['dark image', 'dark.md', [18, 20, 26]],
-] as const;
 const MIN_TEXT_CONTRAST = 4.5;
 const MIN_NON_TEXT_CONTRAST = 3;
-/** A long animation frame or long task is one of 50 ms or more, by the browsers' own definition. */
-const LONG_FRAME_MS = 50;
-/** Frames with little work of the page's own have taken up to 180 ms on a busy machine; far more means the wheel is slow to draw. */
-const OPENING_FRAME_CEILING_MS = 300;
-const SETTLE_MS = 600;
-const OPEN_MOTION_BUDGET_MS = 200;
-const MICROSECONDS_PER_MILLISECOND = 1000;
 
 const findings: string[] = [];
 
 function record(line: string): void {
   findings.push(line);
-}
-
-interface TraceEvent {
-  name?: string;
-  dur?: number;
-  ph?: string;
-  pid?: number;
-  tid?: number;
-  args?: { name?: string };
-}
-
-interface PageLongFrame {
-  type: string;
-  durationMs: number;
-  /** A lower bound: the frame lists only scripts of 5 ms or more, and no work that runs no script. */
-  ownWorkMs: number;
-}
-
-/** Only the page's main thread counts, because GPU and browser process tasks include time blocked on the system. */
-function pageMainThreadTasks(traceEvents: readonly TraceEvent[]): TraceEvent[] {
-  const pageMainThreads = new Set(
-    traceEvents
-      .filter(
-        (event) => event.ph === 'M' && event.name === 'thread_name' && event.args?.name === 'CrRendererMain',
-      )
-      .map((event) => `${String(event.pid)}:${String(event.tid)}`),
-  );
-  return traceEvents.filter(
-    (event) => event.name === 'RunTask' && pageMainThreads.has(`${String(event.pid)}:${String(event.tid)}`),
-  );
-}
-
-/** A plain PNG of one colour, so the wheel can be seen over a known page. */
-function solidPng(width: number, height: number, [red, green, blue]: readonly number[]): Buffer {
-  const row = Buffer.alloc(1 + width * 3);
-  for (let x = 0; x < width; x += 1) row.set([red ?? 0, green ?? 0, blue ?? 0], 1 + x * 3);
-  const chunk = (type: string, data: Buffer) => {
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const typeAndData = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-    const checksum = Buffer.alloc(4);
-    checksum.writeUInt32BE(crc32(typeAndData));
-    return Buffer.concat([length, typeAndData, checksum]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  const pixels = deflateSync(Buffer.concat(Array.from({ length: height }, () => row)));
-  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  return Buffer.concat([
-    signature,
-    chunk('IHDR', header),
-    chunk('IDAT', pixels),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
 }
 
 interface WheelContrast {
@@ -105,56 +43,29 @@ interface WheelContrast {
 }
 
 describe('control wheel passes', () => {
-  let workspace: TestWorkspace;
+  let session: ControlWheelPassSession;
   let app: DesktopApp;
   let mainWindow: MainWindowPage;
   let controlWheel: ControlWheelPage;
   let devTools: DevTools;
 
-  beforeAll(() => mkdirSync(PASS_FOLDER, { recursive: true }));
+  beforeAll(preparePassFolder);
 
   afterAll(() => {
     writeFileSync(join(PASS_FOLDER, 'measurements.txt'), `${findings.join('\n')}\n`);
   });
 
   beforeEach(async () => {
-    workspace = TestWorkspace.create();
-    for (const [, fileName, colour] of BACKDROPS) {
-      const picture = fileName.replace('.md', '.png');
-      writeFileSync(workspace.documentPath(picture), solidPng(1600, 2400, colour));
-      writeFileSync(workspace.documentPath(fileName), `![backdrop](${picture})\n`);
-    }
-    const port = await freeDevToolsPort();
-    app = await DesktopApp.launch({
-      workspace,
-      documentFileNames: BACKDROPS.map(([, fileName]) => fileName),
-      environment: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: devToolsBrowserArguments(port) },
-    });
-    devTools = await DevTools.connect(port);
-    mainWindow = new MainWindowPage(app.browser);
-    controlWheel = new ControlWheelPage(app.browser, mainWindow);
-    await mainWindow.waitForTabs(BACKDROPS.map(([, fileName]) => fileName));
-    await controlWheel.openControlWheel();
-    await controlWheel.openKindSettings();
-    await controlWheel.setKindEnabled('Notes', true);
-    await controlWheel.setKindEnabled('Spec viewer', true);
-    await controlWheel.pressInWheel('Escape');
-    await controlWheel.pressInWheel('Escape');
-    await app.browser.waitUntil(async () => !(await controlWheel.isOpen()));
-    // The backdrop fills the whole width, so the wheel lies on it wherever it opens.
-    await mainWindow.searchInCommandPalette('>Reading Width: Full Width');
-    await mainWindow.waitForCommandPaletteOption('Reading Width: Full Width');
-    await mainWindow.pressShortcut('Enter');
+    session = await startControlWheelPass();
+    ({ app, mainWindow, controlWheel, devTools } = session);
   });
 
   afterEach(async () => {
-    devTools.close();
-    await app.quit();
-    workspace.remove();
+    await session.stop();
   });
 
   async function emulate(features: readonly { name: string; value: string }[]): Promise<void> {
-    await devTools.send('Emulation.setEmulatedMedia', { features });
+    await session.emulate(features);
   }
 
   async function chooseTheme(label: string): Promise<void> {
@@ -261,84 +172,6 @@ describe('control wheel passes', () => {
     }
   });
 
-  it('opens without a long frame', async () => {
-    await devTools.send('Tracing.start', {
-      categories:
-        'toplevel,devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame',
-      transferMode: 'ReportEvents',
-    });
-    const traceEvents: TraceEvent[] = [];
-    const stopCollecting = devTools.on('Tracing.dataCollected', (params) => {
-      traceEvents.push(...(params as { value: typeof traceEvents }).value);
-    });
-    await app.browser.execute(() => {
-      const seen: PageLongFrame[] = [];
-      (globalThis as { wheelLongFrames?: typeof seen }).wheelLongFrames = seen;
-      for (const type of ['long-animation-frame', 'longtask']) {
-        try {
-          new PerformanceObserver((list) => {
-            for (const entry of list.getEntries()) {
-              const frame = entry as PerformanceEntry & {
-                renderStart?: number;
-                scripts?: { startTime: number; duration: number }[];
-              };
-              const frameEnd = entry.startTime + entry.duration;
-              const renderStart =
-                frame.renderStart !== undefined && frame.renderStart > 0 ? frame.renderStart : frameEnd;
-              const scriptMs = (frame.scripts ?? [])
-                .filter((script) => script.startTime < renderStart)
-                .reduce((total, script) => total + script.duration, 0);
-              const renderMs = frameEnd - renderStart;
-              seen.push({
-                type,
-                durationMs: entry.duration,
-                ownWorkMs: type === 'longtask' ? entry.duration : scriptMs + renderMs,
-              });
-            }
-          }).observe({ type, buffered: false });
-        } catch {
-          // This WebView2 does not report that entry type.
-        }
-      }
-    });
-
-    await controlWheel.openControlWheel();
-    await app.browser.pause(SETTLE_MS);
-    const pageLongFrames = await app.browser.execute(
-      () => (globalThis as { wheelLongFrames?: PageLongFrame[] }).wheelLongFrames ?? [],
-    );
-    const pageSlowFrames = pageLongFrames.filter((frame) => frame.ownWorkMs >= LONG_FRAME_MS);
-    const longestFrameMs = Math.max(0, ...pageLongFrames.map((frame) => frame.durationMs));
-    const longestTimeOutsideOwnWorkMs = Math.max(
-      0,
-      ...pageLongFrames.map((frame) => frame.durationMs - frame.ownWorkMs),
-    );
-    const traceEnded = new Promise<void>((resolve) =>
-      devTools.on('Tracing.tracingComplete', () => resolve()),
-    );
-    await devTools.send('Tracing.end');
-    await traceEnded;
-    stopCollecting();
-    writeFileSync(join(PASS_FOLDER, 'wheel-open-trace.json'), JSON.stringify({ traceEvents }));
-    const pageTasks = pageMainThreadTasks(traceEvents);
-    const longTasks = pageTasks.filter(
-      (event) => (event.dur ?? 0) >= LONG_FRAME_MS * MICROSECONDS_PER_MILLISECOND,
-    );
-    const longestTaskMs = Math.max(
-      0,
-      ...pageTasks.map((event) => (event.dur ?? 0) / MICROSECONDS_PER_MILLISECOND),
-    );
-    const taskCount = pageTasks.length;
-    record(
-      `opening: ${String(pageLongFrames.length)} long frames seen by the page, ${String(pageSlowFrames.length)} of them from its own work, the longest ${longestFrameMs.toFixed(1)} ms with ${longestTimeOutsideOwnWorkMs.toFixed(1)} ms outside its own work; trace has ${String(taskCount)} tasks, of them ${String(longTasks.length)} tasks of ${String(LONG_FRAME_MS)} ms or more, the longest ${longestTaskMs.toFixed(1)} ms`,
-    );
-
-    expect(taskCount).toBeGreaterThan(0);
-    expect(pageSlowFrames).toEqual([]);
-    expect(longestFrameMs).toBeLessThan(OPENING_FRAME_CEILING_MS);
-    expect(longTasks).toEqual([]);
-  });
-
   async function focusedAccessibleNode(): Promise<{
     role: string;
     name: string;
@@ -398,35 +231,10 @@ describe('control wheel passes', () => {
     expect(await liveRegion.isExisting()).toBe(true);
   });
 
-  /** Opens the wheel with the shortcut and reports the longest animation its segments and surface run. */
-  async function openAndReadAnimations(): Promise<{
-    readonly longestAnimationMs: number;
-    readonly animated: number;
-  }> {
-    return app.browser.execute(
-      () =>
-        new Promise<{ longestAnimationMs: number; animated: number }>((resolve) => {
-          const shortcut = { key: ' ', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true };
-          document.body.dispatchEvent(new KeyboardEvent('keydown', shortcut));
-          requestAnimationFrame(() => {
-            const animated = [
-              ...document.querySelectorAll('[role="menuitemradio"], [data-testid="wheel-surface"]'),
-            ];
-            const durations = animated.map((element) => {
-              const { animationName, animationDuration, animationDelay } = getComputedStyle(element);
-              if (animationName === 'none') return 0;
-              return (parseFloat(animationDuration) + parseFloat(animationDelay)) * 1000;
-            });
-            resolve({ longestAnimationMs: Math.max(0, ...durations), animated: animated.length });
-          });
-        }),
-    );
-  }
-
   it('opens at once and lights in place with reduced motion', async () => {
     await emulate([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
 
-    const { longestAnimationMs, animated } = await openAndReadAnimations();
+    const { longestAnimationMs, animated } = await openAndReadAnimations(app.browser);
     await controlWheel.wheel().waitForDisplayed();
     const isReduced = await controlWheel.isMotionReduced();
     await controlWheel.pointAtSegment('Notes');
@@ -440,26 +248,12 @@ describe('control wheel passes', () => {
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);
   });
 
-  async function closeAndTimeTheNextOpening(): Promise<number> {
-    await controlWheel.pressInWheel('Escape');
-    await app.browser.waitUntil(async () => !(await controlWheel.isOpen()));
-    await app.browser.pause(SETTLE_MS);
-    return controlWheel.openMotionMs();
-  }
-
-  it('with motion allowed, finishes opening within 200 ms and switches before it has closed', async () => {
+  it('switches to the chosen kind before the wheel has closed', async () => {
     await emulate([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
-    const { longestAnimationMs } = await openAndReadAnimations();
-    await controlWheel.wheel().waitForDisplayed();
-    const firstOpeningMs = await closeAndTimeTheNextOpening();
-    const openingMs = await closeAndTimeTheNextOpening();
-    const { switchedAtMs, removedAtMs } = await controlWheel.chooseSegmentAndTimeTheClose('Notes');
-    record(
-      `motion allowed: the longest opening animation is set to ${longestAnimationMs.toFixed(1)} ms; measured openings took ${firstOpeningMs.toFixed(1)} ms and ${openingMs.toFixed(1)} ms; choosing switched after ${switchedAtMs.toFixed(1)} ms and the wheel was gone after ${removedAtMs.toFixed(1)} ms`,
-    );
+    await controlWheel.openControlWheel();
 
-    expect(longestAnimationMs).toBeLessThanOrEqual(OPEN_MOTION_BUDGET_MS);
-    expect(openingMs).toBeLessThanOrEqual(OPEN_MOTION_BUDGET_MS);
+    const { switchedAtMs, removedAtMs } = await controlWheel.chooseSegmentAndTimeTheClose('Notes');
+
     expect(switchedAtMs).toBeLessThan(removedAtMs);
   });
 
