@@ -217,7 +217,7 @@ fn strays_past_an_unresolved_folder(
     let mut last_resolved = None;
     for step in steps.by_ref() {
         // A link that can be seen is left to the walk, which follows it hop by hop.
-        if is_link(step) {
+        if is_left_to_the_walk(step, is_link) {
             return false;
         }
         match resolve(step) {
@@ -254,6 +254,11 @@ fn is_astray(
         // A step that cannot be read either proves nothing, so the next one is asked.
         Err(error) => error.kind() == ErrorKind::NotFound,
     }
+}
+
+/// The walk never follows a root, so a root is checked here even when it looks like a link.
+fn is_left_to_the_walk(step: &Path, is_link: impl Fn(&Path) -> bool) -> bool {
+    step.parent().is_some() && is_link(step)
 }
 
 fn is_link(path: &Path) -> bool {
@@ -893,6 +898,15 @@ mod tests {
             assert!(!strays);
             assert!(!asked.into_inner().iter().any(|step| is_link(step)));
         }
+    }
+
+    #[test]
+    fn a_root_is_never_left_to_the_walk_even_when_it_looks_like_a_link() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().ancestors().last().unwrap();
+
+        assert!(!is_left_to_the_walk(root, |_| true));
+        assert!(is_left_to_the_walk(folder.path(), |_| true));
     }
 
     /// Resolves like the disk does, except that the root of the drive refuses to be resolved.
