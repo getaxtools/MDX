@@ -325,15 +325,6 @@ export class MainWindowPage {
     return this.browser.execute(() => document.querySelector('main')?.scrollTop ?? 0);
   }
 
-  outline(): ChainablePromiseElement {
-    return this.browser.$(`nav[aria-labelledby="outline-heading"]`);
-  }
-
-  async showOutline(): Promise<void> {
-    await this.pressShortcut('Ctrl+Shift+O');
-    await this.outline().waitForDisplayed();
-  }
-
   /** Clicks from inside the page; the embedded driver moves focus back to what it clicked itself. */
   private async clickInPage(element: ChainablePromiseElement): Promise<void> {
     await this.browser.execute((target) => target.click(), await element.getElement());
