@@ -153,6 +153,13 @@ export class WebMainWindowPage {
     await this.pressShortcut('Escape');
   }
 
+  /** The question the app asks before it opens the workspace a workspace file describes. */
+  workspaceFileConfirmation(workspaceName: string): Locator {
+    return this.page.getByRole('dialog').filter({
+      has: this.page.getByRole('heading', { name: `Open the workspace ${workspaceName}?` }),
+    });
+  }
+
   sidebarSection(titleKey: MessageKey): Locator {
     const title = translator.translate(titleKey);
     return this.page

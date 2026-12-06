@@ -52,6 +52,7 @@ interface SharedFakes {
   readonly requests: InMemoryDocumentRequests;
   readonly appWindows: InMemoryAppWindows;
   readonly protectedNotes: ProtectedNotesWithUnlockEvents;
+  readonly workspaceFiles: InMemoryWorkspaceFiles;
 }
 
 async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
@@ -59,6 +60,8 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
   if (seed.workspaceStore) await fillWorkspaceStore(workspaceStore, seed.workspaceStore);
   const documentFiles = new InMemoryDocumentFiles(seed.textByPath);
   for (const folderPath of Object.keys(seed.documentsByFolder ?? {})) documentFiles.addFolder(folderPath);
+  const workspaceFiles = new InMemoryWorkspaceFiles();
+  workspaceFiles.startupFile = seed.startupWorkspaceFile;
   const protectedNotes = new ProtectedNotesWithUnlockEvents();
   await seedProtectedSections(protectedNotes, seed.protectedSections ?? []);
   return {
@@ -72,6 +75,7 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
     requests: new InMemoryDocumentRequests([...seed.startupPaths]),
     appWindows: new InMemoryAppWindows('main'),
     protectedNotes,
+    workspaceFiles,
   };
 }
 
@@ -115,7 +119,7 @@ function createController(
     desktopShell: fakes.desktopShell,
     documentExport: new InMemoryDocumentExport(),
     attachments: new InMemoryAttachments(),
-    workspaceFiles: new InMemoryWorkspaceFiles(),
+    workspaceFiles: fakes.workspaceFiles,
     notesLocations: new InMemoryNotesLocations(),
     notesMoves: new InMemoryNotesMoves(),
     noteFiles: new NoteFilesOnDocuments(fakes.documentFiles),

@@ -46,6 +46,12 @@ export async function closeBrowserOfThisWorker(): Promise<void> {
   await (await browser)?.close();
 }
 
+/** A workspace file of the documents folder that the app is started with. */
+export interface WorkspaceFileOption {
+  readonly fileName: string;
+  readonly contents: unknown;
+}
+
 export interface WebLaunchOptions {
   readonly documentFileNames?: readonly string[];
   /** Fixture documents that exist in the documents folder without being opened at start-up. */
@@ -74,12 +80,17 @@ export interface WebLaunchOptions {
     readonly isUnlocked?: boolean;
     readonly isRememberedOnThisPc?: boolean;
   };
+  /** Starts with this workspace file, as if it had been double-clicked; the app asks before opening it. */
+  readonly workspaceFile?: WorkspaceFileOption;
   /** Starts with the page's clock under the test's control; `advanceTime` moves it on. */
   readonly fakeClock?: { readonly startsAt?: Date };
 }
 
 /** What a restart opens at start-up, apart from the documents the app remembers. */
-export type RestartOptions = Pick<WebLaunchOptions, 'documentFileNames' | 'writtenDocuments'>;
+export type RestartOptions = Pick<
+  WebLaunchOptions,
+  'documentFileNames' | 'writtenDocuments' | 'workspaceFile'
+>;
 
 interface SavedLocation {
   readonly canonicalKey: string;
@@ -353,7 +364,15 @@ function seedFor(options: WebLaunchOptions): HarnessSeed {
     ...(options.protectedSection
       ? { protectedSections: [protectedSectionOf(options.protectedSection)] }
       : {}),
+    ...startupWorkspaceFileOf(options.workspaceFile),
   };
+}
+
+function startupWorkspaceFileOf(workspaceFile: WorkspaceFileOption | undefined) {
+  if (!workspaceFile) return {};
+  const { fileName, contents } = workspaceFile;
+  const text = typeof contents === 'string' ? contents : JSON.stringify(contents);
+  return { startupWorkspaceFile: { path: documentPathOf(fileName), folder: DOCUMENTS_FOLDER_PATH, text } };
 }
 
 function protectedSectionOf({
@@ -367,7 +386,7 @@ function protectedSectionOf({
 
 function withStartupDocuments(
   remembered: HarnessSeed,
-  { documentFileNames = [], writtenDocuments = {} }: RestartOptions,
+  { documentFileNames = [], writtenDocuments = {}, workspaceFile }: RestartOptions,
 ): HarnessSeed {
   const texts = [
     ...documentFileNames.map((name) => [name, fixtureText(name)] as const),
@@ -380,6 +399,7 @@ function withStartupDocuments(
       ...Object.fromEntries(texts.map(([name, text]) => [documentPathOf(name), text])),
     },
     startupPaths: texts.map(([name]) => documentPathOf(name)),
+    ...startupWorkspaceFileOf(workspaceFile),
   };
 }
 

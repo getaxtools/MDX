@@ -1,4 +1,4 @@
-import type { StoredWorkspace } from '@mdx/platform';
+import type { StoredWorkspace, WorkspaceFileContents } from '@mdx/platform';
 
 /** The workspaces the store holds, as a restart finds them. */
 export interface WorkspaceStoreSnapshot {
@@ -41,6 +41,8 @@ export interface HarnessSeed {
   readonly workspaceStore?: WorkspaceStoreSnapshot;
   /** The protected sections an earlier launch set up; none for a first launch. */
   readonly protectedSections?: readonly SeededProtectedSection[];
+  /** The workspace file the app is started with, which it offers to open. */
+  readonly startupWorkspaceFile?: WorkspaceFileContents;
 }
 
 /** What the system clipboard holds, as text and as HTML. */
