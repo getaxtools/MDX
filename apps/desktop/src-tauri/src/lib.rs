@@ -21,6 +21,11 @@ mod protected_clipboard;
 mod protected_idle_lock;
 /// Public so a fuzz target outside the app can feed its parsers.
 pub mod protected_notes;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the fetcher that uses these rules comes next")
+)]
+mod remote_documents;
 pub mod secrets;
 mod spec_projects;
 #[cfg(dev)]
