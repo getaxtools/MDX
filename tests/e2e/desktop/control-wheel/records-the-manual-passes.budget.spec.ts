@@ -4,13 +4,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ControlWheelPage } from '../../pages/ControlWheelPage';
 import type { DesktopApp } from '../../support/DesktopApp';
 import type { DevTools } from '../../support/DevTools';
+import { PASS_FOLDER, preparePassFolder, SETTLE_MS } from '../../support/controlWheelPassFiles';
 import {
   type ControlWheelPassSession,
   startControlWheelPass,
   openAndReadAnimations,
-  PASS_FOLDER,
-  preparePassFolder,
-  SETTLE_MS,
 } from '../../support/ControlWheelPassSession';
 
 /** A long animation frame or long task is one of 50 ms or more, by the browsers' own definition. */

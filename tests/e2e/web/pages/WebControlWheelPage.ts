@@ -34,6 +34,10 @@ export class WebControlWheelPage {
     await this.wheel().waitFor();
   }
 
+  async isOpen(): Promise<boolean> {
+    return (await this.wheel().count()) > 0;
+  }
+
   async waitUntilClosed(): Promise<void> {
     await this.wheel().waitFor({ state: 'detached' });
   }

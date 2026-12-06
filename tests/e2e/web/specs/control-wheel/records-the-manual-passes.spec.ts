@@ -1,20 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { ControlWheelPage } from '../../pages/ControlWheelPage';
-import type { DesktopApp } from '../../support/DesktopApp';
-import type { DevTools } from '../../support/DevTools';
+import type { CDPSession, Page } from 'playwright-core';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { BACKDROPS, PASS_FOLDER, preparePassFolder, solidPng } from '../../../support/controlWheelPassFiles';
+import { WebControlWheelPage } from '../../pages/WebControlWheelPage';
+import { WebMainWindowPage } from '../../pages/WebMainWindowPage';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
-import {
-  BACKDROPS,
-  type ControlWheelPassSession,
-  startControlWheelPass,
-  openAndReadAnimations,
-  PASS_FOLDER,
-  preparePassFolder,
-  SETTLE_MS,
-} from '../../support/ControlWheelPassSession';
-import type { MainWindowPage } from '../../pages/MainWindowPage';
+import { WebApp, type WebLaunchOptions } from '../../support/WebApp';
 
 /**
  * Records what the control wheel's manual passes can measure: screenshots per theme and backdrop,
@@ -30,6 +22,7 @@ const THEMES = [
 ] as const;
 const MIN_TEXT_CONTRAST = 4.5;
 const MIN_NON_TEXT_CONTRAST = 3;
+const COMPOSITION_WAIT_MS = 600;
 
 const findings: string[] = [];
 
@@ -43,11 +36,9 @@ interface WheelContrast {
 }
 
 describe('control wheel passes', () => {
-  let session: ControlWheelPassSession;
-  let app: DesktopApp;
-  let mainWindow: MainWindowPage;
-  let controlWheel: ControlWheelPage;
-  let devTools: DevTools;
+  let app: WebApp;
+  let mainWindow: WebMainWindowPage;
+  let controlWheel: WebControlWheelPage;
 
   beforeAll(preparePassFolder);
 
@@ -55,33 +46,45 @@ describe('control wheel passes', () => {
     writeFileSync(join(PASS_FOLDER, 'measurements.txt'), `${findings.join('\n')}\n`);
   });
 
-  beforeEach(async () => {
-    session = await startControlWheelPass();
-    ({ app, mainWindow, controlWheel, devTools } = session);
-  });
-
   afterEach(async () => {
-    await session.stop();
+    await app.quit();
   });
 
-  async function emulate(features: readonly { name: string; value: string }[]): Promise<void> {
-    await session.emulate(features);
+  /** The app with a document of each backdrop open, Notes and Spec viewer shown on the wheel, at full width. */
+  async function startPass(options: WebLaunchOptions = {}): Promise<void> {
+    const documents = Object.fromEntries(
+      BACKDROPS.map(([, fileName, colour]) => {
+        const picture = `data:image/png;base64,${solidPng(1600, 2400, colour).toString('base64')}`;
+        return [fileName, `![backdrop](${picture})\n`];
+      }),
+    );
+    app = await WebApp.launch({ writtenDocuments: documents, ...options });
+    mainWindow = new WebMainWindowPage(app.page);
+    controlWheel = new WebControlWheelPage(mainWindow);
+    await mainWindow.waitForTabs(BACKDROPS.map(([, fileName]) => fileName));
+    await controlWheel.open();
+    await controlWheel.openKindSettings();
+    await controlWheel.setKindEnabled('Notes', true);
+    await controlWheel.setKindEnabled('Spec viewer', true);
+    await controlWheel.press('Escape');
+    await controlWheel.press('Escape');
+    await controlWheel.waitUntilClosed();
+    // The backdrop fills the whole width, so the wheel lies on it wherever it opens.
+    await mainWindow.runCommandFromPalette('Reading Width: Full Width');
   }
 
-  async function chooseTheme(label: string): Promise<void> {
-    await mainWindow.searchInCommandPalette(`>Theme: ${label}`);
-    await mainWindow.waitForCommandPaletteOption(`Theme: ${label}`);
-    await mainWindow.pressShortcut('Enter');
+  async function closeWheel(): Promise<void> {
+    await controlWheel.press('Escape');
+    await expect.poll(() => controlWheel.isOpen()).toBe(false);
   }
 
   async function screenshot(name: string): Promise<void> {
-    await app.browser.pause(SETTLE_MS);
-    await app.browser.saveScreenshot(join(PASS_FOLDER, `${name}.png`));
+    await app.page.screenshot({ path: join(PASS_FOLDER, `${name}.png`), animations: 'disabled' });
   }
 
   /** Contrast of the active rim on its tile, and of the caption text on its pill over the page colour. */
   async function wheelContrast(pageColour: readonly number[]): Promise<WheelContrast> {
-    return app.browser.execute((page) => {
+    return app.page.evaluate((page) => {
       const canvas = document.createElement('canvas');
       canvas.width = 1;
       canvas.height = 1;
@@ -121,13 +124,14 @@ describe('control wheel passes', () => {
   }
 
   it('looks right in every theme over a white page and a dark image, with readable contrast', async () => {
+    await startPass();
     for (const [themeId, themeLabel] of THEMES) {
-      await chooseTheme(themeLabel);
+      await mainWindow.chooseTheme(themeLabel, themeId);
       for (const [backdrop, fileName, colour] of BACKDROPS) {
         await mainWindow.activateTab(fileName);
-        await controlWheel.openControlWheel();
+        await controlWheel.open();
         const contrast = await wheelContrast(colour);
-        const fonts = await app.browser.execute(() => {
+        const fonts = await app.page.evaluate(() => {
           const caption = document.querySelector('[data-testid="wheel-caption"]');
           const shell = document.querySelector('.app-shell');
           return [caption, shell].map((element) => (element ? getComputedStyle(element).fontFamily : ''));
@@ -139,9 +143,9 @@ describe('control wheel passes', () => {
         await screenshot(`wheel-${themeId}-${fileName.replace('.md', '')}`);
         await controlWheel.openKindSettings();
         await screenshot(`gear-${themeId}-${fileName.replace('.md', '')}`);
-        await controlWheel.pressInWheel('Escape');
-        await controlWheel.pressInWheel('Escape');
-        await app.browser.waitUntil(async () => !(await controlWheel.isOpen()));
+        await controlWheel.press('Escape');
+        await controlWheel.press('Escape');
+        await controlWheel.waitUntilClosed();
         expect(contrast.rimOnTile, `${themeId} rim over ${backdrop}`).toBeGreaterThanOrEqual(
           MIN_NON_TEXT_CONTRAST,
         );
@@ -153,72 +157,71 @@ describe('control wheel passes', () => {
   });
 
   it('is opaque and drawn in system colours under forced colours and with transparency off', async () => {
-    for (const [emulation, features] of [
-      ['forced-colours', [{ name: 'forced-colors', value: 'active' }]],
-      ['transparency-off', [{ name: 'prefers-reduced-transparency', value: 'reduce' }]],
+    await startPass();
+    for (const [emulation, emulate] of [
+      ['forced-colours', () => app.page.emulateMedia({ forcedColors: 'active' })],
+      ['transparency-off', () => controlWheel.reduceTransparency()],
     ] as const) {
-      await emulate(features);
+      await emulate();
       for (const [, fileName] of BACKDROPS) {
         await mainWindow.activateTab(fileName);
-        await controlWheel.openControlWheel();
+        await controlWheel.open();
         const surface = await controlWheel.surfaceStyle();
         await screenshot(`wheel-${emulation}-${fileName.replace('.md', '')}`);
-        await controlWheel.pressInWheel('Escape');
-        await app.browser.waitUntil(async () => !(await controlWheel.isOpen()));
+        await closeWheel();
         expect(surface.backdropFilter, emulation).toBe('none');
         expect(surface.backgroundOpacity, emulation).toBe(1);
       }
-      await emulate([]);
+      await app.page.emulateMedia({ forcedColors: 'none' });
     }
   });
 
-  async function focusedAccessibleNode(): Promise<{
+  async function focusedAccessibleNode(session: CDPSession): Promise<{
     role: string;
     name: string;
     checked?: string;
     expanded?: string;
   }> {
-    const { result } = await devTools.send<{ result: { objectId?: string } }>('Runtime.evaluate', {
-      expression: 'document.activeElement',
+    const { result } = await session.send('Runtime.evaluate', { expression: 'document.activeElement' });
+    if (!result.objectId) throw new Error('No element has the focus');
+    const { nodes } = await session.send('Accessibility.getPartialAXTree', {
+      objectId: result.objectId,
+      fetchRelatives: false,
     });
-    const { nodes } = await devTools.send<{
-      nodes: {
-        role?: { value: string };
-        name?: { value: string };
-        properties?: { name: string; value: { value: unknown } }[];
-      }[];
-    }>('Accessibility.getPartialAXTree', { objectId: result.objectId, fetchRelatives: false });
     const node = nodes[0];
     const propertyOf = (wanted: string) => {
-      const value = node?.properties?.find((property) => property.name === wanted)?.value.value;
+      const value = node?.properties?.find((property) => property.name === wanted)?.value.value as unknown;
       return typeof value === 'string' || typeof value === 'boolean' ? { [wanted]: String(value) } : {};
     };
     return {
-      role: node?.role?.value ?? '',
-      name: node?.name?.value ?? '',
+      role: String(node?.role?.value ?? ''),
+      name: String(node?.name?.value ?? ''),
       ...propertyOf('checked'),
       ...propertyOf('expanded'),
     };
   }
 
   it('names open, move, choose and the gear the way assistive technology reads them', async () => {
-    await controlWheel.openControlWheel();
-    const opened = await focusedAccessibleNode();
-    await controlWheel.pressInWheel('ArrowDown');
-    const moved = await focusedAccessibleNode();
-    await controlWheel.pressInWheel('Tab');
-    const gear = await focusedAccessibleNode();
-    // A key sent by the driver does not press a button, so the gear is clicked, as Enter would do.
+    await startPass();
+    const session = await app.page.context().newCDPSession(app.page);
+    await controlWheel.open();
+    const opened = await focusedAccessibleNode(session);
+    await controlWheel.press('ArrowDown');
+    const moved = await focusedAccessibleNode(session);
+    await controlWheel.press('Tab');
+    const gear = await focusedAccessibleNode(session);
     await controlWheel.openKindSettings();
-    const gearPopup = await focusedAccessibleNode();
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-    await controlWheel.pressInWheel('Escape');
-    await controlWheel.pressInWheel('Escape');
-    await app.browser.waitUntil(async () => !(await controlWheel.isOpen()));
-    await controlWheel.openControlWheel();
-    await controlWheel.pressInWheel('2');
+    const gearPopup = await focusedAccessibleNode(session);
+    expect(await findAccessibilityViolations(app.page)).toEqual([]);
+    await controlWheel.press('Escape');
+    await controlWheel.press('Escape');
+    await controlWheel.waitUntilClosed();
+    await controlWheel.open();
+    await controlWheel.press('2');
     await mainWindow.waitForNotice('workspaceKinds.notice.shown', { kind: 'Notes' });
-    const liveRegion = app.browser.$('//*[@aria-live="polite"][.//*[normalize-space(.)="Showing Notes."]]');
+    const liveRegion = app.page
+      .locator('[aria-live="polite"]')
+      .filter({ has: app.page.getByText('Showing Notes.', { exact: true }) });
 
     for (const [step, node] of Object.entries({ opened, moved, gear, gearPopup })) {
       record(`assistive technology at ${step}: ${JSON.stringify(node)}`);
@@ -228,29 +231,52 @@ describe('control wheel passes', () => {
     expect(moved).toMatchObject({ role: 'menuitemradio', name: 'Notes', checked: 'false' });
     expect(gear).toMatchObject({ role: 'button', name: 'Choose workspace kinds', expanded: 'false' });
     expect(gearPopup).toMatchObject({ role: 'switch', checked: 'true' });
-    expect(await liveRegion.isExisting()).toBe(true);
+    expect(await liveRegion.count()).toBeGreaterThan(0);
   });
 
-  it('opens at once and lights in place with reduced motion', async () => {
-    await emulate([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  /** Opens the wheel with the shortcut and reports the longest animation its segments and surface run. */
+  async function openAndReadAnimations(
+    page: Page,
+  ): Promise<{ longestAnimationMs: number; animated: number }> {
+    return page.evaluate(
+      () =>
+        new Promise<{ longestAnimationMs: number; animated: number }>((resolve) => {
+          const shortcut = { key: ' ', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true };
+          document.body.dispatchEvent(new KeyboardEvent('keydown', shortcut));
+          requestAnimationFrame(() => {
+            const animated = [
+              ...document.querySelectorAll('[role="menuitemradio"], [data-testid="wheel-surface"]'),
+            ];
+            const durations = animated.map((element) => {
+              const { animationName, animationDuration, animationDelay } = getComputedStyle(element);
+              if (animationName === 'none') return 0;
+              return (parseFloat(animationDuration) + parseFloat(animationDelay)) * 1000;
+            });
+            resolve({ longestAnimationMs: Math.max(0, ...durations), animated: animated.length });
+          });
+        }),
+    );
+  }
 
-    const { longestAnimationMs, animated } = await openAndReadAnimations(app.browser);
-    await controlWheel.wheel().waitForDisplayed();
-    const isReduced = await controlWheel.isMotionReduced();
+  it('opens at once and lights in place with reduced motion', async () => {
+    await startPass({ reducedMotion: 'reduce' });
+
+    const { longestAnimationMs, animated } = await openAndReadAnimations(app.page);
+    await controlWheel.wheel().waitFor();
+    const isReduced = await app.page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
     await controlWheel.pointAtSegment('Notes');
-    const lit = await controlWheel.litSegmentNames();
+    await expect.poll(() => controlWheel.litSegmentNames()).toEqual(['Notes']);
     record(`reduced motion: the longest opening animation runs ${longestAnimationMs.toFixed(1)} ms`);
 
     expect(isReduced).toBe(true);
     expect(animated).toBeGreaterThan(0);
     expect(longestAnimationMs).toBe(0);
-    expect(lit).toEqual(['Notes']);
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+    expect(await findAccessibilityViolations(app.page)).toEqual([]);
   });
 
   it('switches to the chosen kind before the wheel has closed', async () => {
-    await emulate([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
-    await controlWheel.openControlWheel();
+    await startPass({ reducedMotion: 'no-preference' });
+    await controlWheel.open();
 
     const { switchedAtMs, removedAtMs } = await controlWheel.chooseSegmentAndTimeTheClose('Notes');
 
@@ -258,9 +284,10 @@ describe('control wheel passes', () => {
   });
 
   it('ignores the shortcut while an input method is composing, and opens once it is done', async () => {
+    await startPass();
     const sendShortcut = (isComposing: boolean, key: string) =>
-      app.browser.execute(
-        (composing, pressedKey) => {
+      app.page.evaluate(
+        ({ composing, pressedKey }) => {
           const init = {
             key: pressedKey,
             ctrlKey: true,
@@ -270,16 +297,16 @@ describe('control wheel passes', () => {
           };
           document.body.dispatchEvent(new KeyboardEvent('keydown', { ...init, cancelable: true }));
         },
-        isComposing,
-        key,
+        { composing: isComposing, pressedKey: key },
       );
 
     await sendShortcut(true, ' ');
     await sendShortcut(false, 'Process');
-    await app.browser.pause(SETTLE_MS);
+    // A wheel that must not open leaves nothing to wait for, so the check waits a while.
+    await app.page.waitForTimeout(COMPOSITION_WAIT_MS);
     const isOpenDuringComposition = await controlWheel.isOpen();
     await sendShortcut(false, ' ');
-    await controlWheel.wheel().waitForDisplayed();
+    await controlWheel.wheel().waitFor();
     record(
       `composition: Ctrl+Shift+Space while composing ${isOpenDuringComposition ? 'opened' : 'left closed'} the wheel`,
     );

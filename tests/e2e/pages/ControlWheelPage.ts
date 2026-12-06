@@ -9,11 +9,6 @@ const GEAR_LABEL = translator.translate('controlWheel.gear.label');
 /** Long enough for any wheel motion, so a motion that never ends fails the test instead of hanging it. */
 const MOTION_WAIT_LIMIT_MS = 2000;
 
-export interface WheelSurfaceStyle {
-  readonly backgroundOpacity: number;
-  readonly backdropFilter: string;
-}
-
 export interface SwitchAndRemovalTimes {
   readonly switchedAtMs: number;
   readonly removedAtMs: number;
@@ -64,47 +59,6 @@ export class ControlWheelPage {
 
   async isMotionReduced(): Promise<boolean> {
     return this.browser.execute(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
-  }
-
-  async surfaceStyle(): Promise<WheelSurfaceStyle> {
-    return this.browser.execute((wheelSelector) => {
-      const surface = document.querySelector(`${wheelSelector} [data-testid="wheel-surface"]`);
-      if (!surface) throw new Error('The wheel has no surface');
-      const { backgroundColor, backdropFilter } = getComputedStyle(surface);
-      const alphaMatch =
-        /\/\s*([\d.]+)\s*\)$/.exec(backgroundColor) ?? /^rgba\(.*,\s*([\d.]+)\s*\)$/.exec(backgroundColor);
-      const alpha = alphaMatch?.[1];
-      return {
-        backgroundOpacity: alpha === undefined ? 1 : Number(alpha),
-        backdropFilter,
-      };
-    }, WHEEL_SELECTOR);
-  }
-
-  async litSegmentNames(): Promise<string[]> {
-    return this.wheel()
-      .$$('[role="menuitemradio"][data-lit="true"]')
-      .map(async (segment) => (await segment.getAttribute('aria-label')) ?? '');
-  }
-
-  /** Moves the pointer onto the middle of a segment, as a mouse would. */
-  async pointAtSegment(name: string): Promise<void> {
-    await this.browser.execute(
-      (wheelSelector, segmentName) => {
-        const segment = document.querySelector(
-          `${wheelSelector} [role="menuitemradio"][aria-label="${segmentName}"]`,
-        );
-        if (!segment) throw new Error(`No segment named ${segmentName}`);
-        const icon = segment.getBoundingClientRect();
-        const clientX = icon.left + icon.width / 2;
-        const clientY = icon.top + icon.height / 2;
-        const target = document.elementFromPoint(clientX, clientY) ?? document.body;
-        const at = { bubbles: true, cancelable: true, clientX, clientY, pointerId: 1, button: 0 };
-        target.dispatchEvent(new PointerEvent('pointermove', at));
-      },
-      WHEEL_SELECTOR,
-      name,
-    );
   }
 
   /** Opens the closed wheel with the shortcut and measures until the last segment has finished appearing. */
