@@ -47,6 +47,10 @@ export interface HarnessProbe {
   clipboard(): ClipboardContents;
   /** Puts text or HTML on the clipboard as another program would; what is left out stays as it was. */
   setClipboard(contents: Partial<ClipboardContents>): void;
+  /** Asks the running app to open documents, as a second launch or a file association does. */
+  requestDocuments(paths: readonly string[]): void;
+  /** Asks the app to show a workspace, as another window does, and to open documents in it. */
+  askToShowWorkspace(workspaceName: string, documentPaths: readonly string[]): Promise<boolean>;
   /** What a restarted app finds: the state saved at a clean quit, every document and every folder. */
   seedForRestart(): Promise<HarnessSeed>;
 }

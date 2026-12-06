@@ -44,6 +44,8 @@ interface SharedFakes {
   readonly workspaceStore: InMemoryWorkspaceStore;
   readonly folders: InMemoryFolders;
   readonly folderWatcher: InMemoryFolderWatcher;
+  readonly requests: InMemoryDocumentRequests;
+  readonly appWindows: InMemoryAppWindows;
 }
 
 async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
@@ -59,6 +61,8 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
     workspaceStore,
     folders: foldersOf(seed),
     folderWatcher: new InMemoryFolderWatcher(),
+    requests: new InMemoryDocumentRequests([...seed.startupPaths]),
+    appWindows: new InMemoryAppWindows('main'),
   };
 }
 
@@ -81,13 +85,13 @@ function foldersOf({ documentsByFolder = {} }: HarnessSeed): InMemoryFolders {
   return new InMemoryFolders(contents);
 }
 
-function createController(seed: HarnessSeed, fakes: SharedFakes, translator: Translator): ViewerController {
+function createController(fakes: SharedFakes, translator: Translator): ViewerController {
   return new ViewerController({
     session: createSession(fakes),
     translator,
-    requests: new InMemoryDocumentRequests([...seed.startupPaths]),
+    requests: fakes.requests,
     renderer: createMarkdownRenderer({ window, alertTitles: translatedAlertTitles(translator) }),
-    appWindows: new InMemoryAppWindows('main'),
+    appWindows: fakes.appWindows,
     menu: new InMemoryAppMenu(),
     jumpList: new InMemoryJumpList(),
     watcher: fakes.documentWatcher,
@@ -126,7 +130,7 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
     systemLocales: navigator.languages,
     root: document.documentElement,
   });
-  const controller = createController(seed, fakes, translator);
+  const controller = createController(fakes, translator);
   window.mdxHarness = {
     windowTitle: () => fakes.desktopShell.windowTitle,
     savedState: () => fakes.appState.load(),
@@ -153,6 +157,17 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
     setClipboard: ({ text, html }) => {
       if (text !== undefined) fakes.desktopShell.clipboardText = text;
       if (html !== undefined) fakes.desktopShell.clipboardHtml = html;
+    },
+    requestDocuments: (paths) => {
+      fakes.requests.requestDocuments(paths);
+    },
+    askToShowWorkspace: async (workspaceName, documentPaths) => {
+      const workspace = (await fakes.workspaceStore.loadRegistry()).find(
+        ({ name }) => name === workspaceName,
+      );
+      if (!workspace) return false;
+      fakes.appWindows.askToShow(workspace.id, documentPaths);
+      return true;
     },
     seedForRestart: async () => {
       await controller.saveNow();

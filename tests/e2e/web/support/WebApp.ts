@@ -211,6 +211,23 @@ export class WebApp {
     );
   }
 
+  /** Asks the running app to open documents, as a second launch of the program would. */
+  async requestDocuments(fileNames: readonly string[]): Promise<void> {
+    await this.page.evaluate(
+      (paths) => window.mdxHarness?.requestDocuments(paths),
+      fileNames.map(documentPathOf),
+    );
+  }
+
+  /** Asks the app, as another window does, to show a workspace it holds and to open documents in it. */
+  async askToShowWorkspace(workspaceName: string, fileNames: readonly string[] = []): Promise<void> {
+    const isKnown = await this.page.evaluate(
+      ({ name, paths }) => window.mdxHarness?.askToShowWorkspace(name, paths),
+      { name: workspaceName, paths: fileNames.map(documentPathOf) },
+    );
+    if (!isKnown) throw new Error(`The app holds no workspace named ${workspaceName}`);
+  }
+
   /** What the system clipboard holds now, as the app left it or as the test put it. */
   async clipboard(): Promise<ClipboardContents> {
     const contents = await this.page.evaluate(() => window.mdxHarness?.clipboard());
