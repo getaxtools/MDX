@@ -16,7 +16,6 @@ import {
   type InMemoryFolderContents,
   InMemoryFolderWatcher,
   InMemoryJumpList,
-  InMemoryNotesIndex,
   InMemoryNotesLocations,
   InMemoryNotesMoves,
   InMemoryNoteTransfer,
@@ -34,6 +33,7 @@ import { DEFAULT_NOTES_FOLDER, type HarnessSeed } from './HarnessSeed';
 import { IdleLockWatch } from './IdleLockWatch';
 import { FoldersOverDocuments } from './FoldersOverDocuments';
 import { NoteFilesOnDocuments } from './NoteFilesOnDocuments';
+import { NotesIndexOverNoteFiles } from './NotesIndexOverNoteFiles';
 import { ProtectedNotesWithUnlockEvents } from './ProtectedNotesWithUnlockEvents';
 import { specProjectFilePath } from './specProjectFilePath';
 import { seedProtectedSections } from './seedProtectedSections';
@@ -45,6 +45,7 @@ const APP_INFO: AppInfo = { version: '0.0.0', dataFolder: 'C:\\MdxTest\\profile'
 interface SharedFakes {
   readonly documentFiles: InMemoryDocumentFiles;
   readonly noteFiles: NoteFilesOnDocuments;
+  readonly notesIndex: NotesIndexOverNoteFiles;
   readonly notesLocations: InMemoryNotesLocations;
   readonly appState: InMemoryAppState;
   readonly desktopShell: InMemoryDesktopShell;
@@ -75,6 +76,7 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
   return {
     documentFiles,
     noteFiles,
+    notesIndex: new NotesIndexOverNoteFiles(noteFiles),
     notesLocations: notesLocationsOf(seed),
     appState: new InMemoryAppState(seed.savedState),
     desktopShell: new InMemoryDesktopShell(),
@@ -142,7 +144,7 @@ function createController(
     notesMoves: new InMemoryNotesMoves(),
     noteFiles: fakes.noteFiles,
     noteTransfer: new InMemoryNoteTransfer(),
-    notesIndex: new InMemoryNotesIndex(),
+    notesIndex: fakes.notesIndex,
     specProjects: fakes.specProjects,
     protectedNotes: fakes.protectedNotes,
     protectedDocuments: { isProtected: isProtectedLocation },
@@ -203,6 +205,13 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
       if (html !== undefined) fakes.desktopShell.clipboardHtml = html;
     },
     notePaths: () => fakes.noteFiles.notePaths(),
+    writeNote: (path, text) => {
+      if (fakes.noteFiles.textOf(path) === undefined) throw new Error(`There is no note at ${path}`);
+      fakes.documentFiles.write(path, text);
+    },
+    reportNoteChange: (path) => {
+      fakes.notesIndex.reportChange(path);
+    },
     writeSpecProjectFile: (root, relativePath, text) => {
       fakes.specProjects.writeFile(root, relativePath, text);
       fakes.documentFiles.write(specProjectFilePath(root, relativePath), text);

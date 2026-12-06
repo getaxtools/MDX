@@ -394,6 +394,22 @@ export class WebMainWindowPage {
     return this.page.evaluate(() => document.querySelector('main')?.scrollTop ?? 0);
   }
 
+  async waitForBacklinksHeading(expectedHeading: string): Promise<void> {
+    const heading = this.page.locator('.backlinks > h2');
+    await expect.poll(async () => (await heading.innerText()).trim()).toBe(expectedHeading);
+  }
+
+  /** Searches the folders (or the notes) for a query and lists the documents found, by name. */
+  async searchedDocumentNames(query: string): Promise<string[]> {
+    const input = this.page.getByRole('searchbox', { name: 'Search in folders' });
+    if ((await input.inputValue()) !== query) await input.fill(query);
+    await input.press('Enter');
+    const status = this.page.locator('.folder-search .status');
+    const searching = translator.translate('folderSearch.searching');
+    await expect.poll(() => status.innerText()).not.toContain(searching);
+    return trimmed(await this.page.locator('.folder-search .results .document').allInnerTexts());
+  }
+
   async focusedElementText(): Promise<string> {
     return this.page.evaluate(() => document.activeElement?.textContent ?? '');
   }

@@ -80,18 +80,4 @@ describe('backlinks and tags', () => {
     expect(await app.browser.$('.backlinks button').getText()).toContain('Read the [[Plan]] today.');
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);
   });
-
-  it('choosing a tag lists its notes', async () => {
-    const work = app.browser.$('[role="treeitem"][aria-label="work, 2 notes"]');
-    await work.waitForExist({ timeout: INDEX_WAIT_MS });
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-
-    await work.click();
-
-    await app.browser.waitUntil(async () => {
-      const found = await app.browser.$$('.folder-search .results button').map((note) => note.getText());
-      return JSON.stringify([...found].sort()) === JSON.stringify(['Budget.md', 'Plan.md']);
-    });
-    expect(await app.browser.$('input[type="search"]').getValue()).toBe('tag:work');
-  });
 });

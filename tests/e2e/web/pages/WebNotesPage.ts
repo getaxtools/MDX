@@ -88,6 +88,11 @@ export class WebNotesPage {
     await this.page.getByRole('alertdialog').getByRole('button', { name: 'Move to Trash' }).click();
   }
 
+  /** The notes and headings the editor offers while a wiki-link is typed. */
+  async suggestionLabels(): Promise<string[]> {
+    return this.page.locator('.cm-tooltip-autocomplete [role="option"] .cm-completionLabel').allInnerTexts();
+  }
+
   async openTrash(): Promise<Locator> {
     await this.page.locator('button[aria-label="Show Trash"]').click();
     const trash = this.dialog();

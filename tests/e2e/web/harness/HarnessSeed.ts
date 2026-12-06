@@ -76,6 +76,10 @@ export interface HarnessProbe {
   setClipboard(contents: Partial<ClipboardContents>): void;
   /** The full paths of every note the Notes workspaces hold, sorted. */
   notePaths(): string[];
+  /** Writes a note as another program would, without telling the app; the note must exist. */
+  writeNote(path: string, text: string): void;
+  /** Tells the app, as the notes index does, that a note changed on disk. */
+  reportNoteChange(path: string): void;
   /** Writes a file of a spec project as another program would, without telling the app. */
   writeSpecProjectFile(root: string, relativePath: string, text: string): void;
   /** Tells the app, as the project watcher does, that a spec project changed on disk. */

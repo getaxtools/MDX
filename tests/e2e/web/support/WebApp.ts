@@ -248,6 +248,19 @@ export class WebApp {
     return paths.map((path) => path.slice(DEFAULT_NOTES_FOLDER.length + 1).replaceAll('\\', '/'));
   }
 
+  /** Writes a note that exists as another program would; the app learns of it only through `reportNoteChange`. */
+  async writeNote(notePath: string, text: string): Promise<void> {
+    await this.page.evaluate(({ path, content }) => window.mdxHarness?.writeNote(path, content), {
+      path: notePathOf(notePath),
+      content: text,
+    });
+  }
+
+  /** Tells the app, as its notes index does, that a note changed on disk. */
+  async reportNoteChange(notePath: string): Promise<void> {
+    await this.page.evaluate((path) => window.mdxHarness?.reportNoteChange(path), notePathOf(notePath));
+  }
+
   /** Writes a document as another program would; the app learns of it only through `reportChange`. */
   async writeDocument(fileName: string, text: string): Promise<void> {
     await this.page.evaluate(({ path, content }) => window.mdxHarness?.writeDocument(path, content), {
