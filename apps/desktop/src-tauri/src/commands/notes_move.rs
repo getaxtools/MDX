@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::commands::documents::{run_blocking, validated_path};
-use crate::commands::notes_location::{LocationCheck, claimable_path, location_check, user_folder};
+use crate::commands::notes_location::{
+    LocationCheck, claimable_path, grant_claimed_folder, location_check, user_folder,
+};
 use crate::documents::{
     DocumentAccessList, DocumentError, DocumentLocation, canonical_key_of, locate_document,
 };
@@ -135,7 +137,7 @@ pub async fn plan_notes_move(
     let workspace_id = validated_id(request.workspace_id)?;
     let location_id = validated_id(request.location_id)?;
     let database = app.state::<WorkspaceDatabase>();
-    let other_folders = notes_folders_of_workspaces(&database, Some(&workspace_id))?;
+    let other_folders = notes_folders_of_workspaces(&database, Some(&workspace_id), &access)?;
     let (access, moves) = (Arc::clone(&access), Arc::clone(&moves));
     run_blocking(move || {
         let target = claimable_path(&request.target, &app, &access)?;
@@ -242,7 +244,7 @@ pub async fn cancel_notes_move(
     database: State<'_, WorkspaceDatabase>,
 ) -> Result<KeptFiles, MoveError> {
     let location_id = validated_id(location_id)?;
-    let notes_folders = notes_folders_of_workspaces(&database, None)?;
+    let notes_folders = notes_folders_of_workspaces(&database, None, &access)?;
     let (access, moves) = (Arc::clone(&access), Arc::clone(&moves));
     run_blocking(move || {
         let _running = RunningMove::claim(&moves, &location_id)?;
@@ -260,6 +262,7 @@ pub async fn cancel_notes_move(
 #[tauri::command]
 pub fn switch_notes_move(
     location_id: String,
+    app: AppHandle,
     access: State<'_, Arc<DocumentAccessList>>,
     moves: State<'_, Arc<NotesMoves>>,
 ) -> Result<DocumentLocation, MoveError> {
@@ -268,7 +271,7 @@ pub fn switch_notes_move(
     if location_check(&journal.target, &journal.location_id) != LocationCheck::Available {
         return Err(MoveError::WrongState);
     }
-    access.grant_folder(&journal.target)?;
+    grant_claimed_folder(&journal.target, &app, &access)?;
     Ok(locate_document(&journal.target)?)
 }
 
@@ -357,11 +360,12 @@ pub fn keep_old_notes_copy(
 #[tauri::command]
 pub async fn remove_old_notes_copy(
     location_id: String,
+    access: State<'_, Arc<DocumentAccessList>>,
     moves: State<'_, Arc<NotesMoves>>,
     database: State<'_, WorkspaceDatabase>,
 ) -> Result<OldCopyRemoval, MoveError> {
     let location_id = validated_id(location_id)?;
-    let notes_folders = notes_folders_of_workspaces(&database, None)?;
+    let notes_folders = notes_folders_of_workspaces(&database, None, &access)?;
     let moves = Arc::clone(&moves);
     run_blocking(move || {
         let _running = RunningMove::claim(&moves, &location_id)?;
@@ -407,10 +411,12 @@ fn check_new_folder_is_unused(
     }
 }
 
-/// The notes folders the workspaces' records name, leaving out one workspace when given.
+/// The notes folders the workspaces' records name, leaving out one workspace when given, each resolved
+/// as `resolved_registry_folder` does.
 fn notes_folders_of_workspaces(
     database: &WorkspaceDatabase,
     except_workspace_id: Option<&str>,
+    access: &DocumentAccessList,
 ) -> Result<Vec<PathBuf>, MoveError> {
     Ok(database
         .load_registry()
@@ -418,7 +424,18 @@ fn notes_folders_of_workspaces(
         .into_iter()
         .filter(|workspace| Some(workspace.id.as_str()) != except_workspace_id)
         .filter_map(|workspace| notes_folder_of(workspace.kind_data.as_deref()?))
+        .map(|folder| resolved_registry_folder(&folder, access))
         .collect())
+}
+
+/// The webview writes the registry, so a folder on a share or device no grant covers is compared as
+/// written, never asked on the network.
+fn resolved_registry_folder(folder: &Path, access: &DocumentAccessList) -> PathBuf {
+    if access.check_before_io(folder).is_ok() {
+        canonical_folder(folder)
+    } else {
+        folder.to_path_buf()
+    }
 }
 
 /// Clear All Data forgets every move; the notes folders become writable again and keep their files.
@@ -448,11 +465,12 @@ fn notes_folder_of(kind_data: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn folders_touch(first: &Path, second: &Path) -> bool {
-    let key = |path: &Path| canonical_key_of(&canonical_folder(path).to_string_lossy());
-    key(first) == key(second)
-        || is_same_or_inside(first, second)
-        || is_same_or_inside(second, first)
+/// `registry_folder` comes from `notes_folders_of_workspaces`, already resolved.
+fn folders_touch(registry_folder: &Path, journal_folder: &Path) -> bool {
+    let key = |path: &Path| canonical_key_of(&path.to_string_lossy());
+    is_same_or_inside(registry_folder, journal_folder)
+        || is_same_or_inside(journal_folder, registry_folder)
+        || key(registry_folder) == key(&canonical_folder(journal_folder))
 }
 
 #[cfg(test)]
@@ -526,6 +544,20 @@ mod tests {
             check_new_folder_is_unused(&journal, &[notes_workspace(source.path())]),
             Ok(())
         );
+    }
+
+    #[test]
+    fn a_registry_folder_on_a_share_no_grant_covers_is_compared_as_written() {
+        let on_share = Path::new(r"\\unknown-host.invalid\share\Notes");
+        let access = DocumentAccessList::default();
+
+        let resolved = resolved_registry_folder(on_share, &access);
+
+        assert_eq!(resolved, on_share);
+        assert!(folders_touch(
+            &resolved,
+            Path::new(r"\\unknown-host.invalid\share\notes")
+        ));
     }
 
     #[test]

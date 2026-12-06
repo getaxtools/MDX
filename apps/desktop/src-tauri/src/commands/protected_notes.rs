@@ -613,13 +613,24 @@ fn is_shown_notes_location(window: &WebviewWindow, notes_folder: &Path) -> bool 
     let Ok(registry) = window.state::<WorkspaceDatabase>().load_registry() else {
         return false;
     };
+    let access = window.state::<Arc<DocumentAccessList>>();
     registry
         .iter()
         .find(|record| record.id.as_str() == workspace_id)
         .filter(|record| record.kind_id.as_str() == NOTES_KIND_ID)
         .and_then(|record| notes_folder_of(record.kind_data.as_deref()?))
-        .and_then(|folder| locate_document(&folder).ok())
-        .is_some_and(|folder| folder.path() == notes_folder)
+        .is_some_and(|folder| names_the_notes_folder(&folder, notes_folder, &access))
+}
+
+/// The webview writes the registry, so its folder is located only when a grant could cover it; a
+/// share or device none covers is never asked on the network.
+fn names_the_notes_folder(
+    registry_folder: &Path,
+    notes_folder: &Path,
+    access: &DocumentAccessList,
+) -> bool {
+    access.check_before_io(registry_folder).is_ok()
+        && locate_document(registry_folder).is_ok_and(|folder| folder.path() == notes_folder)
 }
 
 fn notes_folder_of(kind_data: &str) -> Option<PathBuf> {
@@ -1999,6 +2010,20 @@ mod tests {
         access.grant_folder(folder.path()).unwrap();
         let location = folder.path().to_string_lossy().into_owned();
         (folder, access, location)
+    }
+
+    #[test]
+    fn the_registry_names_the_shown_notes_folder_only_where_a_grant_could_cover_it() {
+        let (folder, access, _) = granted_notes_folder(true);
+        let notes_folder = locate_document(folder.path()).unwrap().path();
+        let on_share = Path::new(r"\\unknown-host.invalid\share\Notes");
+
+        assert!(names_the_notes_folder(
+            folder.path(),
+            &notes_folder,
+            &access
+        ));
+        assert!(!names_the_notes_folder(on_share, &notes_folder, &access));
     }
 
     #[test]
