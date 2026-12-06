@@ -21,6 +21,6 @@
     "@mdx/i18n": "workspace:*",
     "@mdx/platform": "workspace:*",
     "@mdx/renderer": "workspace:*",
-    "svelte": "5.57.3"
+    "svelte": "5.59.2"
   }
 }
