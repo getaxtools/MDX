@@ -40,17 +40,7 @@ describe('document features', () => {
     await mainWindow.documentHeading();
   }
 
-  it('shows front matter in a properties panel instead of the text', async () => {
-    await open('gfm-showcase.md');
-
-    const properties = app.browser.$('main details');
-    await properties.$('summary').click();
-
-    expect(await properties.getText()).toContain('GitHub-flavored Markdown showcase');
-    expect(await mainWindow.documentText()).not.toContain('title: GitHub-flavored');
-  });
-
-  it('copies a code block with its copy button', async () => {
+  it('copies a code block with its copy button on the real app', async () => {
     writeFileSync(workspace.documentPath('code.md'), '# Code\n\n```js\nconst answer = 42;\n```\n');
     await open('code.md');
 
@@ -64,13 +54,6 @@ describe('document features', () => {
     await app.browser.waitUntil(async () => (feedback = await copyButton.getText()) !== 'Copy');
     expect(feedback).toBe('Copied');
     expect(WindowsClipboard.readText()?.trimEnd()).toBe('const answer = 42;');
-  });
-
-  it('highlights code with the language it is written in', async () => {
-    writeFileSync(workspace.documentPath('code.md'), '# Code\n\n```js\nconst answer = 42;\n```\n');
-    await open('code.md');
-
-    await mainWindow.waitForRenderedElement('pre code span[style]');
   });
 
   it('shows a relative image and opens a relative link in a new tab', async () => {

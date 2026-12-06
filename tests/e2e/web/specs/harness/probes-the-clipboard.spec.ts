@@ -40,6 +40,12 @@ describe('the clipboard probe of the browser harness', () => {
       .toBe(String.raw`C:\MdxTest\documents\clipboard.md`);
   });
 
+  it('reads the text the page puts on the browser clipboard itself', async () => {
+    await app.page.evaluate(() => navigator.clipboard.writeText('written by the page'));
+
+    expect(await app.browserClipboardText()).toBe('written by the page');
+  });
+
   it('hands the text a test put on the clipboard to the app', async () => {
     await app.setClipboard({ text: 'Pasted text' });
     await mainWindow.startEditing();

@@ -308,6 +308,13 @@ export class WebApp {
     return contents;
   }
 
+  /** What the page last put on the browser's own clipboard, which is what a code block's Copy button uses. */
+  async browserClipboardText(): Promise<string> {
+    const { context, harnessOrigin } = this.started;
+    await context.grantPermissions(['clipboard-read'], { origin: harnessOrigin });
+    return this.page.evaluate(() => navigator.clipboard.readText());
+  }
+
   /** Puts text or HTML on the clipboard as another program would. */
   async setClipboard(contents: Partial<ClipboardContents>): Promise<void> {
     await this.page.evaluate((put) => window.mdxHarness?.setClipboard(put), contents);
