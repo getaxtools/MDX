@@ -321,16 +321,6 @@ export class MainWindowPage {
     });
   }
 
-  /** Scrolls the document view to a place from 0 (top) to 1 (end). */
-  async scrollDocumentTo(scrollRatio: number): Promise<void> {
-    await this.browser.execute((ratio) => {
-      const area = document.querySelector('main');
-      if (!area) return;
-      area.scrollTop = ratio * (area.scrollHeight - area.clientHeight);
-      area.dispatchEvent(new Event('scroll'));
-    }, scrollRatio);
-  }
-
   async documentScrollTop(): Promise<number> {
     return this.browser.execute(() => document.querySelector('main')?.scrollTop ?? 0);
   }

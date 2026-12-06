@@ -179,10 +179,6 @@ export class TestWorkspace {
     return this.readSavedState()?.injectionIgnoreEntries?.length ?? 0;
   }
 
-  savedScrollRatioOf(fileName: string): number | undefined {
-    return this.readSavedState()?.tabs.tabs.find((tab) => tab.location.fileName === fileName)?.scrollRatio;
-  }
-
   savedPanelWidthOf(panel: string): number | undefined {
     return this.readSavedState()?.view?.panelWidths?.[panel];
   }
