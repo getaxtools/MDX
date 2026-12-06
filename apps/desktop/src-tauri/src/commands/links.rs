@@ -172,7 +172,8 @@ fn paths_walked_clear_of_the_app_folder(
         let Ok(link_target) = fs::read_link(&link) else {
             return None;
         };
-        if leads_where_the_app_folder_beside_it_leads(&link, &link_target)
+        if is_read_literally_by_windows(&link_target)
+            || leads_where_the_app_folder_beside_it_leads(&link, &link_target)
             || is_hop_between_network_places(&link, &link_target, &is_network_drive)
         {
             return None;
@@ -181,6 +182,16 @@ fn paths_walked_clear_of_the_app_folder(
         walked.extend(rest.components());
     }
     None
+}
+
+/// Windows reads a link target as written, but the walk spells it the Win32 way, which drops a
+/// trailing dot or space, so the two could name different places. Only Windows has such names.
+fn is_read_literally_by_windows(target: &Path) -> bool {
+    cfg!(windows)
+        && target.components().any(|part| {
+            matches!(part, Component::Normal(name)
+                if name.to_string_lossy().ends_with(['.', ' ']))
+        })
 }
 
 /// A link on a share that cannot be seen, or a reparse point that is no link the walk can read (a
@@ -1485,5 +1496,41 @@ mod tests {
         assert!(!is_link && attributes & (DIRECTORY | REPARSE_POINT) == 0 && attributes != 0);
         let (is_link, attributes) = read_step(&shortcut).unwrap();
         assert!(is_link && attributes & REPARSE_POINT != 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_link_target_with_a_trailing_dot_or_space_is_read_literally_by_windows() {
+        for target in [r"hop.", r"..\hop. \deep", r"a \b", r"\?\C:\x\hop."] {
+            assert!(is_read_literally_by_windows(Path::new(target)), "{target}");
+        }
+        for target in [r"hop", r"..\hop", r".", r"a.b\c d"] {
+            assert!(!is_read_literally_by_windows(Path::new(target)), "{target}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_link_to_a_folder_whose_name_ends_in_a_dot_is_refused_not_followed() {
+        let folder = tempfile::tempdir().unwrap();
+        let guide = folder.path().join("guide");
+        fs::create_dir(&guide).unwrap();
+        // Only a verbatim path can name something with a trailing dot.
+        let verbatim = fs::canonicalize(&guide).unwrap();
+        fs::create_dir(verbatim.join("hop.")).unwrap();
+        fs::write(verbatim.join("hop.").join("kept.md"), "# Kept").unwrap();
+        // Windows makes relative links only with developer mode or administrator rights.
+        if std::os::windows::fs::symlink_dir("hop.", guide.join("shortcut")).is_err() {
+            eprintln!("skipped: this account cannot make folder links");
+            return;
+        }
+
+        let is_refused = passes_through_with(
+            &guide.join("shortcut").join("kept.md"),
+            resolved_place,
+            |_| false,
+        );
+
+        assert!(is_refused);
     }
 }
