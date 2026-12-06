@@ -21,13 +21,15 @@ const LARGE_DOCUMENT_DRAW_WAIT_MS = 90_000;
 const FRAME = '[aria-modal="true"][aria-labelledby]';
 /** The last frames after the preview or a sheet has finished drawing. */
 const AFTER_DRAWING_MS = 2_000;
-const MEASURE_MS = 15_000;
+/** Long enough to span several of the bursts seen after drawing, so one landing in it cannot dominate. */
+const MEASURE_MS = 30_000;
 /**
- * Work the WebView leaves for later after drawing a long page, such as garbage collection and raster,
- * comes in bursts several seconds apart for up to about 40 s, so one quiet window is not yet idle.
+ * After drawing a long page the WebView renderer was observed to use CPU in single bursts of about 0.1 s,
+ * with gaps of up to 12 s, for up to about 40 s (probably garbage collection and raster). A quiet stretch
+ * longer than the longest gap seen is taken to show that the bursts are over.
  */
 const SETTLE_WINDOW_MS = 3_000;
-const QUIET_WINDOWS_IN_A_ROW = 4;
+const QUIET_WINDOWS_IN_A_ROW = 10;
 const SETTLE_TIMEOUT_MS = 90_000;
 /**
  * Under 1% of one core, which the Task Manager Details tab, rounding a share of all cores to a whole
@@ -35,8 +37,12 @@ const SETTLE_TIMEOUT_MS = 90_000;
  * the WebView2 browser and GPU processes use about as much with no sheet open and are not the page's.
  */
 const IDLE_BUDGET_PERCENT_OF_ONE_CORE = 1;
-/** Starting the app and drawing the document, then settling and measuring with no sheet and with each sheet. */
-const TEST_TIMEOUT_MS = 480_000;
+/**
+ * Worst case: launch and draw up to about 182 s, then three cycles (no sheet and two sheets) of a settle
+ * that can run to its 90 s timeout plus one window, the 30 s measurement and up to 3 s of drawing, about
+ * 123 s each, plus the sheet draws.
+ */
+const TEST_TIMEOUT_MS = 600_000;
 
 function largeDocument(bytes: number): string {
   const section = [
@@ -103,21 +109,31 @@ async function processorUseOver(milliseconds: number): Promise<ProcessorUse> {
   return { percent, totalPercent, byKind };
 }
 
-async function waitUntilQuiet(): Promise<number> {
+interface Settling {
+  readonly settled: boolean;
+  readonly quietWindows: number;
+  readonly elapsedMs: number;
+}
+
+async function waitUntilQuiet(): Promise<Settling> {
   const startedAt = Date.now();
   let quietWindows = 0;
   while (quietWindows < QUIET_WINDOWS_IN_A_ROW && Date.now() - startedAt < SETTLE_TIMEOUT_MS) {
     const { percent } = await processorUseOver(SETTLE_WINDOW_MS);
     quietWindows = percent < IDLE_BUDGET_PERCENT_OF_ONE_CORE ? quietWindows + 1 : 0;
   }
-  return Date.now() - startedAt;
+  return { settled: quietWindows >= QUIET_WINDOWS_IN_A_ROW, quietWindows, elapsedMs: Date.now() - startedAt };
 }
 
 async function idlePercentOfOneCore(situation: string): Promise<number> {
-  const settledMs = await waitUntilQuiet();
+  const settling = await waitUntilQuiet();
+  const seconds = (settling.elapsedMs / 1000).toFixed(0);
+  const quietness = settling.settled
+    ? `quiet after ${seconds} s`
+    : `NOT quiet after ${seconds} s (${String(settling.quietWindows)}/${String(QUIET_WINDOWS_IN_A_ROW)} windows)`;
   const { percent, totalPercent, byKind } = await processorUseOver(MEASURE_MS);
   record(
-    `a 1 MB document, ${situation}, quiet after ${(settledMs / 1000).toFixed(0)} s: renderer ${percent.toFixed(2)}% of one core, whole app ${totalPercent.toFixed(2)}% (${(totalPercent / availableParallelism()).toFixed(3)}% of the machine; ${byKind})`,
+    `a 1 MB document, ${situation}, ${quietness}: renderer ${percent.toFixed(2)}% of one core, whole app ${totalPercent.toFixed(2)}% (${(totalPercent / availableParallelism()).toFixed(3)}% of the machine; ${byKind})`,
   );
   return percent;
 }
