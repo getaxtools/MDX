@@ -114,6 +114,33 @@ mod tests {
     }
 
     #[test]
+    fn translates_the_prompt_injection_menu_items_but_not_other_prompt_injection_text() {
+        let translations = HashMap::from([
+            (
+                "promptInjection.command.check".to_owned(),
+                "Pruefen".to_owned(),
+            ),
+            (
+                "promptInjection.hiddenCharacters.toggle".to_owned(),
+                "Zeichen".to_owned(),
+            ),
+            (
+                "promptInjection.severity.high".to_owned(),
+                "Hoch".to_owned(),
+            ),
+        ]);
+
+        let labels = MenuLabels::with_translations(translations);
+
+        assert_eq!(labels.label("promptInjection.command.check"), "Pruefen");
+        assert_eq!(
+            labels.label("promptInjection.hiddenCharacters.toggle"),
+            "Zeichen"
+        );
+        assert_eq!(labels.label("promptInjection.severity.high"), "High");
+    }
+
+    #[test]
     fn falls_back_to_the_key_for_an_unknown_label() {
         assert_eq!(MenuLabels::english().label("menu.unknown"), "menu.unknown");
     }

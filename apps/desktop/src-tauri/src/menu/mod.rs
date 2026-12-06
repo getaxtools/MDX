@@ -877,4 +877,67 @@ mod tests {
             }
         }
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn relabels_every_item_the_window_sent_a_shortcut_for() {
+        let labels = MenuLabels::english();
+        let sent = texts_from_the_window();
+
+        for (item_id, text) in &sent {
+            let label_key = command_items().find(|(id, _)| id == item_id).unwrap().1;
+            assert_eq!(
+                relabeled_text(item_id, &labels, &sent),
+                Some(format!("{}\t{text}", labels.label(label_key))),
+                "{item_id}"
+            );
+        }
+    }
+
+    #[test]
+    fn relabels_an_item_without_a_shortcut_to_its_plain_label() {
+        let labels = MenuLabels::english();
+
+        assert_eq!(
+            relabeled_text("saveDocument", &labels, &shortcut_text("print", "Ctrl+P")),
+            Some(labels.label("menu.file.save"))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn doubles_an_ampersand_in_the_shortcut_text_of_an_item() {
+        let texts = shortcut_text("print", "Ctrl+Shift+&");
+
+        assert_eq!(
+            relabeled_text("print", &MenuLabels::english(), &texts),
+            Some("Print…\tCtrl+Shift+&&".to_owned())
+        );
+    }
+
+    #[test]
+    fn ignores_an_item_that_is_not_a_command() {
+        let texts = shortcut_text("openRecent.0", "Ctrl+9");
+
+        for unknown in ["openRecent.0", "invented", ""] {
+            assert_eq!(
+                relabeled_text(unknown, &MenuLabels::english(), &texts),
+                None,
+                "{unknown}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_later_shortcut_message_replaces_the_text_of_the_same_item_and_keeps_the_others() {
+        let mut known = HashMap::from([
+            ("print".to_owned(), "Ctrl+P".to_owned()),
+            ("exit".to_owned(), "Alt+F4".to_owned()),
+        ]);
+
+        merge_shortcuts(&mut known, shortcut_text("print", "Ctrl+Alt+P"));
+
+        assert_eq!(known["print"], "Ctrl+Alt+P");
+        assert_eq!(known["exit"], "Alt+F4");
+    }
 }
