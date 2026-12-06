@@ -168,6 +168,7 @@ import {
 } from '../prompt-injection/InjectionCheckWorker';
 import { commandForMenuItem, type ViewerCommand } from './viewerCommands';
 import { NO_PROTECTED_DOCUMENTS, type ProtectedDocuments } from '../editing/editorSpellCheck';
+import { OwedLeftoverWarnings, type NoticeText } from '../protected-notes/OwedLeftoverWarnings';
 import { ProtectedNotesActions, type ProtectedNotesView } from '../protected-notes/ProtectedNotesActions';
 import { BROWSER_OBJECT_URLS, type PictureObjectUrls } from '../protected-notes/ProtectedPictureUrls';
 import { isProtectedContentShown } from '../protected-notes/protectedContentShown';
@@ -492,8 +493,8 @@ export class ViewerController {
   private externalLinkRequest: string | undefined;
   /** The document the web link asked about was in. */
   private externalLinkSourceKey: string | undefined;
-  /** The key of the shown notice, only while it has values filled in. */
-  private filledInNoticeKey: MessageKey | undefined;
+  private shownNotice: NoticeText | undefined;
+  private readonly owedWarnings = new OwedLeftoverWarnings();
   private outsideLinkRequest: OutsideLinkRequest | undefined;
   private linkedHeadingRequest: LinkedHeadingRequest | undefined;
   private isSourceView = false;
@@ -2197,7 +2198,8 @@ export class ViewerController {
     values?: Readonly<Record<string, string | number>>,
     actions: readonly NoticeAction[] = [],
   ): void {
-    this.filledInNoticeKey = values === undefined ? undefined : key;
+    this.shownNotice = { key, ...(values === undefined ? {} : { values }) };
+    this.owedWarnings.noteShown(this.shownNotice);
     this.noticeActions = actions;
     this.publish(this.composeSnapshot(this.dependencies.translator.translate(key, values)));
   }
@@ -2209,14 +2211,23 @@ export class ViewerController {
   }
 
   /** A notice with nothing filled in names nothing the section held; any other one goes. */
-  private dismissSectionNotice(): MessageKey | undefined {
-    const key = this.filledInNoticeKey;
-    if (key !== undefined) this.dismissNotice();
-    return key;
+  private dismissSectionNotice(): void {
+    this.owedWarnings.forgetNames();
+    if (this.shownNotice?.values !== undefined) this.showOwedWarningOrNothing();
   }
 
   dismissNotice(): void {
-    this.filledInNoticeKey = undefined;
+    if (this.shownNotice) this.owedWarnings.noteDismissed(this.shownNotice);
+    this.showOwedWarningOrNothing();
+  }
+
+  private showOwedWarningOrNothing(): void {
+    const owed = this.owedWarnings.latest();
+    if (owed) {
+      this.showNotice(owed.key, owed.values);
+      return;
+    }
+    this.shownNotice = undefined;
     this.noticeActions = [];
     this.publish(this.composeSnapshot(undefined));
   }

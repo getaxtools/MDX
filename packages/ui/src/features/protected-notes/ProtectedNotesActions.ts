@@ -13,6 +13,7 @@ import {
   type ProtectedStatus,
   type UnlockResult,
 } from '@mdx/platform';
+import { namelessLeftoverOf } from './OwedLeftoverWarnings';
 import { ProtectedNoteMoveOut } from './ProtectedNoteMoveOut';
 import { ProtectedNoteMoves } from './ProtectedNoteMoves';
 import { ProtectedNoteSearch } from './ProtectedNoteSearch';
@@ -67,8 +68,8 @@ export interface ProtectedNotesActionsDependencies {
   readonly showSetUpDialog: () => void;
   readonly closeSetUpDialog: () => void;
   readonly showNotice: (key: MessageKey, values?: Readonly<Record<string, string>>) => void;
-  /** Takes away a notice that may name notes of the section, answering which one went. */
-  readonly dismissSectionNotice: () => MessageKey | undefined;
+  /** Takes away whatever names notes of the section; a warning still owed is said without the name. */
+  readonly dismissSectionNotice: () => void;
   /** Saves the unsaved edits of this window's protected notes before a lock; false when one was not saved. */
   readonly saveProtectedEdits: () => Promise<boolean>;
   /** Whether this window still has unsaved edits of protected notes. */
@@ -121,17 +122,6 @@ const RECOVERY_PROBLEMS: ProblemKeys = {
   passwordTooShort: 'protectedNotes.setUp.tooShort',
 };
 const OPEN_PROBLEMS: ProblemKeys = { tampered: 'protectedNotes.open.damaged' };
-/** Said instead of a notice naming a note once a lock or leave forbids it, so nothing left is missed. */
-const NAMELESS_LEFTOVER_NOTICES: Partial<Record<MessageKey, MessageKey>> = {
-  'protectedNotes.moveIn.plainCopyKept': 'protectedNotes.lock.plainCopyLeft',
-  'protectedNotes.moveOut.changedCopyKept': 'protectedNotes.lock.plainCopyLeft',
-  'protectedNotes.moveIn.changedCopyKept': 'protectedNotes.lock.protectedCopyLeft',
-  'protectedNotes.moveOut.protectedCopyKept': 'protectedNotes.lock.protectedCopyLeft',
-  'protectedNotes.moveIn.indexKept': 'protectedNotes.lock.searchWordsLeft',
-  'protectedNotes.moveIn.listsKept': 'protectedNotes.lock.listedNameLeft',
-  'protectedNotes.moveIn.listsAndIndexKept': 'protectedNotes.lock.listedNameAndWordsLeft',
-};
-
 /**
  * Set-up, unlock and the notes of the shown Notes workspace's protected section. Its notes open only
  * as protected tabs, from text the section decrypted, and are saved only back into it.
@@ -706,8 +696,7 @@ export class ProtectedNotesActions {
     const lockCountAtStart = this.lockCount;
     return (key, values) => {
       const isStale = values !== undefined && lockCountAtStart !== this.lockCount;
-      if (isStale)
-        this.dependencies.showNotice(NAMELESS_LEFTOVER_NOTICES[key] ?? 'protectedNotes.lock.unfinished');
+      if (isStale) this.dependencies.showNotice(namelessLeftoverOf(key) ?? 'protectedNotes.lock.unfinished');
       else this.dependencies.showNotice(key, values);
     };
   }
@@ -715,10 +704,7 @@ export class ProtectedNotesActions {
   /** What was shown while the section was unlocked goes; a section already seen as locked showed none. */
   private leaveContent(): void {
     this.lockCount += 1;
-    if (this.status?.isUnlocked !== true) return;
-    const dismissed = this.dependencies.dismissSectionNotice();
-    const nameless = dismissed && NAMELESS_LEFTOVER_NOTICES[dismissed];
-    if (nameless) this.dependencies.showNotice(nameless);
+    if (this.status?.isUnlocked === true) this.dependencies.dismissSectionNotice();
   }
 
   /** Closes the section's tabs and drops whatever was rendered of them. */

@@ -532,6 +532,8 @@ describe('moving a plain note into Protected Notes', () => {
     expect(snapshot().notice).toBe(
       'Bank.md is now protected, but a workspace may still list the plain file and the search index may still hold its words.',
     );
+    controller.dismissNotice();
+    expect(snapshot().notice).toBeUndefined();
   });
 });
 
@@ -634,16 +636,16 @@ describe('a move in that ends after the section locked', () => {
   });
 });
 
+const PLAIN_COPY_LEFT =
+  'A move could not remove a plain copy of a note. Delete it from the notes folder, or it stays readable.';
+
+async function moveLeavingThePlainFile() {
+  const viewer = await startWithPlainNote();
+  vi.spyOn(viewer.protectedNotes, 'moveIn').mockResolvedValue({ noteId: 'n1', isPlainCopyKept: true });
+  return viewer;
+}
+
 describe('a copy notice still shown when the section locks or is left', () => {
-  const PLAIN_COPY_LEFT =
-    'A move could not remove a plain copy of a note. Delete it from the notes folder, or it stays readable.';
-
-  async function moveLeavingThePlainFile() {
-    const viewer = await startWithPlainNote();
-    vi.spyOn(viewer.protectedNotes, 'moveIn').mockResolvedValue({ noteId: 'n1', isPlainCopyKept: true });
-    return viewer;
-  }
-
   it('says without a name that a plain copy was left when the section locks during the move', async () => {
     const { controller, session, snapshot } = await moveLeavingThePlainFile();
     let finish: () => void = () => undefined;
@@ -722,6 +724,108 @@ describe('a copy notice still shown when the section locks or is left', () => {
     ).moving;
 
     await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(snapshot().notice).toBeUndefined();
+  });
+});
+
+describe('a copy warning another notice takes the place of', () => {
+  const PLAIN_FILE_NAMED = `Bank.md is now protected, but its plain file could not be deleted. Delete ${BANK} yourself, or it stays readable.`;
+
+  async function moveThenShow(key: Parameters<ViewerController['showNotice']>[0]) {
+    const viewer = await moveLeavingThePlainFile();
+    await (
+      await startMove(viewer.controller)
+    ).moving;
+    viewer.controller.showNotice(key);
+    return viewer;
+  }
+
+  async function editAProtectedNoteThatCannotBeSaved({
+    controller,
+    protectedNotes,
+    session,
+  }: Awaited<ReturnType<typeof startWithPlainNote>>) {
+    await controller.execute({ kind: 'createProtectedNote', title: 'Secrets' });
+    const key = session.currentState().tabStrip.activeTab()?.location.canonicalKey ?? '';
+    controller.updateEditedText(key, 'PUK 1234');
+    vi.spyOn(protectedNotes, 'save').mockRejectedValue(new Error('disk full'));
+  }
+
+  it('tells again of a plain copy left once the lost edits notice is dismissed', async () => {
+    const viewer = await moveLeavingThePlainFile();
+    const { controller, snapshot } = viewer;
+    await editAProtectedNoteThatCannotBeSaved(viewer);
+    await (
+      await startMove(controller)
+    ).moving;
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    await controller.execute({ kind: 'confirmProtectedLock' });
+
+    expect(snapshot().notice).toBe(
+      'Some edits to protected notes could not be saved before the section locked.',
+    );
+    controller.dismissNotice();
+    expect(snapshot().notice).toBe(PLAIN_COPY_LEFT);
+    controller.dismissNotice();
+    expect(snapshot().notice).toBeUndefined();
+  });
+
+  it('tells again of a plain copy left once the left unlocked notice is dismissed', async () => {
+    const { controller, protectedNotes, snapshot } = await moveLeavingThePlainFile();
+    await (
+      await startMove(controller)
+    ).moving;
+    vi.spyOn(protectedNotes, 'saveBeforeLock').mockResolvedValue(false);
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    await controller.execute({ kind: 'switchWorkspace', workspaceId: 'default' });
+
+    await vi.waitFor(() => expect(snapshot().notice).toContain('so they stay unlocked'));
+    controller.dismissNotice();
+    expect(snapshot().notice).toBe(PLAIN_COPY_LEFT);
+  });
+
+  it('names the plain file again once a later notice is dismissed while still unlocked', async () => {
+    const { controller, snapshot } = await moveThenShow('protectedNotes.search.failed');
+
+    controller.dismissNotice();
+
+    expect(snapshot().notice).toBe(PLAIN_FILE_NAMED);
+  });
+
+  it('names nothing when it returns after a lock that happened while another notice hid it', async () => {
+    const { controller, snapshot } = await moveThenShow('protectedNotes.search.failed');
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    controller.dismissNotice();
+
+    expect(snapshot().notice).toBe(PLAIN_COPY_LEFT);
+  });
+
+  it('takes the place of a later notice that a lock takes away for naming something', async () => {
+    const { controller, snapshot } = await moveLeavingThePlainFile();
+    await (
+      await startMove(controller)
+    ).moving;
+    controller.showNotice('notes.tree.saveFirst', { name: 'Secrets' });
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(snapshot().notice).toBe(PLAIN_COPY_LEFT);
+  });
+
+  it('never returns once the user dismissed it', async () => {
+    const { controller, snapshot } = await moveLeavingThePlainFile();
+    await (
+      await startMove(controller)
+    ).moving;
+    controller.dismissNotice();
+    controller.showNotice('protectedNotes.search.failed');
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    controller.dismissNotice();
 
     expect(snapshot().notice).toBeUndefined();
   });
