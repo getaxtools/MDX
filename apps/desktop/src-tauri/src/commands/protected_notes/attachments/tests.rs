@@ -122,7 +122,7 @@ fn no_plain_title_on_disk_for_an_attachment_name_or_its_bytes() {
         )
         .unwrap();
     assert_no_file_name_or_content_has(&opened.notes_folder, &secrets);
-    assert!(opened.notes.lock(&opened.place));
+    assert!(opened.notes.lock(&opened.place.lock_target()));
 
     assert_eq!(added.file_name, "Bank statement.png");
     assert_no_file_name_or_content_has(&opened.notes_folder, &secrets);
@@ -176,7 +176,7 @@ fn what_is_not_a_picture_too_large_or_sent_while_locked_is_refused() {
         add(pasted("big.png", too_large)),
         Some(ProtectedCommandError::TooLarge)
     );
-    let _ = opened.notes.lock(&opened.place);
+    let _ = opened.notes.lock(&opened.place.lock_target());
     assert_eq!(
         add(pasted("Chart.png", picture())),
         Some(ProtectedCommandError::Locked)

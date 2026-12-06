@@ -111,7 +111,7 @@ fn a_failed_encrypt_leaves_the_plain_note_and_never_deletes_it() {
         &move_in_request(&plain, true),
         &|path, sealed| deletions.delete(path, sealed),
     );
-    let _ = opened.notes.lock(&opened.place);
+    let _ = opened.notes.lock(&opened.place.lock_target());
     let locked = opened.notes.move_in(
         &opened.place,
         &move_in_request(&plain, true),
@@ -137,7 +137,7 @@ fn a_stopped_move_that_cannot_remove_its_protected_copy_says_the_copy_was_kept()
         &opened.place,
         &move_in_request(&plain, true),
         &|path, sealed| {
-            let _ = opened.notes.lock(&opened.place);
+            let _ = opened.notes.lock(&opened.place.lock_target());
             deletions.delete(path, sealed)
         },
     );
@@ -404,7 +404,7 @@ fn a_move_out_that_cannot_remove_the_protected_note_keeps_the_plain_copy_and_say
             &move_out_request(&note_id, &opened.notes_folder, true),
             &|root, into, title, bytes| {
                 let written = write_plain_note(root, into, title, bytes);
-                let _ = opened.notes.lock(&opened.place);
+                let _ = opened.notes.lock(&opened.place.lock_target());
                 written
             },
         )

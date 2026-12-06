@@ -79,7 +79,7 @@ fn restore_from_backup_on_a_new_notes_location_unlocks_and_every_note_opens() {
     let backup = notes.back_up(&first, || Some(backups.clone())).unwrap();
     let second = notes_location(root.path(), "Second");
     let restored = notes.restore(&second, || backup.as_deref().map(PathBuf::from));
-    assert!(notes.lock(&first));
+    assert!(notes.lock(&first.lock_target()));
     fs::remove_dir_all(root.path().join("First")).unwrap();
     fs::remove_dir_all(&backups).unwrap();
     notes.unlock(&second, PASSWORD, false).unwrap();
@@ -161,7 +161,7 @@ fn a_restored_backup_unlocks_with_the_recovery_key_and_then_with_the_new_passwor
     ];
     let note_ids = saved_notes(&notes, &first, &written);
     let backup = notes.back_up(&first, || Some(backups.clone())).unwrap();
-    assert!(notes.lock(&first));
+    assert!(notes.lock(&first.lock_target()));
     let second = notes_location(root.path(), "Second");
     notes
         .restore(&second, || backup.as_deref().map(PathBuf::from))
@@ -178,7 +178,7 @@ fn a_restored_backup_unlocks_with_the_recovery_key_and_then_with_the_new_passwor
     for (note_id, (_, _, text)) in note_ids.iter().zip(written) {
         assert_eq!(notes.open(&second, note_id).unwrap().text, text);
     }
-    assert!(notes.lock(&second));
+    assert!(notes.lock(&second.lock_target()));
     assert_eq!(
         notes.unlock(&second, PASSWORD, false).map(|_| ()),
         Err(ProtectedCommandError::WrongPassword)

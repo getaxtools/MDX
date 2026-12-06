@@ -513,8 +513,38 @@ struct SectionPlace {
 /// or folder is refused.
 fn section_place(window: &WebviewWindow, location: &str) -> Answer<SectionPlace> {
     let access = window.state::<Arc<DocumentAccessList>>();
-    let root = allowed_root(location, &access)?;
-    if read_marker(root.folder())?.is_none() || !is_shown_notes_location(window, root.folder()) {
+    section_place_where(location, &access, |folder| {
+        is_shown_notes_location(window, folder)
+    })
+}
+
+/// All a lock needs of a section; it opens nothing, so only a lock accepts it.
+struct LockTarget {
+    location_key: String,
+}
+
+impl SectionPlace {
+    fn lock_target(&self) -> LockTarget {
+        LockTarget {
+            location_key: self.location_key.clone(),
+        }
+    }
+}
+
+/// The section a lock may reach: any granted notes location with a notes location marker, shown or
+/// not, so a lock asked just before the window switches workspace still happens.
+fn lockable_section_place(window: &WebviewWindow, location: &str) -> Answer<LockTarget> {
+    let access = window.state::<Arc<DocumentAccessList>>();
+    section_place_where(location, &access, |_| true).map(|place| place.lock_target())
+}
+
+fn section_place_where(
+    location: &str,
+    access: &DocumentAccessList,
+    is_shown: impl FnOnce(&Path) -> bool,
+) -> Answer<SectionPlace> {
+    let root = allowed_root(location, access)?;
+    if read_marker(root.folder())?.is_none() || !is_shown(root.folder()) {
         return Err(ProtectedCommandError::AccessDenied);
     }
     Ok(section_place_of(root.folder()))
@@ -833,11 +863,11 @@ impl ProtectedNotes {
     }
 
     /// Returns whether the section was unlocked.
-    fn lock(&self, place: &SectionPlace) -> bool {
-        self.awaiting().remove(&place.location_key);
+    fn lock(&self, target: &LockTarget) -> bool {
+        self.awaiting().remove(&target.location_key);
         self.pending_recovery_passwords()
-            .remove(&place.location_key);
-        self.sections().remove(&place.location_key).is_some()
+            .remove(&target.location_key);
+        self.sections().remove(&target.location_key).is_some()
     }
 
     /// Runs work on an unlocked section; what this PC saw of it is updated afterwards, unless a folder
@@ -1401,9 +1431,9 @@ pub async fn protected_forget_this_pc(location: String, window: WebviewWindow) -
 /// Locks the section, which wipes its keys.
 #[tauri::command]
 pub async fn protected_lock(location: String, window: WebviewWindow) -> Answer<()> {
-    let place = section_place(&window, &location)?;
-    if state_of(&window).lock(&place) {
-        broadcast_from(window.app_handle(), vec![place.location_key]);
+    let target = lockable_section_place(&window, &location)?;
+    if state_of(&window).lock(&target) {
+        broadcast_from(window.app_handle(), vec![target.location_key]);
     }
     Ok(())
 }
@@ -1522,7 +1552,7 @@ mod tests {
         notes.set_up(&place, PASSWORD, QUICK).unwrap();
         let note_id = notes.create(&place, &new_note("Note"), 1).unwrap();
 
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
 
         assert_eq!(
             notes.open(&place, &note_id).map(|_| ()),
@@ -1541,7 +1571,7 @@ mod tests {
     fn the_recovery_key_unlocks_with_a_new_password() {
         let (_folder, notes, place) = start();
         let recovery_key = notes.set_up(&place, PASSWORD, QUICK).unwrap().recovery_key;
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
 
         let recovery = RecoveryUnlock {
             recovery_key: Zeroizing::new(recovery_key.to_lowercase()),
@@ -1550,7 +1580,7 @@ mod tests {
         notes
             .unlock_with_recovery(&place, &recovery, QUICK)
             .unwrap();
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
 
         assert_eq!(
             notes.unlock(&place, PASSWORD, false),
@@ -1574,14 +1604,14 @@ mod tests {
         let note_id = notes.create(&place, &new_note("Note"), 1).unwrap();
         let older_manifest = std::fs::read(section_file(&folder, "manifest.mdxp")).unwrap();
         notes.save(&place, &edit(&note_id, "second"), 2).unwrap();
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
         std::fs::write(section_file(&folder, "manifest.mdxp"), older_manifest).unwrap();
 
         let answer = notes.unlock(&place, PASSWORD, false).unwrap();
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
         let again = notes.unlock(&place, PASSWORD, false).unwrap();
         notes.accept_folder(&place).unwrap();
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
         let accepted = notes.unlock(&place, PASSWORD, false).unwrap();
         assert_eq!(
             notes.accept_folder(&place),
@@ -1605,7 +1635,7 @@ mod tests {
         notes
             .unlock_with_recovery(&place, &recovery, QUICK)
             .unwrap();
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
         std::fs::write(section_file(&folder, "vault.json"), older_vault).unwrap();
 
         let answer = notes.unlock(&place, PASSWORD, false).unwrap();
@@ -1630,7 +1660,7 @@ mod tests {
         notes.set_up(&place, PASSWORD, QUICK).unwrap();
         let without_device_slot = std::fs::read(section_file(&folder, "vault.json")).unwrap();
         notes.unlock(&place, PASSWORD, true).unwrap();
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
         std::fs::write(section_file(&folder, "vault.json"), without_device_slot).unwrap();
 
         assert_eq!(
@@ -1646,18 +1676,18 @@ mod tests {
     fn remembering_this_pc_unlocks_without_a_password_until_forgotten() {
         let (_folder, notes, place) = start();
         notes.set_up(&place, PASSWORD, QUICK).unwrap();
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
         assert_eq!(
             notes.unlock_on_this_pc(&place),
             Err(ProtectedCommandError::NotRemembered)
         );
 
         notes.unlock(&place, PASSWORD, true).unwrap();
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
         assert!(notes.status(&place).can_unlock_on_this_pc);
         notes.unlock_on_this_pc(&place).unwrap();
         notes.forget_this_pc(&place).unwrap();
-        let _ = notes.lock(&place);
+        let _ = notes.lock(&place.lock_target());
 
         assert!(!notes.status(&place).can_unlock_on_this_pc);
         assert_eq!(
@@ -1818,7 +1848,7 @@ mod tests {
         assert!(written.contains(&folder.path().join("app-data-protected-sections.json")));
 
         assert_no_file_name_or_content_has(folder.path(), &["Bank details", "PIN 4821"]);
-        assert!(notes.lock(&place));
+        assert!(notes.lock(&place.lock_target()));
         assert_no_file_name_or_content_has(folder.path(), &["Bank details", "PIN 4821"]);
     }
 
@@ -1836,7 +1866,7 @@ mod tests {
 
         assert_eq!(notes.list(&place).unwrap()[0].folder, "Money matters");
         assert_no_file_name_or_content_has(folder.path(), &secrets);
-        assert!(notes.lock(&place));
+        assert!(notes.lock(&place.lock_target()));
         assert_no_file_name_or_content_has(folder.path(), &secrets);
     }
 
@@ -1900,6 +1930,55 @@ mod tests {
                 .unwrap()
                 .push((label.to_owned(), locked.clone()));
         }
+    }
+
+    fn granted_notes_folder(with_marker: bool) -> (tempfile::TempDir, DocumentAccessList, String) {
+        let folder = tempfile::tempdir().unwrap();
+        if with_marker {
+            crate::notes_location::mark_location(folder.path(), "location-1", 0).unwrap();
+        }
+        let access = DocumentAccessList::default();
+        access.grant_folder(folder.path()).unwrap();
+        let location = folder.path().to_string_lossy().into_owned();
+        (folder, access, location)
+    }
+
+    #[test]
+    fn locking_a_section_the_window_no_longer_shows_is_allowed() {
+        let (_folder, access, location) = granted_notes_folder(true);
+
+        assert!(section_place_where(&location, &access, |_| true).is_ok());
+    }
+
+    #[test]
+    fn the_core_refuses_a_location_the_window_does_not_show() {
+        let (_folder, access, location) = granted_notes_folder(true);
+
+        assert_eq!(
+            section_place_where(&location, &access, |_| false).err(),
+            Some(ProtectedCommandError::AccessDenied)
+        );
+    }
+
+    #[test]
+    fn locking_a_location_that_is_not_an_allowed_notes_location_is_refused() {
+        let (_folder, _access, location) = granted_notes_folder(true);
+        let other_access = DocumentAccessList::default();
+
+        assert_eq!(
+            section_place_where(&location, &other_access, |_| true).err(),
+            Some(ProtectedCommandError::AccessDenied)
+        );
+    }
+
+    #[test]
+    fn locking_a_location_without_the_marker_is_refused() {
+        let (_folder, access, location) = granted_notes_folder(false);
+
+        assert_eq!(
+            section_place_where(&location, &access, |_| true).err(),
+            Some(ProtectedCommandError::AccessDenied)
+        );
     }
 
     #[test]

@@ -96,15 +96,15 @@ fn assert_notes_open(pc: &ProtectedNotes, place: &SectionPlace, notes: &[String]
 fn old_password_stops_working_notes_open_and_another_pc_must_use_the_password() {
     let (folder, place, first_pc, notes, _recovery) = section_with_notes(2);
     let second_pc = pc(folder.path(), "second");
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
     first_pc.unlock(&place, OLD_PASSWORD, true).unwrap();
     second_pc.unlock(&place, OLD_PASSWORD, true).unwrap();
-    let _ = second_pc.lock(&place);
+    let _ = second_pc.lock(&place.lock_target());
 
     let answer = first_pc
         .change_password(&place, &change(OLD_PASSWORD, NEW_PASSWORD, false), QUICK)
         .unwrap();
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
 
     assert!(answer.recovery_key.is_none());
     assert_eq!(
@@ -118,7 +118,7 @@ fn old_password_stops_working_notes_open_and_another_pc_must_use_the_password() 
     let reopened = first_pc.unlock_on_this_pc(&place).unwrap();
     assert_eq!(reopened.folder_warning, None);
     assert_notes_open(&first_pc, &place, &notes);
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
     assert!(first_pc.unlock(&place, NEW_PASSWORD, false).is_ok());
 }
 
@@ -126,15 +126,15 @@ fn old_password_stops_working_notes_open_and_another_pc_must_use_the_password() 
 fn remembering_a_second_pc_keeps_the_first_and_forgetting_one_keeps_the_other() {
     let (folder, place, first_pc, _notes, _recovery) = section_with_notes(1);
     let second_pc = pc(folder.path(), "second");
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
     first_pc.unlock(&place, OLD_PASSWORD, true).unwrap();
     second_pc.unlock(&place, OLD_PASSWORD, true).unwrap();
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
 
     let first_while_both = first_pc.unlock_on_this_pc(&place).map(|_| ());
     second_pc.forget_this_pc(&place).unwrap();
-    let _ = first_pc.lock(&place);
-    let _ = second_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
+    let _ = second_pc.lock(&place.lock_target());
 
     assert_eq!(first_while_both, Ok(()));
     assert!(first_pc.unlock_on_this_pc(&place).is_ok());
@@ -159,7 +159,7 @@ fn a_wrong_current_password_changes_nothing() {
         QUICK,
     );
     let refused_recovery_key = first_pc.new_recovery_key(&place, "not the password");
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
 
     assert_eq!(refused.err(), Some(ProtectedCommandError::WrongPassword));
     assert_eq!(
@@ -182,13 +182,13 @@ fn a_password_change_stopped_halfway_is_finished_on_the_next_unlock() {
             Ok(section.add_password_slot(NEW_PASSWORD, QUICK)?)
         })
         .unwrap();
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
 
     first_pc.unlock(&place, NEW_PASSWORD, false).unwrap();
     let slots_after_unlock = first_pc
         .with_section(&place, |section| Ok(section.password_slot_count()))
         .unwrap();
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
 
     assert_eq!(slots_after_unlock, 1);
     assert_eq!(
@@ -233,7 +233,7 @@ fn a_re_encryption_stopped_by_a_quit_resumes_after_unlocking_and_every_note_open
     let unlocked = restarted.unlock(&place, NEW_PASSWORD, false).unwrap();
     let progress = reencrypt_to_the_end(&restarted, &place);
     assert_notes_open(&restarted, &place, &notes);
-    let _ = restarted.lock(&place);
+    let _ = restarted.lock(&place.lock_target());
 
     let new_recovery = answer.recovery_key.unwrap();
     assert_eq!(first_batch.remaining, note_count - REENCRYPTION_BATCH);
@@ -277,7 +277,7 @@ fn a_plain_password_change_waits_for_an_unfinished_re_encryption() {
 #[test]
 fn recover_with_the_recovery_key_sets_a_new_password_and_a_new_recovery_key_replaces_the_old() {
     let (_folder, place, first_pc, notes, old_recovery) = section_with_notes(1);
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
 
     first_pc
         .unlock_with_recovery(&place, &recovery(&old_recovery, NEW_PASSWORD), QUICK)
@@ -287,7 +287,7 @@ fn recover_with_the_recovery_key_sets_a_new_password_and_a_new_recovery_key_repl
         .unwrap()
         .recovery_key;
     assert_notes_open(&first_pc, &place, &notes);
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
 
     assert_eq!(
         first_pc.unlock(&place, OLD_PASSWORD, false).err(),
@@ -319,7 +319,7 @@ fn changes_wait_while_a_folder_warning_is_not_answered() {
     let (folder, place, first_pc, _notes, _recovery) = section_with_notes(1);
     let second_pc = pc(folder.path(), "second");
     second_pc.unlock(&place, OLD_PASSWORD, false).unwrap();
-    let _ = second_pc.lock(&place);
+    let _ = second_pc.lock(&place.lock_target());
     first_pc
         .change_password(&place, &change(OLD_PASSWORD, NEW_PASSWORD, false), QUICK)
         .unwrap();
@@ -347,7 +347,7 @@ fn can_unlock_on_this_pc_tells_this_pcs_own_slot_with_two_pcs_remembered() {
     let (folder, place, first_pc, _notes, _recovery) = section_with_notes(1);
     let second_pc = pc(folder.path(), "second");
     let third_pc = pc(folder.path(), "third");
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
     first_pc.unlock(&place, OLD_PASSWORD, true).unwrap();
     second_pc.unlock(&place, OLD_PASSWORD, true).unwrap();
     let can_unlock = |pc: &ProtectedNotes| pc.status(&place).can_unlock_on_this_pc;
@@ -366,7 +366,7 @@ fn can_unlock_on_this_pc_tells_this_pcs_own_slot_with_two_pcs_remembered() {
     assert_eq!(while_both, [true, true, false]);
     assert_eq!(after_forgetting, [true, false]);
     assert!(can_unlock(&first_pc));
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
     assert!(first_pc.unlock_on_this_pc(&place).is_ok());
 }
 
@@ -374,7 +374,7 @@ fn can_unlock_on_this_pc_tells_this_pcs_own_slot_with_two_pcs_remembered() {
 fn second_pc_with_a_folder_warning_to_come(folder: &Path, place: &SectionPlace) -> ProtectedNotes {
     let second_pc = pc(folder, "second");
     second_pc.unlock(place, OLD_PASSWORD, false).unwrap();
-    let _ = second_pc.lock(place);
+    let _ = second_pc.lock(&place.lock_target());
     second_pc
 }
 
@@ -385,7 +385,7 @@ fn a_re_encryption_does_not_go_on_while_a_folder_warning_waits() {
     first_pc
         .change_password(&place, &change(OLD_PASSWORD, NEW_PASSWORD, true), QUICK)
         .unwrap();
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
 
     let warned = second_pc.unlock(&place, NEW_PASSWORD, false).unwrap();
     let refused = second_pc.continue_reencryption(&place);
@@ -406,7 +406,7 @@ fn accepting_the_folder_never_finishes_a_password_change_that_stopped_halfway() 
             Ok(section.add_password_slot(NEW_PASSWORD, QUICK)?)
         })
         .unwrap();
-    let _ = first_pc.lock(&place);
+    let _ = first_pc.lock(&place.lock_target());
 
     second_pc.unlock(&place, NEW_PASSWORD, false).unwrap();
     second_pc.accept_folder(&place).unwrap();
@@ -563,7 +563,7 @@ fn no_plain_title_on_disk_through_a_password_change_with_re_encryption() {
         .finish_reencryption(&place, NEW_PASSWORD, counted(Some(1)))
         .unwrap();
     assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
-    assert!(first_pc.lock(&place));
+    assert!(first_pc.lock(&place.lock_target()));
 
     assert_eq!((progress.remaining, progress.held_back), (0, 1));
     assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
@@ -572,7 +572,7 @@ fn no_plain_title_on_disk_through_a_password_change_with_re_encryption() {
 #[test]
 fn no_plain_title_on_disk_through_a_recovery_reset_and_a_new_recovery_key() {
     let (folder, place, first_pc, note, old_recovery) = section_with_bank_details();
-    assert!(first_pc.lock(&place));
+    assert!(first_pc.lock(&place.lock_target()));
 
     first_pc
         .unlock_with_recovery(&place, &recovery(&old_recovery, NEW_PASSWORD), QUICK)
@@ -585,7 +585,7 @@ fn no_plain_title_on_disk_through_a_recovery_reset_and_a_new_recovery_key() {
     let recovery_keys = [old_recovery.as_str(), new_recovery.as_str()];
     let opened = first_pc.open(&place, &note).unwrap();
     assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
-    assert!(first_pc.lock(&place));
+    assert!(first_pc.lock(&place.lock_target()));
 
     assert_eq!(opened.text, "PIN 4821");
     assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
