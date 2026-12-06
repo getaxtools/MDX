@@ -121,12 +121,15 @@ const RECOVERY_PROBLEMS: ProblemKeys = {
   passwordTooShort: 'protectedNotes.setUp.tooShort',
 };
 const OPEN_PROBLEMS: ProblemKeys = { tampered: 'protectedNotes.open.damaged' };
-/** Said instead of a notice naming a note once a lock or leave forbids it, so a copy left is not missed. */
-const NAMELESS_COPY_NOTICES: Partial<Record<MessageKey, MessageKey>> = {
+/** Said instead of a notice naming a note once a lock or leave forbids it, so nothing left is missed. */
+const NAMELESS_LEFTOVER_NOTICES: Partial<Record<MessageKey, MessageKey>> = {
   'protectedNotes.moveIn.plainCopyKept': 'protectedNotes.lock.plainCopyLeft',
   'protectedNotes.moveOut.changedCopyKept': 'protectedNotes.lock.plainCopyLeft',
   'protectedNotes.moveIn.changedCopyKept': 'protectedNotes.lock.protectedCopyLeft',
   'protectedNotes.moveOut.protectedCopyKept': 'protectedNotes.lock.protectedCopyLeft',
+  'protectedNotes.moveIn.indexKept': 'protectedNotes.lock.searchWordsLeft',
+  'protectedNotes.moveIn.listsKept': 'protectedNotes.lock.listedNameLeft',
+  'protectedNotes.moveIn.listsAndIndexKept': 'protectedNotes.lock.listedNameAndWordsLeft',
 };
 
 /**
@@ -704,7 +707,7 @@ export class ProtectedNotesActions {
     return (key, values) => {
       const isStale = values !== undefined && lockCountAtStart !== this.lockCount;
       if (isStale)
-        this.dependencies.showNotice(NAMELESS_COPY_NOTICES[key] ?? 'protectedNotes.lock.unfinished');
+        this.dependencies.showNotice(NAMELESS_LEFTOVER_NOTICES[key] ?? 'protectedNotes.lock.unfinished');
       else this.dependencies.showNotice(key, values);
     };
   }
@@ -714,7 +717,7 @@ export class ProtectedNotesActions {
     this.lockCount += 1;
     if (this.status?.isUnlocked !== true) return;
     const dismissed = this.dependencies.dismissSectionNotice();
-    const nameless = dismissed && NAMELESS_COPY_NOTICES[dismissed];
+    const nameless = dismissed && NAMELESS_LEFTOVER_NOTICES[dismissed];
     if (nameless) this.dependencies.showNotice(nameless);
   }
 

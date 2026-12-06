@@ -588,6 +588,50 @@ describe('a move in that ends after the section locked', () => {
 
     expect(snapshot().notice).toBe(notice);
   });
+
+  it.each([
+    {
+      leftBehind: 'words in the search index',
+      isIndexCopyKept: true,
+      areListsKept: false,
+      notice:
+        'A note was moved into Protected Notes, but the search index could not be rewritten and may still hold its words.',
+    },
+    {
+      leftBehind: 'the file name in a workspace',
+      isIndexCopyKept: false,
+      areListsKept: true,
+      notice:
+        'A note was moved into Protected Notes, but a workspace could not be updated and may still list its file name.',
+    },
+    {
+      leftBehind: 'both the words and the file name',
+      isIndexCopyKept: true,
+      areListsKept: true,
+      notice:
+        'A note was moved into Protected Notes, but a workspace may still list its file name and the search index may still hold its words.',
+    },
+  ])('still says that $leftBehind may remain', async ({ isIndexCopyKept, areListsKept, notice }) => {
+    const { controller, protectedNotes, session, snapshot } = await startWithPlainNote();
+    if (areListsKept) vi.spyOn(session, 'forgetDocument').mockRejectedValue(new Error('disk full'));
+    let finish: () => void = () => undefined;
+    const moveIn = vi
+      .spyOn(protectedNotes, 'moveIn')
+      .mockImplementation(
+        () =>
+          new Promise(
+            (resolve) => (finish = () => resolve({ noteId: 'n1', isPlainCopyKept: false, isIndexCopyKept })),
+          ),
+      );
+    const { moving } = await startMove(controller);
+    await vi.waitFor(() => expect(moveIn).toHaveBeenCalled());
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    finish();
+    await moving;
+
+    expect(snapshot().notice).toBe(notice);
+  });
 });
 
 describe('a copy notice still shown when the section locks or is left', () => {
@@ -638,6 +682,24 @@ describe('a copy notice still shown when the section locks or is left', () => {
     await controller.execute({ kind: 'switchWorkspace', workspaceId: 'default' });
 
     await vi.waitFor(() => expect(snapshot().notice).toBe(PLAIN_COPY_LEFT));
+  });
+
+  it('says without a name that words may remain when the user locks after the move', async () => {
+    const { controller, protectedNotes, snapshot } = await startWithPlainNote();
+    vi.spyOn(protectedNotes, 'moveIn').mockResolvedValue({
+      noteId: 'n1',
+      isPlainCopyKept: false,
+      isIndexCopyKept: true,
+    });
+    await (
+      await startMove(controller)
+    ).moving;
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(snapshot().notice).toBe(
+      'A note was moved into Protected Notes, but the search index could not be rewritten and may still hold its words.',
+    );
   });
 
   it('does not bring back a copy notice the user had dismissed', async () => {
