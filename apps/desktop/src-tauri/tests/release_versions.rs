@@ -42,6 +42,13 @@ fn cargo_lock_has_the_app_version() {
 }
 
 #[test]
+fn fuzz_cargo_lock_has_the_app_version() {
+    let cargo_lock = fs::read_to_string(tauri_project_folder().join("fuzz/Cargo.lock")).unwrap();
+
+    assert_eq!(locked_app_version(&cargo_lock), Some(APP_VERSION));
+}
+
+#[test]
 fn release_manifest_has_the_app_version() {
     let manifest =
         read_json(&tauri_project_folder().join("../../../.release-please-manifest.json")).unwrap();

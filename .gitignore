@@ -12,6 +12,7 @@ apps/desktop/src-tauri/gen/
 *.pdb
 
 # Test, coverage and audit output
+apps/desktop/src-tauri/fuzz/artifacts/
 coverage/
 lcov.info
 playwright-report/
