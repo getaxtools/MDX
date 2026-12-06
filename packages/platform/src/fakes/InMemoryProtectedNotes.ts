@@ -76,6 +76,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   private nextNote = 0;
   private recoveryKeyCount = 0;
   private clock = FIRST_TIME_MS;
+  private generation = 0;
 
   status(location: string): Promise<ProtectedStatus> {
     const section = this.sections.get(canonicalKeyOf(location));
@@ -84,6 +85,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
       isUnlocked: section?.isUnlocked === true,
       canUnlockOnThisPc: section?.isRemembered === true,
       isReencrypting: (section?.reencryptionRemaining ?? 0) > 0,
+      generation: this.generation,
     });
   }
 
@@ -100,15 +102,15 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
       reencryptionRemaining: 0,
       notes: new Map(),
     });
+    this.generation += 1;
     return Promise.resolve({ recoveryKey });
   }
 
   async unlock(location: string, password: string, shouldRemember: boolean): Promise<UnlockResult> {
     const section = await this.sectionOf(location);
     if (section.password !== password) return refused('wrongPassword');
-    section.isUnlocked = true;
     if (shouldRemember) section.isRemembered = true;
-    return {};
+    return this.unlocked(section);
   }
 
   async unlockWithRecoveryKey(
@@ -120,8 +122,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     if (section.recoveryKey.toUpperCase() !== recoveryKey.trim().toUpperCase())
       return refused('wrongPassword');
     section.password = newPassword;
-    section.isUnlocked = true;
-    return {};
+    return this.unlocked(section);
   }
 
   /** This PC stays remembered; the fake has no other PCs. */
@@ -163,8 +164,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   async unlockOnThisPc(location: string): Promise<UnlockResult> {
     const section = await this.sectionOf(location);
     if (!section.isRemembered) return refused('notRemembered');
-    section.isUnlocked = true;
-    return {};
+    return this.unlocked(section);
   }
 
   async acceptFolder(location: string): Promise<void> {
@@ -181,6 +181,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     const section = this.sections.get(key);
     if (section?.isUnlocked === true) {
       section.isUnlocked = false;
+      this.generation += 1;
       this.announceLocked([key]);
     }
     return Promise.resolve();
@@ -206,6 +207,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     await this.askToSave([...this.sections].filter(([, section]) => section.isUnlocked).map(([key]) => key));
     const unlocked = [...this.sections].filter(([, section]) => section.isUnlocked);
     for (const [, section] of unlocked) section.isUnlocked = false;
+    this.generation += 1;
     this.announceLocked(unlocked.map(([key]) => key));
   }
 
@@ -227,13 +229,24 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     return () => this.lockListeners.delete(listener);
   }
 
+  /** Delivers a lock announcement as it arrives when it was held back: it names the generation it had. */
+  announceLockAt(locationKeys: readonly string[], generation: number): void {
+    for (const listener of this.lockListeners) listener(locationKeys, generation);
+  }
+
+  private unlocked(section: Section): UnlockResult {
+    section.isUnlocked = true;
+    this.generation += 1;
+    return { generation: this.generation };
+  }
+
   private announceLocked(locationKeys: readonly string[]): void {
     if (locationKeys.length === 0) return;
     if (this.clipboardSection !== undefined && locationKeys.includes(this.clipboardSection)) {
       this.clipboardText = undefined;
       this.clipboardSection = undefined;
     }
-    for (const listener of this.lockListeners) listener(locationKeys);
+    for (const listener of this.lockListeners) listener(locationKeys, this.generation);
   }
 
   async list(location: string): Promise<ProtectedNoteSummary[]> {

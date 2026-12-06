@@ -48,6 +48,11 @@ export interface ProtectedStatus {
   readonly canUnlockOnThisPc: boolean;
   /** A re-encryption is not finished; once unlocked, `continueReencryption` carries it on. */
   readonly isReencrypting: boolean;
+  /**
+   * Of the last lock or unlock of any section when this was read. A window keeps the highest it has
+   * applied for a section and ignores an answer or announcement older than that.
+   */
+  readonly generation: number;
 }
 
 export interface PasswordChange {
@@ -134,6 +139,8 @@ export type ProtectedFolderWarning = 'olderNotes' | 'changedVault' | 'checkUnava
 
 export interface UnlockResult {
   readonly folderWarning?: ProtectedFolderWarning;
+  /** Of this unlock, newer than the generation of every lock and unlock before it. */
+  readonly generation: number;
 }
 
 export interface NewProtectedNote {
@@ -183,7 +190,8 @@ export interface AddedProtectedAttachment {
   readonly fileName: string;
 }
 
-export type ProtectedNotesLockedListener = (locationKeys: readonly string[]) => void;
+/** `generation` is the lock's own; a section unlocked since has a newer one, so an older lock is ignored. */
+export type ProtectedNotesLockedListener = (locationKeys: readonly string[], generation: number) => void;
 
 /**
  * Saves this window's unsaved edits of the notes of these sections, by their notes locations'

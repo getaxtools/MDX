@@ -145,6 +145,8 @@ export class ProtectedNotesActions {
   private isAskingToLock = false;
   /** Goes up whenever the section locks or is left. */
   private lockCount = 0;
+  /** The newest generation the native side gave each section; an answer or announcement older than it is not applied. */
+  private readonly appliedGenerations = new Map<string, number>();
   /** Unlocks answered, by section; what was asked of a section before one cannot tell of it. */
   private readonly answeredUnlocks = new Map<string, number>();
   /** The newest read still under way; an older one ending, even of the same section, leaves it. */
@@ -223,7 +225,9 @@ export class ProtectedNotesActions {
   /** Follows sections locking in any window, whose notes then close here too; returns how to stop. */
   start(): () => void {
     const { protectedNotes, saveProtectedEdits } = this.dependencies;
-    const stopFollowingLocks = protectedNotes.onLocked((locationKeys) => void this.followLock(locationKeys));
+    const stopFollowingLocks = protectedNotes.onLocked(
+      (locationKeys, generation) => void this.followLock(locationKeys, generation),
+    );
     const stopSavingBeforeLocks = protectedNotes.onLockRequested(() => saveProtectedEdits());
     return () => {
       stopFollowingLocks();
@@ -393,21 +397,36 @@ export class ProtectedNotesActions {
     try {
       await this.dependencies.whenWindowReported();
       const status = await this.dependencies.protectedNotes.status(section.path);
+      if (this.isOlderThanApplied(section.key, status.generation)) return this.readFailed(isOutdated);
       const notes = status.isUnlocked ? await this.listNotes(section) : [];
       if (isOutdated()) return 'outdated';
+      if (this.isOlderThanApplied(section.key, status.generation)) return this.readFailed(isOutdated);
       const shownStatus = this.statusToShow(section, status);
       this.isReadUnknown = false;
       this.showStatus(shownStatus);
       this.showListing(shownStatus.isUnlocked ? notes : []);
+      this.noteGeneration(section.key, status.generation);
       if (!status.isUnlocked) this.folderWarnings.delete(section.key);
       return 'shown';
     } catch {
-      if (isOutdated()) return 'outdated';
-      if (this.status === undefined) this.section = undefined;
-      return 'failed';
+      return this.readFailed(isOutdated);
     } finally {
       if (this.pendingRead === read) this.pendingRead = undefined;
     }
+  }
+
+  private readFailed(isOutdated: () => boolean): ReadOutcome {
+    if (isOutdated()) return 'outdated';
+    if (this.status === undefined) this.section = undefined;
+    return 'failed';
+  }
+
+  private isOlderThanApplied(key: string, generation: number): boolean {
+    return generation < (this.appliedGenerations.get(key) ?? 0);
+  }
+
+  private noteGeneration(key: string, generation: number): void {
+    this.appliedGenerations.set(key, Math.max(generation, this.appliedGenerations.get(key) ?? 0));
   }
 
   /** A read may learn of a lock before it is announced, and by then nothing may be named. */
@@ -474,7 +493,13 @@ export class ProtectedNotesActions {
     // Left and shown again meanwhile, the section is a new object that may have been read too early.
     const shown = this.section;
     if (shown?.key !== key) return;
-    this.status = { isSetUp: true, isUnlocked: false, canUnlockOnThisPc: false, isReencrypting: false };
+    this.status = {
+      isSetUp: true,
+      isUnlocked: false,
+      canUnlockOnThisPc: false,
+      isReencrypting: false,
+      generation: this.appliedGenerations.get(key) ?? 0,
+    };
     await this.readSection(shown);
     this.offerUnconfirmedRecoveryKey();
   }
@@ -523,7 +548,8 @@ export class ProtectedNotesActions {
   ): Promise<void> {
     this.unlockingKey = section.key;
     try {
-      const { folderWarning } = await attempt(section.path);
+      const { folderWarning, generation } = await attempt(section.path);
+      this.noteGeneration(section.key, generation);
       this.answeredUnlocks.set(section.key, this.answeredUnlocksOf(section) + 1);
       if (folderWarning !== undefined) this.folderWarnings.set(section.key, folderWarning);
     } finally {
@@ -752,15 +778,37 @@ export class ProtectedNotesActions {
     return shown?.key === key ? this.readSection(shown) : 'outdated';
   }
 
-  /** Another window or the app locked sections; this one is read again in case it was among them. */
-  private async followLock(locationKeys: readonly string[]): Promise<void> {
-    for (const key of locationKeys) this.folderWarnings.delete(key);
+  /**
+   * Another window or the app locked sections; this one is read again in case it was among them. A
+   * lock older than an unlock this window applied is not about the section as it is now, so it is ignored.
+   */
+  private async followLock(locationKeys: readonly string[], generation: number): Promise<void> {
+    const freshKeys = locationKeys.filter((key) => !this.isOlderThanApplied(key, generation));
+    for (const key of freshKeys) {
+      this.noteGeneration(key, generation);
+      this.folderWarnings.delete(key);
+    }
     const { section } = this;
     if (!section) return;
-    if (locationKeys.includes(section.key)) await this.closeAsLocked(section);
+    if (freshKeys.length === 0) {
+      await this.closeNotesShownLocked(section, locationKeys);
+      return;
+    }
+    if (freshKeys.includes(section.key)) await this.closeAsLocked(section);
     const isAnswerShown = (await this.readSection(section)) === 'shown';
     if (isAnswerShown && this.section === section && this.status?.isUnlocked === false)
       await this.closeNotesOf(section);
+    this.dependencies.onChange();
+  }
+
+  /** A lock ignored as old may still be the one a read already showed, whose open notes it closes. */
+  private async closeNotesShownLocked(section: ShownSection, locationKeys: readonly string[]): Promise<void> {
+    if (!locationKeys.includes(section.key) || this.status?.isUnlocked === true) return;
+    const hasOpenNotes = this.dependencies.session
+      .currentState()
+      .tabStrip.tabs()
+      .some((tab) => isProtectedNoteIn(tab.location, section.key));
+    if (hasOpenNotes) await this.closeNotesOf(section);
     this.dependencies.onChange();
   }
 

@@ -377,3 +377,25 @@ describe('a set-up whose workspace was left and shown again', () => {
     expect(snapshot().protectedNotes?.recoveryKey).toBeDefined();
   });
 });
+
+describe('a lock announcement older than a status this window already showed', () => {
+  it('still closes the tabs of the section the status showed locked', async () => {
+    const { protectedNotes, noteId } = await sectionWithOneNote();
+    const { controller, snapshot } = await windowShowingTheNote(protectedNotes, noteId);
+    const { generation } = await protectedNotes.status(JOURNAL);
+    vi.spyOn(protectedNotes, 'status').mockResolvedValue({
+      isSetUp: true,
+      isUnlocked: false,
+      canUnlockOnThisPc: false,
+      isReencrypting: false,
+      generation: generation + 100,
+    });
+    await controller.execute({ kind: 'forgetProtectedOnThisPc' });
+    expect(snapshot().protectedNotes?.state).toBe('locked');
+    expect(tabNamesOf(snapshot())).toEqual(['Bank details']);
+
+    protectedNotes.announceLockAt(['e:\\journal'], generation + 1);
+
+    await vi.waitFor(() => expect(tabNamesOf(snapshot())).toEqual([]));
+  });
+});

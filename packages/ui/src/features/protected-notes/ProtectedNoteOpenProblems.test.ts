@@ -469,13 +469,14 @@ describe('an answer that arrives after another workspace is shown', () => {
     async (answer) => {
       const viewer = await startUnlockedWithBankDetails();
       await viewer.controller.execute({ kind: 'lockProtectedNotes' });
+      const { generation } = await viewer.protectedNotes.status(JOURNAL);
       let finish: (() => void) | undefined;
       vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(
         () =>
           new Promise((resolve, reject) => {
             finish = () =>
               answer === 'a folder warning'
-                ? resolve({ folderWarning: 'olderNotes' })
+                ? resolve({ folderWarning: 'olderNotes', generation: generation + 1 })
                 : reject(new ProtectedNotesError('wrongPassword'));
           }),
       );

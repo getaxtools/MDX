@@ -434,9 +434,9 @@ describe('a lock that answers after a newer unlock of its section', () => {
     const realUnlock = viewer.protectedNotes.unlock.bind(viewer.protectedNotes);
     let answerUnlock: (() => void) | undefined;
     vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => {
-      await realUnlock(...attempt);
+      const unlocked = await realUnlock(...attempt);
       await new Promise<void>((resolve) => (answerUnlock = resolve));
-      return { folderWarning: 'olderNotes' };
+      return { ...unlocked, folderWarning: 'olderNotes' };
     });
     const unlocking = unlock(viewer);
     await vi.waitFor(() => expect(answerUnlock).toBeDefined());

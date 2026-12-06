@@ -134,7 +134,9 @@ describe('unlocking a protected section', () => {
     await protectedNotes.lock(JOURNAL);
 
     await expect(protectedNotes.unlock(JOURNAL, PASSWORD, false)).rejects.toThrow();
-    await expect(protectedNotes.unlock(JOURNAL, NEW_PASSWORD, false)).resolves.toEqual({});
+    await expect(protectedNotes.unlock(JOURNAL, NEW_PASSWORD, false)).resolves.toEqual({
+      generation: expect.any(Number) as number,
+    });
   });
 
   it('says when the recovery key did not open the section', async () => {

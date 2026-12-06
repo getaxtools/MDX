@@ -195,8 +195,9 @@ export class TauriProtectedNotes implements ProtectedNotesPort {
   }
 
   onLocked(listener: ProtectedNotesLockedListener): () => void {
-    return listenInThisWindow<{ readonly locationKeys: string[] }>(PROTECTED_NOTES_LOCKED_EVENT, (event) =>
-      listener(event.payload.locationKeys),
+    return listenInThisWindow<{ readonly locationKeys: string[]; readonly generation: number }>(
+      PROTECTED_NOTES_LOCKED_EVENT,
+      (event) => listener(event.payload.locationKeys, event.payload.generation),
     );
   }
 

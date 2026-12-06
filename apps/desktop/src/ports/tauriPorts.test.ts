@@ -460,11 +460,12 @@ describe('TauriProtectedNotes', () => {
         isUnlocked: false,
         canUnlockOnThisPc: true,
         isReencrypting: false,
+        generation: 1,
       }),
       protected_set_up: () => ({ recoveryKey: 'ABCD-EFGH' }),
-      protected_unlock: () => ({ folderWarning: 'olderNotes' }),
-      protected_unlock_with_recovery: () => ({}),
-      protected_unlock_on_this_pc: () => ({}),
+      protected_unlock: () => ({ folderWarning: 'olderNotes', generation: 2 }),
+      protected_unlock_with_recovery: () => ({ generation: 3 }),
+      protected_unlock_on_this_pc: () => ({ generation: 4 }),
       protected_accept_folder: () => null,
       protected_forget_this_pc: () => null,
       protected_lock: () => null,
@@ -506,7 +507,10 @@ describe('TauriProtectedNotes', () => {
   async function runEveryOperation(notes: TauriProtectedNotes) {
     await notes.status(LOCATION);
     await notes.setUp(LOCATION, PASSWORD);
-    expect(await notes.unlock(LOCATION, PASSWORD, true)).toEqual({ folderWarning: 'olderNotes' });
+    expect(await notes.unlock(LOCATION, PASSWORD, true)).toEqual({
+      folderWarning: 'olderNotes',
+      generation: 2,
+    });
     await notes.acceptFolder(LOCATION);
     await notes.unlockWithRecoveryKey(LOCATION, { recoveryKey: 'ABCD-EFGH', newPassword: PASSWORD });
     await notes.unlockOnThisPc(LOCATION);
@@ -628,6 +632,7 @@ describe('TauriProtectedNotes', () => {
 
     expect(Object.keys(status).sort()).toEqual([
       'canUnlockOnThisPc',
+      'generation',
       'isReencrypting',
       'isSetUp',
       'isUnlocked',
@@ -650,8 +655,8 @@ describe('TauriProtectedNotes', () => {
     const stop = new TauriProtectedNotes().onLocked(listener);
 
     await vi.waitFor(async () => {
-      await emit('protected-notes-locked', { locationKeys: ['c:\\notes'] });
-      expect(listener).toHaveBeenCalledWith(['c:\\notes']);
+      await emit('protected-notes-locked', { locationKeys: ['c:\\notes'], generation: 5 });
+      expect(listener).toHaveBeenCalledWith(['c:\\notes'], 5);
     });
     stop();
   });

@@ -841,6 +841,7 @@ describe('a lock this window learns of from a read, before it is announced', () 
       isUnlocked: false,
       canUnlockOnThisPc: false,
       isReencrypting: false,
+      generation: 1_000,
     });
     await controller.execute({ kind: 'forgetProtectedOnThisPc' });
   }

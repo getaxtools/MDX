@@ -8,6 +8,7 @@ import {
   InMemoryNotesLocations,
   InMemoryProtectedNotes,
   InMemoryWorkspaceStore,
+  type ProtectedNotesLockedListener,
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it, vi } from 'vitest';
@@ -25,9 +26,9 @@ const SECRET_TEXT = 'PIN 4821 for the blue card';
 class LateToAnnounceProtectedNotes extends InMemoryProtectedNotes {
   isHoldingBack = false;
 
-  override onLocked(listener: (locationKeys: readonly string[]) => void) {
-    return super.onLocked((locationKeys) => {
-      if (!this.isHoldingBack) listener(locationKeys);
+  override onLocked(listener: ProtectedNotesLockedListener) {
+    return super.onLocked((locationKeys, generation) => {
+      if (!this.isHoldingBack) listener(locationKeys, generation);
     });
   }
 }

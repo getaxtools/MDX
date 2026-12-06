@@ -31,9 +31,49 @@ function describeProtectedNotesContract(create: () => ProtectedNotesPort) {
       isUnlocked: true,
       canUnlockOnThisPc: false,
       isReencrypting: false,
+      generation: expect.any(Number) as number,
     });
     expect((await notes.open(LOCATION, noteId)).text).toBe('PIN 4821\r\n');
     expect((await notes.list(LOCATION)).map((note) => note.title)).toEqual(['Bank details']);
+  });
+
+  it('numbers every lock and unlock, so the later answer has the larger generation', async () => {
+    const notes = create();
+    const announced: number[] = [];
+    notes.onLocked((_keys, generation) => announced.push(generation));
+    await notes.setUp(LOCATION, PASSWORD);
+    const setUp = (await notes.status(LOCATION)).generation;
+
+    await notes.lock(LOCATION);
+    const locked = (await notes.status(LOCATION)).generation;
+    const unlocked = (await notes.unlock(LOCATION, PASSWORD, false)).generation;
+    await notes.lockAll();
+    const lockedAll = (await notes.status(LOCATION)).generation;
+
+    expect([setUp, locked, unlocked, lockedAll]).toEqual(
+      [...[setUp, locked, unlocked, lockedAll]].sort((a, b) => a - b),
+    );
+    expect(new Set([setUp, locked, unlocked, lockedAll]).size).toBe(4);
+    expect(announced).toEqual([locked, lockedAll]);
+    expect((await notes.status(LOCATION)).generation).toBe(lockedAll);
+  });
+
+  it('gives every way to unlock a generation newer than the lock before it', async () => {
+    const notes = create();
+    const { recoveryKey } = await notes.setUp(LOCATION, PASSWORD);
+    await notes.unlock(LOCATION, PASSWORD, true);
+    await notes.lock(LOCATION);
+    const afterFirstLock = (await notes.status(LOCATION)).generation;
+    const onThisPc = await notes.unlockOnThisPc(LOCATION);
+    await notes.lock(LOCATION);
+    const afterSecondLock = (await notes.status(LOCATION)).generation;
+    const withRecovery = await notes.unlockWithRecoveryKey(LOCATION, {
+      recoveryKey,
+      newPassword: NEW_PASSWORD,
+    });
+
+    expect(onThisPc.generation).toBeGreaterThan(afterFirstLock);
+    expect(withRecovery.generation).toBeGreaterThan(afterSecondLock);
   });
 
   it('refuses a short password, a wrong password and work while locked', async () => {

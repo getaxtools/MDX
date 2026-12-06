@@ -83,6 +83,7 @@ async function startWithTwoSections() {
   };
   return {
     controller,
+    journalId,
     protectedNotes,
     section,
     notice,
@@ -114,9 +115,9 @@ describe('a folder warning on a section that is left', () => {
     const realUnlock = viewer.protectedNotes.unlock.bind(viewer.protectedNotes);
     let answer: (() => void) | undefined;
     vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => {
-      await realUnlock(...attempt);
+      const unlocked = await realUnlock(...attempt);
       return new Promise<UnlockResult>(
-        (resolve) => (answer = () => resolve({ folderWarning: 'olderNotes' })),
+        (resolve) => (answer = () => resolve({ ...unlocked, folderWarning: 'olderNotes' })),
       );
     });
     const unlocking = viewer.unlock();
@@ -177,14 +178,14 @@ describe('a folder warning on a section that is left', () => {
 
 describe('a section left and shown again before its unlock answers', () => {
   /** The folder is unlocked already, but the answer, which may carry a warning, is held back. */
-  async function returnDuringAnUnlock(answerWith: () => Promise<UnlockResult>) {
+  async function returnDuringAnUnlock(answerWith: (unlocked: UnlockResult) => Promise<UnlockResult>) {
     const viewer = await startWithTwoSections();
     const realUnlock = viewer.protectedNotes.unlock.bind(viewer.protectedNotes);
     let answer: (() => void) | undefined;
     vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => {
-      await realUnlock(...attempt);
+      const unlocked = await realUnlock(...attempt);
       await new Promise<void>((resolve) => (answer = resolve));
-      return answerWith();
+      return answerWith(unlocked);
     });
     const unlocking = viewer.unlock();
     await vi.waitFor(() => expect(answer).toBeDefined());
@@ -198,7 +199,9 @@ describe('a section left and shown again before its unlock answers', () => {
   }
 
   it('names no note while the answer is awaited, then shows the warning', async () => {
-    const viewer = await returnDuringAnUnlock(() => Promise.resolve({ folderWarning: 'olderNotes' }));
+    const viewer = await returnDuringAnUnlock((unlocked) =>
+      Promise.resolve({ ...unlocked, folderWarning: 'olderNotes' }),
+    );
 
     expect(viewer.section()).toMatchObject({ state: 'locked', isBusy: true, notes: [] });
     await viewer.finishUnlock();
@@ -207,7 +210,7 @@ describe('a section left and shown again before its unlock answers', () => {
   });
 
   it('lists the notes once an answer without a warning arrives', async () => {
-    const viewer = await returnDuringAnUnlock(() => Promise.resolve({}));
+    const viewer = await returnDuringAnUnlock((unlocked) => Promise.resolve(unlocked));
 
     await viewer.finishUnlock();
 
@@ -250,6 +253,7 @@ describe('a folder that could not be kept', () => {
         isUnlocked: false,
         canUnlockOnThisPc: false,
         isReencrypting: false,
+        generation: 1_000,
       });
       return Promise.reject(new ProtectedNotesError('locked'));
     });
@@ -271,5 +275,114 @@ describe('a folder warning on a section that could not be locked', () => {
     await viewer.controller.execute({ kind: 'lockProtectedNotes' }).catch(() => undefined);
 
     expect(viewer.section()).toMatchObject({ state: 'unlocked', folderWarning: 'olderNotes', notes: [] });
+  });
+});
+
+describe('a lock announcement that arrives late', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('older than an unlock does not delete its folder warning', async () => {
+    const viewer = await startWithTwoSections();
+    const generationOfTheLock = (await viewer.protectedNotes.status(JOURNAL)).generation;
+    await viewer.unlockWithWarning();
+
+    viewer.protectedNotes.announceLockAt([JOURNAL], generationOfTheLock);
+    await settle();
+
+    expect(viewer.section()).toMatchObject({ state: 'unlocked', folderWarning: 'olderNotes', notes: [] });
+    expect(viewer.titles()).toEqual([]);
+  });
+
+  it('newer than an unlock still locks the section and drops its folder warning', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlockWithWarning();
+
+    await viewer.protectedNotes.lock(JOURNAL);
+
+    await vi.waitFor(() => expect(viewer.section()?.state).toBe('locked'));
+    expect(viewer.section()?.folderWarning).toBeUndefined();
+  });
+
+  it('is not followed by a read that lists the notes without the warning', async () => {
+    const viewer = await startWithTwoSections();
+    const generationOfTheLock = (await viewer.protectedNotes.status(JOURNAL)).generation;
+    await viewer.unlockWithWarning();
+    const list = vi.spyOn(viewer.protectedNotes, 'list');
+
+    viewer.protectedNotes.announceLockAt([JOURNAL], generationOfTheLock);
+    await settle();
+
+    expect(list).not.toHaveBeenCalled();
+  });
+});
+
+describe('a status that answers older than an unlock already applied', () => {
+  it('is not shown, and nothing is listed from it', async () => {
+    const viewer = await startWithTwoSections();
+    const staleStatus = await viewer.protectedNotes.status(JOURNAL);
+    await viewer.unlockWithWarning();
+    await viewer.showTravel();
+    vi.spyOn(viewer.protectedNotes, 'status').mockResolvedValueOnce(staleStatus);
+
+    await viewer.controller.execute({ kind: 'switchWorkspace', workspaceId: viewer.journalId });
+
+    await vi.waitFor(() => expect(viewer.section()).toBeUndefined());
+  });
+});
+
+describe('the generation an unlock answered with', () => {
+  it('holds back a lock announcement older than it while the read after the unlock is under way', async () => {
+    const viewer = await startWithTwoSections();
+    const generationOfTheLock = (await viewer.protectedNotes.status(JOURNAL)).generation;
+    const realStatus = viewer.protectedNotes.status.bind(viewer.protectedNotes);
+    let releaseStatus: () => void = () => undefined;
+    vi.spyOn(viewer.protectedNotes, 'status').mockImplementationOnce(async (location) => {
+      const status = await realStatus(location);
+      await new Promise<void>((resolve) => (releaseStatus = resolve));
+      return status;
+    });
+    const unlocking = viewer.unlockWithWarning();
+    await vi.waitFor(() => expect(viewer.section()?.isBusy).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    viewer.protectedNotes.announceLockAt([JOURNAL], generationOfTheLock);
+    releaseStatus();
+    await unlocking;
+
+    expect(viewer.section()).toMatchObject({ folderWarning: 'olderNotes', notes: [] });
+  });
+});
+
+describe('a listing that comes back after a newer status was shown', () => {
+  it('is dropped', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlock();
+    await vi.waitFor(() => expect(viewer.titles()).toEqual(['Bank details']));
+    let release: () => void = () => undefined;
+    const list = vi.spyOn(viewer.protectedNotes, 'list').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve([
+              {
+                noteId: 'a'.repeat(32),
+                title: 'Old listing',
+                folder: '',
+                kind: 'note',
+                modifiedMs: 1,
+                state: 'current',
+              },
+            ]);
+        }),
+    );
+    const slowRead = viewer.controller.execute({ kind: 'forgetProtectedOnThisPc' });
+    await vi.waitFor(() => expect(list).toHaveBeenCalled());
+    await viewer.protectedNotes.unlock(JOURNAL, PASSWORD, false);
+    await viewer.controller.execute({ kind: 'forgetProtectedOnThisPc' });
+
+    release();
+    await slowRead;
+
+    expect(viewer.titles()).toEqual(['Bank details']);
   });
 });
