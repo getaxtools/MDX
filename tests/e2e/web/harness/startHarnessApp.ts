@@ -30,6 +30,7 @@ import { translatedAlertTitles, ViewerApp, ViewerController, type AppInfo } from
 import { prepareDisplayLanguage } from '@mdx/ui/startup';
 import { mount } from 'svelte';
 import type { HarnessSeed } from './HarnessSeed';
+import { FoldersOverDocuments } from './FoldersOverDocuments';
 import { NoteFilesOnDocuments } from './NoteFilesOnDocuments';
 import { fillWorkspaceStore, snapshotOfWorkspaceStore } from './WorkspaceStoreSnapshot';
 
@@ -59,7 +60,7 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
     desktopShell: new InMemoryDesktopShell(),
     documentWatcher: new InMemoryDocumentWatcher(),
     workspaceStore,
-    folders: foldersOf(seed),
+    folders: foldersOf(seed, documentFiles),
     folderWatcher: new InMemoryFolderWatcher(),
     requests: new InMemoryDocumentRequests([...seed.startupPaths]),
     appWindows: new InMemoryAppWindows('main'),
@@ -79,10 +80,10 @@ function createSession({ documentFiles, appState, workspaceStore }: SharedFakes)
   });
 }
 
-function foldersOf({ documentsByFolder = {} }: HarnessSeed): InMemoryFolders {
+function foldersOf({ documentsByFolder = {} }: HarnessSeed, documentFiles: InMemoryDocumentFiles) {
   const contents: Record<string, InMemoryFolderContents> = {};
   for (const [path, documents] of Object.entries(documentsByFolder)) contents[path] = { documents };
-  return new InMemoryFolders(contents);
+  return new FoldersOverDocuments(contents, documentFiles);
 }
 
 function createController(fakes: SharedFakes, translator: Translator): ViewerController {
