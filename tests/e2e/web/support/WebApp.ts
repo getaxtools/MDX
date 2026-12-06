@@ -53,6 +53,10 @@ export interface WebLaunchOptions {
   readonly expectedRefusals?: readonly string[];
   /** The state an earlier launch saved, as the app finds it; none for a first launch. */
   readonly savedState?: unknown;
+  /** Starts as under a contrast theme of the system, which replaces the colours a page asks for. */
+  readonly forcedColors?: 'active' | 'none';
+  readonly reducedMotion?: 'reduce' | 'no-preference';
+  readonly colorScheme?: 'light' | 'dark';
 }
 
 /** What a restart opens at start-up, apart from the documents the app remembers. */
@@ -97,9 +101,13 @@ export class WebApp {
   private static async open(options: WebLaunchOptions, seed: HarnessSeed): Promise<WebApp> {
     const harnessUrl = inject('harnessUrl');
     const browser = await browserOfThisWorker();
+    const { forcedColors, reducedMotion, colorScheme } = options;
     const context = await browser.newContext({
       viewport: WINDOW_SIZE,
       locale: 'en-US',
+      ...(forcedColors && { forcedColors }),
+      ...(reducedMotion && { reducedMotion }),
+      ...(colorScheme && { colorScheme }),
     });
     context.setDefaultTimeout(ACTION_TIMEOUT_MS);
     context.setDefaultNavigationTimeout(APP_START_TIMEOUT_MS);
