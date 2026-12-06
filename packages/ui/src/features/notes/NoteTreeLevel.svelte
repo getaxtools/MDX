@@ -31,14 +31,22 @@
     return untrack(() => tree.onShowFolder(path));
   });
 
+  let latestRequest: { revision: number } | undefined;
+
+  // The answer is checked against the latest request and dropped once the level is gone, and handed a callback taken up front: reading `revision` or
+  // `tree` then would read the shown notes, which can be gone by the time the listing arrives.
   $effect(() => {
-    const requestedRevision = revision;
     const path = folderPath;
+    const request = { revision };
+    latestRequest = request;
+    const onListed = untrack(() => tree.onListed);
+    const { locale } = translator;
     void untrack(() => tree.onListFolder(path))
       .catch(() => EMPTY_LISTING)
       .then((listing) => {
-        if (requestedRevision === revision) tree.onListed(path, noteTreeNodes(listing, translator.locale));
+        if (request === latestRequest) onListed(path, noteTreeNodes(listing, locale));
       });
+    return () => (latestRequest = undefined);
   });
 
   function iconOf(node: NoteTreeNode, isExpanded: boolean): 'document' | 'folder' | 'openFolder' {
