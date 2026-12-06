@@ -138,8 +138,6 @@ export class ProtectedNotesActions {
   private readonly unconfirmedRecoveryKeys = new Map<string, string>();
   private setUpProblem: MessageKey | undefined;
   private unlockProblem: MessageKey | undefined;
-  /** Warnings the user has not accepted yet, by section. Only an unlock reports one, so it is kept. */
-  private readonly folderWarnings = new Map<string, ProtectedFolderWarning>();
   private wrongPasswordsInARow = 0;
   private unlockingKey: string | undefined;
   private isAskingToLock = false;
@@ -318,8 +316,9 @@ export class ProtectedNotesActions {
     return { search: { query, foundNotes: this.notes.filter((note) => foundIds.has(note.noteId)) } };
   }
 
+  /** The native side holds the warning, so every window reads the same one with the section's status. */
   private get folderWarning(): ProtectedFolderWarning | undefined {
-    return this.section && this.folderWarnings.get(this.section.key);
+    return this.status?.isUnlocked === true ? this.status.folderWarning : undefined;
   }
 
   private changeableSection(): ShownSection | undefined {
@@ -398,7 +397,8 @@ export class ProtectedNotesActions {
       await this.dependencies.whenWindowReported();
       const status = await this.dependencies.protectedNotes.status(section.path);
       if (this.isOlderThanApplied(section.key, status.generation)) return this.readFailed(isOutdated);
-      const notes = status.isUnlocked ? await this.listNotes(section) : [];
+      const isListable = status.isUnlocked && status.folderWarning === undefined;
+      const notes = isListable ? await this.listNotes(section) : [];
       if (isOutdated()) return 'outdated';
       if (this.isOlderThanApplied(section.key, status.generation)) return this.readFailed(isOutdated);
       const shownStatus = this.statusToShow(section, status);
@@ -406,7 +406,6 @@ export class ProtectedNotesActions {
       this.showStatus(shownStatus);
       this.showListing(shownStatus.isUnlocked ? notes : []);
       this.noteGeneration(section.key, status.generation);
-      if (!status.isUnlocked) this.folderWarnings.delete(section.key);
       return 'shown';
     } catch {
       return this.readFailed(isOutdated);
@@ -548,10 +547,9 @@ export class ProtectedNotesActions {
   ): Promise<void> {
     this.unlockingKey = section.key;
     try {
-      const { folderWarning, generation } = await attempt(section.path);
+      const { generation } = await attempt(section.path);
       this.noteGeneration(section.key, generation);
       this.answeredUnlocks.set(section.key, this.answeredUnlocksOf(section) + 1);
-      if (folderWarning !== undefined) this.folderWarnings.set(section.key, folderWarning);
     } finally {
       this.unlockingKey = undefined;
     }
@@ -567,17 +565,27 @@ export class ProtectedNotesActions {
     return () => this.answeredUnlocksOf(section) !== answeredBefore;
   }
 
-  /** Only the folder warning's own button keeps the folder, which updates what this PC saw of it. */
+  /**
+   * Only the folder warning's own button keeps the folder, which updates what this PC saw of it. The
+   * warning goes once a read finds it gone, so the notes are listed only when the section allows it.
+   */
   private async acceptFolder(): Promise<void> {
     const { section } = this;
     if (!section || this.folderWarning === undefined) return;
-    try {
-      await this.dependencies.protectedNotes.acceptFolder(section.path);
-      this.folderWarnings.delete(section.key);
-    } catch {
-      await this.readSection(section);
-      this.tellFolderNotKept(section);
-    }
+    const isKept = await this.dependencies.protectedNotes.acceptFolder(section.path).then(
+      () => true,
+      () => false,
+    );
+    await this.readSection(section);
+    if (!isKept) this.tellFolderNotKept(section);
+    this.dependencies.onChange();
+  }
+
+  /** An unlock in another window found a folder warning this window has not read yet; reading shows it. */
+  private async showFolderWarningFoundElsewhere(section: ShownSection): Promise<void> {
+    await this.readSection(section);
+    if (this.section?.key === section.key)
+      this.dependencies.showNotice('errors.protectedNotes.folderWarningPending');
     this.dependencies.onChange();
   }
 
@@ -629,7 +637,8 @@ export class ProtectedNotesActions {
         this.dependencies.showNotice('protectedNotes.open.olderCopy', { name: listing.title });
       return true;
     } catch (error) {
-      this.reportOpenFailure(error, listing, lockCount);
+      if (isFolderWarningPending(error)) await this.showFolderWarningFoundElsewhere(section);
+      else this.reportOpenFailure(error, listing, lockCount);
       return false;
     }
   }
@@ -679,8 +688,9 @@ export class ProtectedNotesActions {
       this.showListing(notes);
       this.dependencies.onChange();
       if (await this.openNote(noteId)) this.dependencies.startEditing();
-    } catch {
-      this.dependencies.showNotice('protectedNotes.create.failed');
+    } catch (error) {
+      if (isFolderWarningPending(error)) await this.showFolderWarningFoundElsewhere(section);
+      else this.dependencies.showNotice('protectedNotes.create.failed');
     }
   }
 
@@ -784,16 +794,16 @@ export class ProtectedNotesActions {
    */
   private async followLock(locationKeys: readonly string[], generation: number): Promise<void> {
     const freshKeys = locationKeys.filter((key) => !this.isOlderThanApplied(key, generation));
-    for (const key of freshKeys) {
-      this.noteGeneration(key, generation);
-      this.folderWarnings.delete(key);
-    }
+    for (const key of freshKeys) this.noteGeneration(key, generation);
     const { section } = this;
     if (!section) return;
-    if (freshKeys.length === 0) {
-      await this.closeNotesShownLocked(section, locationKeys);
-      return;
-    }
+    const isShownFresh = freshKeys.includes(section.key);
+    if (locationKeys.includes(section.key) && !isShownFresh) await this.closeNotesShownLocked(section);
+    if (freshKeys.length > 0) await this.followFreshLock(section, freshKeys);
+  }
+
+  /** Sections locked after what this window applied; the shown one is read again in case it was among them. */
+  private async followFreshLock(section: ShownSection, freshKeys: readonly string[]): Promise<void> {
     if (freshKeys.includes(section.key)) await this.closeAsLocked(section);
     const isAnswerShown = (await this.readSection(section)) === 'shown';
     if (isAnswerShown && this.section === section && this.status?.isUnlocked === false)
@@ -802,8 +812,8 @@ export class ProtectedNotesActions {
   }
 
   /** A lock ignored as old may still be the one a read already showed, whose open notes it closes. */
-  private async closeNotesShownLocked(section: ShownSection, locationKeys: readonly string[]): Promise<void> {
-    if (!locationKeys.includes(section.key) || this.status?.isUnlocked === true) return;
+  private async closeNotesShownLocked(section: ShownSection): Promise<void> {
+    if (this.status?.isUnlocked === true) return;
     const hasOpenNotes = this.dependencies.session
       .currentState()
       .tabStrip.tabs()
@@ -814,7 +824,6 @@ export class ProtectedNotesActions {
 
   /** A section known to have locked shows so at once, as reading it again may take long or fail. */
   private async closeAsLocked(section: ShownSection): Promise<void> {
-    this.folderWarnings.delete(section.key);
     if (this.section?.key === section.key) this.isReadUnknown = false;
     if (this.section?.key === section.key && this.status)
       this.showStatus({ ...this.status, isUnlocked: false });
@@ -903,6 +912,10 @@ async function tryEach(attempts: readonly (() => Promise<void>)[]): Promise<bool
 function stateOf(status: ProtectedStatus): ProtectedSectionState {
   if (!status.isSetUp) return 'notSetUp';
   return status.isUnlocked ? 'unlocked' : 'locked';
+}
+
+function isFolderWarningPending(error: unknown): boolean {
+  return error instanceof ProtectedNotesError && error.failure === 'folderWarningPending';
 }
 
 function problemOf(error: unknown, problems: ProblemKeys, fallback: MessageKey): MessageKey {

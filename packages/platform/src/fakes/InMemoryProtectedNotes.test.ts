@@ -368,4 +368,72 @@ describe('InMemoryProtectedNotes', () => {
     expect(notes.plainNotes.has(PLAIN_NOTE)).toBe(true);
     expect((await notes.list(LOCATION)).map((note) => note.title)).toEqual(['Kept']);
   });
+
+  describe('a folder found older on unlock', () => {
+    async function unlockedWithAFolderWarning(): Promise<{ notes: InMemoryProtectedNotes; noteId: string }> {
+      const notes = new InMemoryProtectedNotes();
+      await notes.setUp(LOCATION, PASSWORD);
+      const noteId = await notes.create(LOCATION, { title: 'Bank details', folder: '' });
+      await notes.lock(LOCATION);
+      notes.findOlderFolderOnNextUnlock(LOCATION);
+      const unlocked = await notes.unlock(LOCATION, PASSWORD, false);
+      expect(unlocked.folderWarning).toBe('olderNotes');
+      return { notes, noteId };
+    }
+
+    it('names the warning in the status of every window until the folder is kept', async () => {
+      const { notes } = await unlockedWithAFolderWarning();
+
+      const status = await notes.status(LOCATION);
+      await notes.acceptFolder(LOCATION);
+
+      expect(status.folderWarning).toBe('olderNotes');
+      expect((await notes.status(LOCATION)).folderWarning).toBeUndefined();
+      expect((await notes.list(LOCATION)).map((note) => note.title)).toEqual(['Bank details']);
+    });
+
+    it('refuses to list, open, create, save, seal pictures or move notes while the warning waits', async () => {
+      const { notes, noteId } = await unlockedWithAFolderWarning();
+      notes.plainNotes.set(PLAIN_NOTE, 'PIN 4821');
+      const edit = { noteId, text: 'PIN 9999', encoding: 'utf-8', hasByteOrderMark: false };
+      const picture = { name: 'Chart.png', bytes: Uint8Array.of(0x89, 0x50, 0x4e, 0x47) };
+
+      const failures = await Promise.all([
+        failureOf(notes.list(LOCATION)),
+        failureOf(notes.open(LOCATION, noteId)),
+        failureOf(notes.create(LOCATION, { title: 'Passport', folder: '' })),
+        failureOf(notes.save(LOCATION, edit)),
+        failureOf(notes.addPastedAttachment(LOCATION, picture)),
+        failureOf(notes.moveIn(LOCATION, { notePath: PLAIN_NOTE, intoFolder: '', isConfirmed: true })),
+        failureOf(notes.moveOut(LOCATION, { noteId, intoFolder: LOCATION, isConfirmed: true })),
+      ]);
+
+      expect(new Set(failures)).toEqual(new Set(['folderWarningPending']));
+      expect(notes.plainNotes.get(PLAIN_NOTE)).toBe('PIN 4821');
+    });
+
+    it('drops the warning when the section locks', async () => {
+      const { notes } = await unlockedWithAFolderWarning();
+
+      await notes.lock(LOCATION);
+      await notes.unlock(LOCATION, PASSWORD, false);
+
+      expect((await notes.status(LOCATION)).folderWarning).toBeUndefined();
+    });
+
+    it('drops the warning when every section locks', async () => {
+      const { notes } = await unlockedWithAFolderWarning();
+
+      await notes.lockAll();
+
+      expect((await notes.status(LOCATION)).folderWarning).toBeUndefined();
+    });
+
+    it('refuses to keep a folder no warning waits for', async () => {
+      const { notes } = await unlockedWithAFolderWarning();
+      await notes.acceptFolder(LOCATION);
+
+      expect(await failureOf(notes.acceptFolder(LOCATION))).toBe('invalidRequest');
+    });
+  });
 });

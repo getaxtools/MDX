@@ -26,6 +26,7 @@ export const PROTECTED_NOTES_FAILURES = [
   'noteOpenElsewhere',
   'protectedNoteChanged',
   'protectedNoteChangedCopyKept',
+  'folderWarningPending',
 ] as const;
 
 export type ProtectedNotesFailure = (typeof PROTECTED_NOTES_FAILURES)[number];
@@ -44,6 +45,12 @@ export class ProtectedNotesError extends Error {
 export interface ProtectedStatus {
   readonly isSetUp: boolean;
   readonly isUnlocked: boolean;
+  /**
+   * The unlocked section's folder warning the user has not answered, the same in every window. Until
+   * `acceptFolder` or a lock, the section refuses to list, open, create, save, seal or show pictures
+   * and move notes, with `folderWarningPending`.
+   */
+  readonly folderWarning?: ProtectedFolderWarning;
   /** The section has a slot for this PC; whether its key is still stored shows on unlock. */
   readonly canUnlockOnThisPc: boolean;
   /** A re-encryption is not finished; once unlocked, `continueReencryption` carries it on. */
@@ -232,7 +239,10 @@ export interface ProtectedNotesPort {
   finishReencryption(location: string, password: string, finish: ReencryptionFinish): Promise<void>;
   /** A new recovery key in place of the old one, after the password is confirmed; resolves to it, to show once. */
   newRecoveryKey(location: string, password: string): Promise<{ readonly recoveryKey: string }>;
-  /** Keeps the folder as it is after a folder warning; this PC remembers it as seen. */
+  /**
+   * Keeps the folder as it is after a folder warning; this PC remembers it as seen. Refused with
+   * `invalidRequest` when no warning waits.
+   */
   acceptFolder(location: string): Promise<void>;
   forgetThisPc(location: string): Promise<void>;
   /**
@@ -260,7 +270,7 @@ export interface ProtectedNotesPort {
    * Recycle Bin, and only once its protected copy has been read back and opens to the same bytes
    * and the plain note, read again with writers kept out, still holds them; otherwise the move is
    * undone and refused with `plainNoteChanged`, or `plainNoteChangedCopyKept` when the protected copy
-   * could not be removed again. Refused with `invalidRequest` while a folder warning
+   * could not be removed again. Refused with `folderWarningPending` while a folder warning
    * waits, and with `noteOpenElsewhere` while another window has the plain note open. The window
    * closes its own tab of the plain note first.
    */

@@ -7,6 +7,7 @@ import {
   type PasswordChange,
   type PasswordChangeResult,
   type ReencryptionProgress,
+  type ProtectedFolderWarning,
   type ProtectedNoteEdit,
   type ProtectedNoteSummary,
   type ProtectedNoteText,
@@ -50,6 +51,10 @@ interface Section {
   /** Notes still to seal again with a new key. */
   reencryptionRemaining: number;
   readonly notes: Map<string, StoredNote>;
+  /** Found by the next unlock, as when an older copy of the folder was put back. */
+  warningOnNextUnlock: ProtectedFolderWarning | undefined;
+  /** Found by an unlock and not answered yet; its notes stay closed until the folder is kept or it locks. */
+  folderWarning: ProtectedFolderWarning | undefined;
 }
 
 /** Notes the fake seals again per call, as the native layer does a few at a time. */
@@ -83,6 +88,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     return Promise.resolve({
       isSetUp: section !== undefined,
       isUnlocked: section?.isUnlocked === true,
+      ...(section?.folderWarning === undefined ? {} : { folderWarning: section.folderWarning }),
       canUnlockOnThisPc: section?.isRemembered === true,
       isReencrypting: (section?.reencryptionRemaining ?? 0) > 0,
       generation: this.generation,
@@ -101,6 +107,8 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
       isRemembered: false,
       reencryptionRemaining: 0,
       notes: new Map(),
+      warningOnNextUnlock: undefined,
+      folderWarning: undefined,
     });
     this.generation += 1;
     return Promise.resolve({ recoveryKey });
@@ -131,7 +139,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     { currentPassword, newPassword, shouldReencrypt }: PasswordChange,
   ): Promise<PasswordChangeResult> {
     if (codePointCount(newPassword) < MIN_PASSWORD_LENGTH) return refused('passwordTooShort');
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     if (section.password !== currentPassword) return refused('wrongPassword');
     if (section.reencryptionRemaining > 0) return refused('reencryptionPending');
     section.password = newPassword;
@@ -142,20 +150,20 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   }
 
   async continueReencryption(location: string): Promise<ReencryptionProgress> {
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     section.reencryptionRemaining = Math.max(section.reencryptionRemaining - REENCRYPTION_BATCH, 0);
     return { remaining: section.reencryptionRemaining, damaged: 0, heldBack: 0, isUnverifiable: false };
   }
 
   /** The fake holds no files back, so finishing ends any re-encryption once the password matches. */
   async finishReencryption(location: string, password: string): Promise<void> {
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     if (section.password !== password) return refused('wrongPassword');
     section.reencryptionRemaining = 0;
   }
 
   async newRecoveryKey(location: string, password: string): Promise<{ readonly recoveryKey: string }> {
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     if (section.password !== password) return refused('wrongPassword');
     section.recoveryKey = this.newRecoveryKeyText();
     return { recoveryKey: section.recoveryKey };
@@ -168,7 +176,15 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   }
 
   async acceptFolder(location: string): Promise<void> {
-    await this.unlockedSectionOf(location);
+    const section = await this.unlockedSectionOf(location);
+    if (section.folderWarning === undefined) return refused('invalidRequest');
+    section.folderWarning = undefined;
+  }
+
+  /** The next unlock of the section finds its folder older than this PC last saw, as a put-back copy would be. */
+  findOlderFolderOnNextUnlock(location: string, warning: ProtectedFolderWarning = 'olderNotes'): void {
+    const section = this.sections.get(canonicalKeyOf(location));
+    if (section) section.warningOnNextUnlock = warning;
   }
 
   async forgetThisPc(location: string): Promise<void> {
@@ -181,6 +197,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     const section = this.sections.get(key);
     if (section?.isUnlocked === true) {
       section.isUnlocked = false;
+      section.folderWarning = undefined;
       this.generation += 1;
       this.announceLocked([key]);
     }
@@ -206,7 +223,10 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   async lockAll(): Promise<void> {
     await this.askToSave([...this.sections].filter(([, section]) => section.isUnlocked).map(([key]) => key));
     const unlocked = [...this.sections].filter(([, section]) => section.isUnlocked);
-    for (const [, section] of unlocked) section.isUnlocked = false;
+    for (const [, section] of unlocked) {
+      section.isUnlocked = false;
+      section.folderWarning = undefined;
+    }
     this.generation += 1;
     this.announceLocked(unlocked.map(([key]) => key));
   }
@@ -236,8 +256,11 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
 
   private unlocked(section: Section): UnlockResult {
     section.isUnlocked = true;
+    section.folderWarning ??= section.warningOnNextUnlock;
+    section.warningOnNextUnlock = undefined;
     this.generation += 1;
-    return { generation: this.generation };
+    const { folderWarning } = section;
+    return { ...(folderWarning === undefined ? {} : { folderWarning }), generation: this.generation };
   }
 
   private announceLocked(locationKeys: readonly string[]): void {
@@ -250,12 +273,12 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   }
 
   async list(location: string): Promise<ProtectedNoteSummary[]> {
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     return [...section.notes.values()].map((note) => note.summary);
   }
 
   async create(location: string, { title, folder }: NewProtectedNote): Promise<string> {
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     if (title.trim() === '') return refused('invalidRequest');
     return this.addNote(section, { title, folder }, '');
   }
@@ -268,7 +291,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     if (!notePath.startsWith(`${location}\\`)) return refused('accessDenied');
     const text = this.plainNotes.get(notePath);
     if (text === undefined) return refused('notFound');
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     const title = fileNameOf(notePath).slice(0, -MARKDOWN_EXTENSION.length);
     const noteId = this.addNote(section, { title, folder: intoFolder }, text);
     this.plainNotes.delete(notePath);
@@ -281,7 +304,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   ): Promise<MoveOutResult> {
     if (!isConfirmed || !NOTE_ID.test(noteId)) return refused('invalidRequest');
     if (intoFolder !== location && !intoFolder.startsWith(`${location}\\`)) return refused('accessDenied');
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     const note = section.notes.get(noteId);
     if (!note) return refused('notFound');
     const path = this.freePlainNotePath(intoFolder, note.summary.title);
@@ -296,21 +319,21 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     location: string,
     picture: { readonly name: string; readonly bytes: Uint8Array },
   ): Promise<AddedProtectedAttachment> {
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     return this.addPicture(section, picture.name, picture.bytes);
   }
 
   async addDroppedAttachment(location: string, path: string): Promise<AddedProtectedAttachment> {
     const bytes = this.droppedPictures.get(path);
     if (bytes === undefined) return refused('accessDenied');
+    const section = await this.acceptedSectionOf(location);
     this.droppedPictures.delete(path);
-    const section = await this.unlockedSectionOf(location);
     return this.addPicture(section, fileNameOf(path), bytes);
   }
 
   async openAttachment(location: string, noteId: string): Promise<Uint8Array> {
     if (!NOTE_ID.test(noteId)) return refused('invalidRequest');
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     const bytes = section.notes.get(noteId)?.pictureBytes;
     return bytes ? Uint8Array.from(bytes) : refused('notFound');
   }
@@ -329,7 +352,12 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     if (this.chosenFolder === undefined) return false;
     const backup = this.backups.get(this.chosenFolder);
     if (!backup) return refused('notSetUp');
-    this.sections.set(key, { ...copyOf(backup), isUnlocked: false, isRemembered: false });
+    this.sections.set(key, {
+      ...copyOf(backup),
+      isUnlocked: false,
+      isRemembered: false,
+      folderWarning: undefined,
+    });
     return Promise.resolve(true);
   }
 
@@ -389,7 +417,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
 
   async open(location: string, noteId: string): Promise<ProtectedNoteText> {
     if (!NOTE_ID.test(noteId)) return refused('invalidRequest');
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     const note = section.notes.get(noteId);
     if (!note) return refused('notFound');
     return {
@@ -405,7 +433,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
 
   async save(location: string, edit: ProtectedNoteEdit): Promise<number> {
     if (!NOTE_ID.test(edit.noteId)) return refused('invalidRequest');
-    const section = await this.unlockedSectionOf(location);
+    const section = await this.acceptedSectionOf(location);
     const note = section.notes.get(edit.noteId);
     if (!note) return refused('notFound');
     const revision = note.revision + 1;
@@ -425,6 +453,11 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   private async unlockedSectionOf(location: string): Promise<Section> {
     const section = await this.sectionOf(location);
     return section.isUnlocked ? section : refused('locked');
+  }
+
+  private async acceptedSectionOf(location: string): Promise<Section> {
+    const section = await this.unlockedSectionOf(location);
+    return section.folderWarning === undefined ? section : refused('folderWarningPending');
   }
 
   private newRecoveryKeyText(): string {

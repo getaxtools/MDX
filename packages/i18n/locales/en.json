@@ -1584,6 +1584,7 @@
   "protectedNotes.folderWarning.checkUnavailable": "MDX could not check whether this protected section is older than when this PC last opened it.",
   "protectedNotes.folderWarning.keep": "Keep This Folder",
   "protectedNotes.folderWarning.keepFailed": "The folder could not be kept, so the notes stay hidden. Try again, or lock Protected Notes.",
+  "errors.protectedNotes.folderWarningPending": "A folder warning waits in another window. Keep the folder there or here, or lock Protected Notes.",
   "protectedNotes.section.newNote": "New Protected Note",
   "protectedNotes.section.newNoteTitle": "Title of the new protected note",
   "protectedNotes.open.olderCopy": "An older copy replaced the protected note \"{name}\". It may be missing recent changes.",

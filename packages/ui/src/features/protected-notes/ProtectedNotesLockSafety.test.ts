@@ -399,3 +399,26 @@ describe('a lock announcement older than a status this window already showed', (
     await vi.waitFor(() => expect(tabNamesOf(snapshot())).toEqual([]));
   });
 });
+
+describe('a lock announcement that names the shown section with an old generation among newer ones', () => {
+  it('still closes the tabs of the section the status showed locked', async () => {
+    const { protectedNotes, noteId } = await sectionWithOneNote();
+    const { controller, snapshot } = await windowShowingTheNote(protectedNotes, noteId);
+    const { generation } = await protectedNotes.status(JOURNAL);
+    const status = vi.spyOn(protectedNotes, 'status').mockResolvedValue({
+      isSetUp: true,
+      isUnlocked: false,
+      canUnlockOnThisPc: false,
+      isReencrypting: false,
+      generation: generation + 100,
+    });
+    await controller.execute({ kind: 'forgetProtectedOnThisPc' });
+    expect(snapshot().protectedNotes?.state).toBe('locked');
+    expect(tabNamesOf(snapshot())).toEqual(['Bank details']);
+    status.mockRejectedValue(new Error('the folder cannot be read'));
+
+    protectedNotes.announceLockAt(['e:\\journal', 'e:\\travel'], generation + 1);
+
+    await vi.waitFor(() => expect(tabNamesOf(snapshot())).toEqual([]));
+  });
+});

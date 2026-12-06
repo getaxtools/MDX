@@ -74,11 +74,7 @@ async function startWithTwoSections() {
   const unlock = () =>
     controller.execute({ kind: 'unlockProtectedSection', password: PASSWORD, shouldRemember: false });
   const unlockWithWarning = () => {
-    const realUnlock = protectedNotes.unlock.bind(protectedNotes);
-    vi.spyOn(protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => ({
-      ...(await realUnlock(...attempt)),
-      folderWarning: 'olderNotes',
-    }));
+    protectedNotes.findOlderFolderOnNextUnlock(JOURNAL);
     return unlock();
   };
   return {
@@ -112,13 +108,12 @@ describe('a folder warning on a section that is left', () => {
 
   it('is shown on return when the unlock answers after the switch', async () => {
     const viewer = await startWithTwoSections();
+    viewer.protectedNotes.findOlderFolderOnNextUnlock(JOURNAL);
     const realUnlock = viewer.protectedNotes.unlock.bind(viewer.protectedNotes);
     let answer: (() => void) | undefined;
     vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => {
       const unlocked = await realUnlock(...attempt);
-      return new Promise<UnlockResult>(
-        (resolve) => (answer = () => resolve({ ...unlocked, folderWarning: 'olderNotes' })),
-      );
+      return new Promise<UnlockResult>((resolve) => (answer = () => resolve(unlocked)));
     });
     const unlocking = viewer.unlock();
     await vi.waitFor(() => expect(answer).toBeDefined());
@@ -135,9 +130,10 @@ describe('a folder warning on a section that is left', () => {
   it('is not shown again once keeping the folder answers after the switch', async () => {
     const viewer = await startWithTwoSections();
     await viewer.unlockWithWarning();
+    const keepFolder = viewer.protectedNotes.acceptFolder.bind(viewer.protectedNotes);
     let answer: (() => void) | undefined;
     vi.spyOn(viewer.protectedNotes, 'acceptFolder').mockImplementationOnce(
-      () => new Promise<void>((resolve) => (answer = resolve)),
+      (location) => new Promise<void>((resolve) => (answer = () => resolve(keepFolder(location)))),
     );
     const accepting = viewer.controller.execute({ kind: 'acceptProtectedFolder' });
     await viewer.showTravel();
@@ -178,8 +174,12 @@ describe('a folder warning on a section that is left', () => {
 
 describe('a section left and shown again before its unlock answers', () => {
   /** The folder is unlocked already, but the answer, which may carry a warning, is held back. */
-  async function returnDuringAnUnlock(answerWith: (unlocked: UnlockResult) => Promise<UnlockResult>) {
+  async function returnDuringAnUnlock(
+    answerWith: (unlocked: UnlockResult) => Promise<UnlockResult>,
+    { findsOlderFolder = false } = {},
+  ) {
     const viewer = await startWithTwoSections();
+    if (findsOlderFolder) viewer.protectedNotes.findOlderFolderOnNextUnlock(JOURNAL);
     const realUnlock = viewer.protectedNotes.unlock.bind(viewer.protectedNotes);
     let answer: (() => void) | undefined;
     vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => {
@@ -199,9 +199,9 @@ describe('a section left and shown again before its unlock answers', () => {
   }
 
   it('names no note while the answer is awaited, then shows the warning', async () => {
-    const viewer = await returnDuringAnUnlock((unlocked) =>
-      Promise.resolve({ ...unlocked, folderWarning: 'olderNotes' }),
-    );
+    const viewer = await returnDuringAnUnlock((unlocked) => Promise.resolve(unlocked), {
+      findsOlderFolder: true,
+    });
 
     expect(viewer.section()).toMatchObject({ state: 'locked', isBusy: true, notes: [] });
     await viewer.finishUnlock();
@@ -384,5 +384,103 @@ describe('a listing that comes back after a newer status was shown', () => {
     await slowRead;
 
     expect(viewer.titles()).toEqual(['Bank details']);
+  });
+});
+
+/** Another app window on the same sections, showing the Journal Notes workspace. */
+async function openSecondWindowOnJournal(protectedNotes: InMemoryProtectedNotes) {
+  const session = new ViewerSession({
+    documentFiles: new InMemoryDocumentFiles(),
+    appState: new InMemoryAppState(),
+    workspaceStore: new InMemoryWorkspaceStore(),
+    kindRegistry: ALL_KINDS_BUILT,
+    now: () => 1_000,
+    createId: () => 'second-window-workspace',
+  });
+  const controller = new ViewerController({
+    session,
+    requests: new InMemoryDocumentRequests(),
+    renderer: createMarkdownRenderer({ window }),
+    translator: createTranslator(),
+    notesLocations: new InMemoryNotesLocations(),
+    noteFiles: new InMemoryNoteFiles(),
+    protectedNotes,
+  });
+  let latest: ViewerSnapshot | undefined;
+  controller.subscribe((snapshot) => (latest = snapshot));
+  await controller.start();
+  session.updateWorkspaceKinds(() =>
+    WorkspaceKindsState.fromSaved(
+      { enabledKindIds: ['markdownViewer', 'notes'], activeKindId: 'markdownViewer' },
+      ALL_KINDS_BUILT,
+    ),
+  );
+  await controller.execute({
+    kind: 'createWorkspace',
+    name: 'Journal',
+    kindId: 'notes',
+    notesLocationPath: JOURNAL,
+  });
+  const section = () => latest?.protectedNotes;
+  await vi.waitFor(() => expect(section()).toBeDefined());
+  return { controller, section };
+}
+
+describe('a folder warning found by an unlock in another window', () => {
+  it('shows the same warning and no notes in a second window', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlockWithWarning();
+
+    const secondWindow = await openSecondWindowOnJournal(viewer.protectedNotes);
+
+    expect(secondWindow.section()).toMatchObject({
+      state: 'unlocked',
+      folderWarning: 'olderNotes',
+      notes: [],
+    });
+  });
+
+  it('lists the notes in the second window once it keeps the folder', async () => {
+    const viewer = await startWithTwoSections();
+    await viewer.unlockWithWarning();
+    const secondWindow = await openSecondWindowOnJournal(viewer.protectedNotes);
+
+    await secondWindow.controller.execute({ kind: 'acceptProtectedFolder' });
+
+    expect(secondWindow.section()?.folderWarning).toBeUndefined();
+    expect(secondWindow.section()?.notes.map((note) => note.title)).toEqual(['Bank details']);
+  });
+
+  /** This window lists the notes; another then unlocks the section again and finds its folder older. */
+  async function warnedElsewhereWhileListed() {
+    const viewer = await startWithTwoSections();
+    await viewer.unlock();
+    await vi.waitFor(() => expect(viewer.titles()).toEqual(['Bank details']));
+    viewer.protectedNotes.findOlderFolderOnNextUnlock(JOURNAL);
+    await viewer.protectedNotes.unlock(JOURNAL, PASSWORD, false);
+    return viewer;
+  }
+
+  it('shows the warning in place of the notes when a note is opened after it', async () => {
+    const viewer = await warnedElsewhereWhileListed();
+    const noteId = viewer.section()?.notes[0]?.noteId ?? '';
+
+    await viewer.controller.execute({ kind: 'openProtectedNote', noteId });
+
+    expect(viewer.section()).toMatchObject({ state: 'unlocked', folderWarning: 'olderNotes', notes: [] });
+    expect(viewer.notice()).toBe(
+      'A folder warning waits in another window. Keep the folder there or here, or lock Protected Notes.',
+    );
+  });
+
+  it('shows the warning in place of the notes when a note is created after it', async () => {
+    const viewer = await warnedElsewhereWhileListed();
+
+    await viewer.controller.execute({ kind: 'createProtectedNote', title: 'Passport' });
+
+    expect(viewer.section()).toMatchObject({ state: 'unlocked', folderWarning: 'olderNotes', notes: [] });
+    expect(viewer.notice()).toBe(
+      'A folder warning waits in another window. Keep the folder there or here, or lock Protected Notes.',
+    );
   });
 });

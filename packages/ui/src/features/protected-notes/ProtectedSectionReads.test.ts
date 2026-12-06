@@ -260,11 +260,7 @@ const unlock = (viewer: Viewer) =>
   viewer.controller.execute({ kind: 'unlockProtectedSection', password: PASSWORD, shouldRemember: false });
 
 function unlockWithWarning(viewer: Viewer) {
-  const realUnlock = viewer.protectedNotes.unlock.bind(viewer.protectedNotes);
-  vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => ({
-    ...(await realUnlock(...attempt)),
-    folderWarning: 'olderNotes',
-  }));
+  viewer.protectedNotes.findOlderFolderOnNextUnlock(JOURNAL);
   return unlock(viewer);
 }
 
@@ -431,12 +427,13 @@ describe('a lock that answers after a newer unlock of its section', () => {
   it('keeps the warning when the unlock answered while another section was shown', async () => {
     const viewer = await lockWithHeldAnswer();
     const journalId = viewer.session.shownWorkspace()?.id ?? '';
+    viewer.protectedNotes.findOlderFolderOnNextUnlock(JOURNAL);
     const realUnlock = viewer.protectedNotes.unlock.bind(viewer.protectedNotes);
     let answerUnlock: (() => void) | undefined;
     vi.spyOn(viewer.protectedNotes, 'unlock').mockImplementationOnce(async (...attempt) => {
       const unlocked = await realUnlock(...attempt);
       await new Promise<void>((resolve) => (answerUnlock = resolve));
-      return { ...unlocked, folderWarning: 'olderNotes' };
+      return unlocked;
     });
     const unlocking = unlock(viewer);
     await vi.waitFor(() => expect(answerUnlock).toBeDefined());

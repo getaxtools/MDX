@@ -705,4 +705,26 @@ describe('TauriProtectedNotes', () => {
     );
     await expect(notes.open(LOCATION, NOTE_ID)).rejects.toEqual(new ProtectedNotesError('unavailable'));
   });
+
+  it('passes on the folder warning that waits in the status, and the refusal while it waits', async () => {
+    mockCommands({
+      protected_status: () => ({
+        isSetUp: true,
+        isUnlocked: true,
+        folderWarning: 'changedVault',
+        canUnlockOnThisPc: false,
+        isReencrypting: false,
+        generation: 6,
+      }),
+      protected_list: () => {
+        throw Object.assign(new Error('backend error'), { code: 'folderWarningPending' });
+      },
+    });
+    const notes = new TauriProtectedNotes();
+
+    const status = await notes.status(LOCATION);
+
+    expect(status.folderWarning).toBe('changedVault');
+    await expect(notes.list(LOCATION)).rejects.toEqual(new ProtectedNotesError('folderWarningPending'));
+  });
 });

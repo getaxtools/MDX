@@ -155,11 +155,7 @@ describe('unlocking a protected section', () => {
 describe('a folder warning on unlock', () => {
   it('hides the notes, and keeps the folder only when the user chooses to', async () => {
     const { controller, protectedNotes, snapshot, noteId, unlock } = await startWithLockedSection();
-    const realUnlock = protectedNotes.unlock.bind(protectedNotes);
-    vi.spyOn(protectedNotes, 'unlock').mockImplementation(async (...attempt) => ({
-      ...(await realUnlock(...attempt)),
-      folderWarning: 'olderNotes',
-    }));
+    protectedNotes.findOlderFolderOnNextUnlock(JOURNAL);
     const acceptFolder = vi.spyOn(protectedNotes, 'acceptFolder');
     await unlock(PASSWORD);
 
