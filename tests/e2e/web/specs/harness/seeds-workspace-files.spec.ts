@@ -48,6 +48,15 @@ describe('the workspace file seed of the browser harness', () => {
     await expect.poll(() => app.windowTitle()).toBe('Handbook - MDX');
   });
 
+  it('offers a workspace file the app is handed while it runs', async () => {
+    await launch();
+    await mainWindow.waitForEmptyState();
+
+    await app.openWorkspaceFileWhileRunning(HANDBOOK_FILE);
+
+    await mainWindow.workspaceFileConfirmation('Handbook').waitFor();
+  });
+
   it('refuses a workspace file that is not one', async () => {
     await launch({ fileName: 'broken.mdxworkspace', contents: { format: 'something-else' } });
 

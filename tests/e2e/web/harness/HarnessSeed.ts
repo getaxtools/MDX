@@ -65,6 +65,8 @@ export interface HarnessSeed {
   readonly notesLocations?: SeededNotesLocations;
   /** The folder the folder picker answers with; none when the user cancels it. */
   readonly pickedFolder?: string;
+  /** The folder the picker for importing notes answers with; none when the user cancels it. */
+  readonly pickedImportFolder?: string;
   /** Moves of the notes folder run until the test lets them finish. */
   readonly holdsNotesMoves?: boolean;
 }
@@ -94,6 +96,12 @@ export interface HarnessProbe {
   clipboard(): ClipboardContents;
   /** Puts text or HTML on the clipboard as another program would; what is left out stays as it was. */
   setClipboard(contents: Partial<ClipboardContents>): void;
+  /** Hands the app a workspace file as Windows does when one is opened while the app runs. */
+  openWorkspaceFile(file: WorkspaceFileContents): void;
+  /** How often the app asked for a folder to import notes from. */
+  notesImportPickCount(): number;
+  /** The folders the app was asked to import notes from, in order. */
+  notesImportSources(): string[];
   /** Lets a held move of the notes folder go on. */
   finishNotesMove(): void;
   /** What the app asked of the notes moves, in order, such as `plan C:\Moved` or `keep <location id>`. */

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { KnownFolders } from '@mdx/platform';
+import type { KnownFolders, WorkspaceFileContents } from '@mdx/platform';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { inject } from 'vitest';
 import {
@@ -100,6 +100,8 @@ export interface WebLaunchOptions {
   readonly knownFolders?: KnownFolders;
   /** The folder the folder picker answers with, as the user chooses it; the user cancels it by default. */
   readonly pickedFolder?: string;
+  /** The folder the picker for importing notes answers with; the user cancels it by default. */
+  readonly pickedImportFolder?: string;
   /** Moves of the notes folder run until `finishNotesMove` lets them go on. */
   readonly holdsNotesMoves?: boolean;
 }
@@ -255,6 +257,24 @@ export class WebApp {
   /** What a note holds now, by its path inside the Notes folder; none if there is no such note. */
   async noteText(notePath: string): Promise<string | undefined> {
     return this.page.evaluate((path) => window.mdxHarness?.documentText(path), notePathOf(notePath));
+  }
+
+  /** Hands the running app a workspace file, as a double-click in Windows does; the app asks before opening it. */
+  async openWorkspaceFileWhileRunning(workspaceFile: WorkspaceFileOption): Promise<void> {
+    await this.page.evaluate(
+      (file) => window.mdxHarness?.openWorkspaceFile(file),
+      workspaceFileContentsOf(workspaceFile),
+    );
+  }
+
+  /** How often the app asked for a folder to import notes from. */
+  async notesImportPickCount(): Promise<number> {
+    return (await this.page.evaluate(() => window.mdxHarness?.notesImportPickCount())) ?? 0;
+  }
+
+  /** The folders the app was asked to import notes from, in order. */
+  async notesImportSources(): Promise<string[]> {
+    return (await this.page.evaluate(() => window.mdxHarness?.notesImportSources())) ?? [];
   }
 
   /** Lets a held move of the notes folder go on, as the copy of the last file finishing would. */
@@ -461,6 +481,7 @@ function notesSeedOf(options: WebLaunchOptions) {
     ...notesOf(options.notes),
     ...knownFoldersOf(options.knownFolders),
     ...(options.pickedFolder === undefined ? {} : { pickedFolder: options.pickedFolder }),
+    ...(options.pickedImportFolder === undefined ? {} : { pickedImportFolder: options.pickedImportFolder }),
     ...(options.holdsNotesMoves ? { holdsNotesMoves: true } : {}),
   };
 }
@@ -482,10 +503,12 @@ function specProjectsOf(fixtureName: SpecProjectFixture | undefined) {
 }
 
 function startupWorkspaceFileOf(workspaceFile: WorkspaceFileOption | undefined) {
-  if (!workspaceFile) return {};
-  const { fileName, contents } = workspaceFile;
+  return workspaceFile ? { startupWorkspaceFile: workspaceFileContentsOf(workspaceFile) } : {};
+}
+
+function workspaceFileContentsOf({ fileName, contents }: WorkspaceFileOption): WorkspaceFileContents {
   const text = typeof contents === 'string' ? contents : JSON.stringify(contents);
-  return { startupWorkspaceFile: { path: documentPathOf(fileName), folder: DOCUMENTS_FOLDER_PATH, text } };
+  return { path: documentPathOf(fileName), folder: DOCUMENTS_FOLDER_PATH, text };
 }
 
 function protectedSectionOf({

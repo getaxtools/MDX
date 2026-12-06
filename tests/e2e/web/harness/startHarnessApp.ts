@@ -18,7 +18,6 @@ import {
   InMemoryJumpList,
   InMemoryNotesLocations,
   InMemoryNotesMoves,
-  InMemoryNoteTransfer,
   InMemorySpecProjects,
   InMemoryWorkspaceFiles,
   InMemoryWorkspaceStore,
@@ -29,6 +28,7 @@ import { prepareDisplayLanguage } from '@mdx/ui/startup';
 import { mount } from 'svelte';
 import { followIdleLockTime } from '../../../../apps/desktop/src/followIdleLockTime';
 import { reportInputForIdleLock } from '../../../../apps/desktop/src/reportInputForIdleLock';
+import { CountedNoteTransfer } from './CountedNoteTransfer';
 import { DEFAULT_NOTES_FOLDER, type HarnessSeed, type SeededNotesLocations } from './HarnessSeed';
 import { IdleLockWatch } from './IdleLockWatch';
 import { FoldersOverDocuments } from './FoldersOverDocuments';
@@ -48,6 +48,7 @@ interface SharedFakes {
   readonly notesIndex: NotesIndexOverNoteFiles;
   readonly notesLocations: InMemoryNotesLocations;
   readonly notesMoves: InMemoryNotesMoves;
+  readonly noteTransfer: CountedNoteTransfer;
   readonly appState: InMemoryAppState;
   readonly desktopShell: InMemoryDesktopShell;
   readonly documentWatcher: InMemoryDocumentWatcher;
@@ -80,6 +81,7 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
     notesIndex: new NotesIndexOverNoteFiles(noteFiles),
     notesLocations: notesLocationsOf(seed),
     notesMoves: notesMovesOf(seed),
+    noteTransfer: noteTransferOf(seed),
     appState: new InMemoryAppState(seed.savedState),
     desktopShell: new InMemoryDesktopShell(),
     documentWatcher: new InMemoryDocumentWatcher(),
@@ -112,6 +114,12 @@ function seededLocationsOf(notesLocations: InMemoryNotesLocations): SeededNotesL
     missingPaths: [...notesLocations.missingPaths],
     knownFolders: notesLocations.folders,
   };
+}
+
+function noteTransferOf({ pickedImportFolder }: HarnessSeed): CountedNoteTransfer {
+  const noteTransfer = new CountedNoteTransfer();
+  noteTransfer.pickedImportFolder = pickedImportFolder;
+  return noteTransfer;
 }
 
 function notesMovesOf({ holdsNotesMoves = false }: HarnessSeed): InMemoryNotesMoves {
@@ -169,7 +177,7 @@ function createController(
     notesLocations: fakes.notesLocations,
     notesMoves: fakes.notesMoves,
     noteFiles: fakes.noteFiles,
-    noteTransfer: new InMemoryNoteTransfer(),
+    noteTransfer: fakes.noteTransfer,
     notesIndex: fakes.notesIndex,
     specProjects: fakes.specProjects,
     protectedNotes: fakes.protectedNotes,
@@ -230,6 +238,11 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
       if (text !== undefined) fakes.desktopShell.clipboardText = text;
       if (html !== undefined) fakes.desktopShell.clipboardHtml = html;
     },
+    openWorkspaceFile: (file) => {
+      fakes.workspaceFiles.openFromWindows(file);
+    },
+    notesImportPickCount: () => fakes.noteTransfer.importPickCount,
+    notesImportSources: () => fakes.noteTransfer.imports.map(({ source }) => source),
     finishNotesMove: () => {
       fakes.notesMoves.finishRun();
     },
