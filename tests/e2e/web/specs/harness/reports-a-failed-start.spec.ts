@@ -19,6 +19,7 @@ function browserWhoseAppFailsToStart(): Browser {
     setDefaultTimeout: () => undefined,
     setDefaultNavigationTimeout: () => undefined,
     route: () => Promise.resolve(),
+    on: () => undefined,
     exposeFunction: (_name: string, receive: (refusal: string) => void) => {
       reportRefusal = receive;
       return Promise.resolve();
