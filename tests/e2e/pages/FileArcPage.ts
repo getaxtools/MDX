@@ -2,7 +2,6 @@ import { createTranslator } from '@mdx/i18n';
 
 const translator = createTranslator();
 const ARC_LABEL_KEYS = { files: 'fileArc.label', notes: 'fileArc.notes.label' } as const;
-const DOCUMENT_AREA_SELECTOR = '.reading-area main';
 /** Longer than any open, so an arc that never shows fails the test instead of hanging it. */
 const OPEN_WAIT_LIMIT_MS = 2000;
 
@@ -41,19 +40,6 @@ export class FileArcPage {
 
   async pressWithControl(key: string): Promise<void> {
     await this.dispatchKey('keydown', { key, ctrlKey: true });
-  }
-
-  /** One notch of the mouse wheel over the document, down for a positive delta. */
-  async turnWheelOverDocument(deltaY: number, isControlHeld = true): Promise<boolean> {
-    return this.browser.execute(
-      (selector, wheel) => {
-        const area = document.querySelector(selector);
-        if (!area) throw new Error('no document area');
-        return area.dispatchEvent(new WheelEvent('wheel', { ...wheel, bubbles: true, cancelable: true }));
-      },
-      DOCUMENT_AREA_SELECTOR,
-      { deltaY, ctrlKey: isControlHeld },
-    );
   }
 
   async waitForOpen(): Promise<void> {

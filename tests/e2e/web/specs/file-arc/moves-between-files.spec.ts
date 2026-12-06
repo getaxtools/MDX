@@ -1,51 +1,42 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { FileArcPage } from '../../pages/FileArcPage';
-import { MainWindowPage } from '../../pages/MainWindowPage';
-import { DesktopApp } from '../../support/DesktopApp';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { WebFileArcPage } from '../../pages/WebFileArcPage';
+import { WebMainWindowPage } from '../../pages/WebMainWindowPage';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
-import { TestWorkspace } from '../../support/TestWorkspace';
+import { WebApp } from '../../support/WebApp';
 
 const ACTIVE_FILE = 'getting-started.md';
 const WHEEL_SETTING = 'select#setting-ctrlWheel';
 
 describe('moving between files with the file arc', () => {
-  let workspace: TestWorkspace;
-  let app: DesktopApp;
-  let mainWindow: MainWindowPage;
-  let fileArc: FileArcPage;
-
-  async function launch() {
-    workspace.saveDocumentsFolder({ inExplorer: true });
-    app = await DesktopApp.launch({ workspace, documentFileNames: [ACTIVE_FILE] });
-    mainWindow = new MainWindowPage(app.browser);
-    fileArc = new FileArcPage(app.browser);
-    await mainWindow.waitForActiveTab(ACTIVE_FILE);
-    await mainWindow.waitForDocumentHeading('Getting started');
-    await app.browser
-      .$(`.//div[@role="treeitem"][contains(normalize-space(.), "${ACTIVE_FILE}")]`)
-      .waitForExist();
-  }
+  let app: WebApp;
+  let mainWindow: WebMainWindowPage;
+  let fileArc: WebFileArcPage;
 
   async function zoomShown(): Promise<string> {
-    return /\d+%/.exec(await mainWindow.statusBarText())?.[0] ?? '';
+    return /\d+%/.exec(await mainWindow.statusBar().innerText())?.[0] ?? '';
   }
+
+  beforeEach(async () => {
+    app = await WebApp.launch({ showsDocumentsFolder: true, documentFileNames: [ACTIVE_FILE] });
+    mainWindow = new WebMainWindowPage(app.page);
+    fileArc = new WebFileArcPage(app.page);
+    await mainWindow.waitForActiveTab(ACTIVE_FILE);
+    await mainWindow.waitForDocumentHeading('Getting started');
+    await mainWindow.treeItem('explorer.folders.title', ACTIVE_FILE).waitFor();
+  });
 
   afterEach(async () => {
     await app.quit();
-    workspace.remove();
   });
 
   it('ctrl+down and letting go of ctrl opens the next file', async () => {
-    workspace = TestWorkspace.create();
-    await launch();
-
     await fileArc.holdControl();
     await fileArc.pressArrow('ArrowDown');
     await fileArc.waitForOpen();
     const highlighted = await fileArc.highlightedName();
 
     expect(highlighted).not.toBe(ACTIVE_FILE);
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+    expect(await findAccessibilityViolations(app.page)).toEqual([]);
     await fileArc.letGoOfControl();
 
     await mainWindow.waitForActiveTab(highlighted);
@@ -54,9 +45,6 @@ describe('moving between files with the file arc', () => {
   });
 
   it('esc keeps the current file', async () => {
-    workspace = TestWorkspace.create();
-    await launch();
-
     await fileArc.holdControl();
     await fileArc.pressArrow('ArrowDown');
     await fileArc.waitForOpen();
@@ -69,8 +57,6 @@ describe('moving between files with the file arc', () => {
   });
 
   it('ctrl and the wheel open the arc without zooming', async () => {
-    workspace = TestWorkspace.create();
-    await launch();
     const zoomBefore = await zoomShown();
 
     await fileArc.holdControl();
@@ -84,13 +70,10 @@ describe('moving between files with the file arc', () => {
   });
 
   it('zooms brings back wheel zoom', async () => {
-    workspace = TestWorkspace.create();
-    await launch();
     await mainWindow.pressShortcut('Ctrl+,');
-    await app.browser.$(WHEEL_SETTING).waitForDisplayed();
-    await mainWindow.chooseOption(WHEEL_SETTING, 'zoom');
+    await app.page.locator(WHEEL_SETTING).selectOption('zoom');
     await mainWindow.pressShortcut('Escape');
-    await app.browser.$(WHEEL_SETTING).waitForExist({ reverse: true });
+    await app.page.locator(WHEEL_SETTING).waitFor({ state: 'detached' });
 
     await fileArc.holdControl();
     await fileArc.turnWheelOverDocument(-100);
