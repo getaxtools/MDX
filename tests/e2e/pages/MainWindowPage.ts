@@ -58,21 +58,6 @@ export class MainWindowPage {
     );
   }
 
-  /**
-   * Pastes clipboard data into the focused editor. The driver's Ctrl+V is a synthetic key press,
-   * which never reads the clipboard, so the paste event the browser would fire is sent instead.
-   */
-  async pasteIntoFocusedEditor(data: Readonly<Record<string, string>>): Promise<void> {
-    await this.browser.execute((clipboardData) => {
-      const transfer = new DataTransfer();
-      for (const [type, value] of Object.entries(clipboardData)) transfer.setData(type, value);
-      const target = document.activeElement ?? document.body;
-      target.dispatchEvent(
-        new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }),
-      );
-    }, data);
-  }
-
   /** Pastes a picture into the source editor the way the clipboard hands a copied picture to it. */
   async pastePictureIntoEditor(pictureBytes: readonly number[]): Promise<void> {
     await this.browser.execute((bytes) => {
@@ -402,29 +387,6 @@ export class MainWindowPage {
       },
       await element.getElement(),
       key,
-    );
-  }
-
-  /**
-   * Presses and releases the mouse on the middle of an element, as a pointer does. The embedded
-   * driver's click sends no press and then focuses the element itself, which hides what a control
-   * does on the press, such as keeping the editor's focus or placing its caret.
-   */
-  async pressWithPointer(element: ChainablePromiseElement): Promise<void> {
-    await this.browser.execute(
-      (target) => {
-        const bounds = target.getBoundingClientRect();
-        const pointer = {
-          bubbles: true,
-          cancelable: true,
-          button: 0,
-          clientX: bounds.left + bounds.width / 2,
-          clientY: bounds.top + bounds.height / 2,
-        };
-        for (const type of ['mousedown', 'mouseup', 'click'])
-          target.dispatchEvent(new MouseEvent(type, pointer));
-      },
-      await element.getElement(),
     );
   }
 

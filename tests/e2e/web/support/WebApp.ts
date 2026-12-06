@@ -90,6 +90,8 @@ export class WebApp {
     private readonly started: {
       readonly context: BrowserContext;
       readonly problems: readonly string[];
+      readonly requestedUrls: readonly string[];
+      readonly harnessOrigin: string;
       readonly options: WebLaunchOptions;
     },
   ) {}
@@ -112,6 +114,8 @@ export class WebApp {
     context.setDefaultTimeout(ACTION_TIMEOUT_MS);
     context.setDefaultNavigationTimeout(APP_START_TIMEOUT_MS);
     const problems: string[] = [];
+    const requestedUrls: string[] = [];
+    context.on('request', (request) => requestedUrls.push(request.url()));
     await refuseOtherOrigins(context, new URL(harnessUrl).origin, problems);
     await reportUnexpectedRefusals(context, options, problems);
     await context.addInitScript((seed: HarnessSeed) => {
@@ -123,7 +127,24 @@ export class WebApp {
       await context.close();
       throw startFailureOf(error, problems);
     });
-    return new WebApp(page, { context, problems, options });
+    return new WebApp(page, {
+      context,
+      problems,
+      requestedUrls,
+      harnessOrigin: new URL(harnessUrl).origin,
+      options,
+    });
+  }
+
+  /** Every address the page has asked for since it started, the ones the harness refused included. */
+  loadedUrls(): readonly string[] {
+    return [...this.started.requestedUrls];
+  }
+
+  /** The requests to anything but the harness itself; the harness refuses them and fails the test. */
+  loadedUrlsOutsideTheApp(): readonly string[] {
+    const { requestedUrls, harnessOrigin } = this.started;
+    return requestedUrls.filter((url) => /^https?:/.test(url) && new URL(url).origin !== harnessOrigin);
   }
 
   /** The title the app asks the system to give its window. */
