@@ -13,6 +13,8 @@ export interface WholeDocumentParts {
   readonly decorate: (element: HTMLElement) => Promise<unknown>;
 }
 
+export const DECORATION_WAIT_LIMIT_MS = 5_000;
+
 /**
  * Builds the whole document in an element of its own, outside the view and the accessibility
  * tree, with code coloured and formulas typeset as on the page. Laid out, so that its text keeps
@@ -40,12 +42,27 @@ export async function wholeDocumentCopy({
   element.innerHTML = html;
   article.ownerDocument.body.append(element);
   try {
-    await decorate(element);
+    await decorationOrWaitLimit(decorate(element));
   } catch (error) {
     element.remove();
     throw error;
   }
   return { element, remove: () => element.remove() };
+}
+
+/** Code or formulas that never finish must not hold a copy: it goes on with what is ready. */
+async function decorationOrWaitLimit(decoration: Promise<unknown>): Promise<void> {
+  let stopWaiting: ReturnType<typeof globalThis.setTimeout> | undefined;
+  const waitLimit = new Promise<void>((resolve) => {
+    stopWaiting = globalThis.setTimeout(resolve, DECORATION_WAIT_LIMIT_MS);
+  });
+  // A failure after the limit has no one to tell.
+  decoration.catch(() => undefined);
+  try {
+    await Promise.race([decoration, waitLimit]);
+  } finally {
+    globalThis.clearTimeout(stopWaiting);
+  }
 }
 
 /** Text and HTML for a selection, when the page alone cannot give them. */

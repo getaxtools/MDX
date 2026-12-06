@@ -4,6 +4,7 @@ import { render } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RenderedActiveDocument } from '../viewer/ViewerController';
 import DocumentView from './DocumentView.svelte';
+import { DECORATION_WAIT_LIMIT_MS } from './sections/wholeDocument';
 
 const renderer = createMarkdownRenderer({ window });
 
@@ -110,6 +111,24 @@ describe('DocumentView asked again for a copy of a long document', () => {
     await vi.waitFor(() => expect(copiesInThePage()).toBe(0));
     expect(copiesBuilt).toBe(1);
     expect(onCommand).toHaveBeenCalledOnce();
+  });
+
+  it('a copy held by a formula that never settles ends and the next copy goes ahead', async () => {
+    vi.useFakeTimers();
+    try {
+      const { view, props, onCommand } = showDocumentSlowToCopy();
+      await view.rerender({ ...props, copyAsHtmlRequest: 1 });
+
+      await vi.advanceTimersByTimeAsync(DECORATION_WAIT_LIMIT_MS);
+      expect(onCommand).toHaveBeenCalledOnce();
+      expect(copiesInThePage()).toBe(0);
+
+      await view.rerender({ ...props, copyAsHtmlRequest: 2 });
+      await vi.advanceTimersByTimeAsync(DECORATION_WAIT_LIMIT_MS);
+      expect(onCommand).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('an export in another format is not taken for a repeat', async () => {
