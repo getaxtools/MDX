@@ -84,6 +84,28 @@ export class WebApp {
     return (state as SavedKinds | undefined)?.workspaceKinds?.activeKindId;
   }
 
+  /** What the document holds now, saved by the app or written by the test; none if it was deleted. */
+  async documentText(fileName: string): Promise<string | undefined> {
+    return this.page.evaluate((path) => window.mdxHarness?.documentText(path), documentPathOf(fileName));
+  }
+
+  /** Writes a document as another program would; the app learns of it only through `reportChange`. */
+  async writeDocument(fileName: string, text: string): Promise<void> {
+    await this.page.evaluate(({ path, content }) => window.mdxHarness?.writeDocument(path, content), {
+      path: documentPathOf(fileName),
+      content: text,
+    });
+  }
+
+  /** Tells the app, as its file watcher does, that a document changed on disk. */
+  async reportChange(fileName: string): Promise<void> {
+    await this.page.evaluate((path) => window.mdxHarness?.reportChange(path), documentPathOf(fileName));
+  }
+
+  async deleteDocument(fileName: string): Promise<void> {
+    await this.page.evaluate((path) => window.mdxHarness?.deleteDocument(path), documentPathOf(fileName));
+  }
+
   /**
    * Closes the page and fails the test if it threw, asked for anything outside the harness or did
    * anything the content security policy refuses.

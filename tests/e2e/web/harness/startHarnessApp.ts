@@ -39,6 +39,7 @@ interface SharedFakes {
   readonly documentFiles: InMemoryDocumentFiles;
   readonly appState: InMemoryAppState;
   readonly desktopShell: InMemoryDesktopShell;
+  readonly documentWatcher: InMemoryDocumentWatcher;
 }
 
 function createSharedFakes(seed: HarnessSeed): SharedFakes {
@@ -46,6 +47,7 @@ function createSharedFakes(seed: HarnessSeed): SharedFakes {
     documentFiles: new InMemoryDocumentFiles(seed.textByPath),
     appState: new InMemoryAppState(seed.savedState),
     desktopShell: new InMemoryDesktopShell(),
+    documentWatcher: new InMemoryDocumentWatcher(),
   };
 }
 
@@ -77,7 +79,7 @@ function createController(seed: HarnessSeed, fakes: SharedFakes, translator: Tra
     appWindows: new InMemoryAppWindows('main'),
     menu: new InMemoryAppMenu(),
     jumpList: new InMemoryJumpList(),
-    watcher: new InMemoryDocumentWatcher(),
+    watcher: fakes.documentWatcher,
     links: new InMemoryDocumentLinks(),
     folders: foldersOf(seed),
     folderWatcher: new InMemoryFolderWatcher(),
@@ -111,6 +113,16 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
   window.mdxHarness = {
     windowTitle: () => fakes.desktopShell.windowTitle,
     savedState: () => fakes.appState.load(),
+    documentText: (path) => fakes.documentFiles.textOf(path),
+    writeDocument: (path, text) => {
+      fakes.documentFiles.write(path, text);
+    },
+    reportChange: (path) => {
+      fakes.documentWatcher.reportChanges([path]);
+    },
+    deleteDocument: (path) => {
+      fakes.documentFiles.delete(path);
+    },
   };
   mount(ViewerApp, {
     target,
