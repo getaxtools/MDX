@@ -762,9 +762,8 @@ export class ProtectedNotesActions {
       .map((location) => location.canonicalKey);
     session.closeProtectedNotesOf(section.key);
     // A lock announced before its call returns has closed the tabs already; this waits for that close.
-    const forgetting = this.forgettingRenders.then(() => forgetRendersOf(closingKeys));
-    this.forgettingRenders = forgetting.catch(() => undefined);
-    await forgetting;
+    this.forgettingRenders = this.forgettingRenders.then(() => forgetRendersOf(closingKeys));
+    await this.forgettingRenders;
   }
 
   private forgetShownContent(): void {
@@ -806,7 +805,11 @@ function problemOf(error: unknown, problems: ProblemKeys, fallback: MessageKey):
 
 async function forgetRendersOf(canonicalKeys: readonly string[]): Promise<void> {
   if (canonicalKeys.length === 0) return;
-  // The editor's code loads on first use, not at start, and only an editor renders into this cache.
-  const { SHARED_RENDER_CACHE } = await import('@mdx/editor');
-  for (const canonicalKey of canonicalKeys) SHARED_RENDER_CACHE.forgetDocument(canonicalKey);
+  try {
+    // The editor's code loads on first use, not at start, and only an editor renders into this cache.
+    const { SHARED_RENDER_CACHE } = await import('@mdx/editor');
+    for (const canonicalKey of canonicalKeys) SHARED_RENDER_CACHE.forgetDocument(canonicalKey);
+  } catch {
+    // Nothing was rendered into the cache when the editor's code cannot load.
+  }
 }
