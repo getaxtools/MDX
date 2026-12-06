@@ -197,6 +197,11 @@ export class WebApp {
     return status;
   }
 
+  /** Unlocks the first Notes workspace's section with no input in the page; the app is not told. */
+  async unlockProtectedSectionWithoutInput(password: string): Promise<void> {
+    await this.page.evaluate((word) => window.mdxHarness?.unlockProtectedSection(word), password);
+  }
+
   /** The state the app has saved so far, as a restarted app would read it. */
   async savedState(): Promise<SavedAppState | undefined> {
     return (await this.page.evaluate(() => window.mdxHarness?.savedState())) as SavedAppState | undefined;

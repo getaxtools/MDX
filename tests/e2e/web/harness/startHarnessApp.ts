@@ -20,7 +20,6 @@ import {
   InMemoryNotesLocations,
   InMemoryNotesMoves,
   InMemoryNoteTransfer,
-  InMemoryProtectedNotes,
   InMemorySpecProjects,
   InMemoryWorkspaceFiles,
   InMemoryWorkspaceStore,
@@ -29,9 +28,13 @@ import { createCodeHighlighter, createMarkdownRenderer, createRichBlockRenderer 
 import { translatedAlertTitles, ViewerApp, ViewerController, type AppInfo } from '@mdx/ui';
 import { prepareDisplayLanguage } from '@mdx/ui/startup';
 import { mount } from 'svelte';
+import { followIdleLockTime } from '../../../../apps/desktop/src/followIdleLockTime';
+import { reportInputForIdleLock } from '../../../../apps/desktop/src/reportInputForIdleLock';
 import { DEFAULT_NOTES_FOLDER, type HarnessSeed } from './HarnessSeed';
+import { IdleLockWatch } from './IdleLockWatch';
 import { FoldersOverDocuments } from './FoldersOverDocuments';
 import { NoteFilesOnDocuments } from './NoteFilesOnDocuments';
+import { ProtectedNotesWithUnlockEvents } from './ProtectedNotesWithUnlockEvents';
 import { seedProtectedSections } from './seedProtectedSections';
 import { fillWorkspaceStore, snapshotOfWorkspaceStore } from './WorkspaceStoreSnapshot';
 
@@ -48,7 +51,7 @@ interface SharedFakes {
   readonly folderWatcher: InMemoryFolderWatcher;
   readonly requests: InMemoryDocumentRequests;
   readonly appWindows: InMemoryAppWindows;
-  readonly protectedNotes: InMemoryProtectedNotes;
+  readonly protectedNotes: ProtectedNotesWithUnlockEvents;
 }
 
 async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
@@ -56,7 +59,7 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
   if (seed.workspaceStore) await fillWorkspaceStore(workspaceStore, seed.workspaceStore);
   const documentFiles = new InMemoryDocumentFiles(seed.textByPath);
   for (const folderPath of Object.keys(seed.documentsByFolder ?? {})) documentFiles.addFolder(folderPath);
-  const protectedNotes = new InMemoryProtectedNotes();
+  const protectedNotes = new ProtectedNotesWithUnlockEvents();
   await seedProtectedSections(protectedNotes, seed.protectedSections ?? []);
   return {
     documentFiles,
@@ -91,9 +94,13 @@ function foldersOf({ documentsByFolder = {} }: HarnessSeed, documentFiles: InMem
   return new FoldersOverDocuments(contents, documentFiles);
 }
 
-function createController(fakes: SharedFakes, translator: Translator): ViewerController {
+function createController(
+  fakes: SharedFakes,
+  session: ViewerSession,
+  translator: Translator,
+): ViewerController {
   return new ViewerController({
-    session: createSession(fakes),
+    session,
     translator,
     requests: fakes.requests,
     renderer: createMarkdownRenderer({ window, alertTitles: translatedAlertTitles(translator) }),
@@ -136,7 +143,12 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
     systemLocales: navigator.languages,
     root: document.documentElement,
   });
-  const controller = createController(fakes, translator);
+  const session = createSession(fakes);
+  const controller = createController(fakes, session, translator);
+  const idleLock = new IdleLockWatch(fakes.protectedNotes);
+  reportInputForIdleLock(window, () => {
+    idleLock.noteInput();
+  });
   window.mdxHarness = {
     windowTitle: () => fakes.desktopShell.windowTitle,
     savedState: () => fakes.appState.load(),
@@ -175,6 +187,9 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
       fakes.appWindows.askToShow(workspace.id, documentPaths);
       return true;
     },
+    unlockProtectedSection: async (password) => {
+      await fakes.protectedNotes.unlock(DEFAULT_NOTES_FOLDER, password, false);
+    },
     protectedSectionStatus: async () => {
       const { isSetUp, isUnlocked, canUnlockOnThisPc } =
         await fakes.protectedNotes.status(DEFAULT_NOTES_FOLDER);
@@ -205,5 +220,9 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
     },
   });
   await controller.start();
+  followIdleLockTime(session, (minutes) => {
+    idleLock.useIdleLockMinutes(minutes);
+    return Promise.resolve();
+  });
   document.documentElement.dataset.harnessStarted = 'true';
 }

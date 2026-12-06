@@ -1,4 +1,3 @@
-import { createTranslator } from '@mdx/i18n';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { ProtectedNotesPage } from '../../pages/ProtectedNotesPage';
@@ -9,7 +8,6 @@ const PASSWORD = 'correct horse battery';
 /** A minute after the last input, plus the save before the lock and some margin. */
 const IDLE_LOCK_WAIT_MS = 135_000;
 const SPEC_WITH_IDLE_WAIT_TIMEOUT_MS = 210_000;
-const translator = createTranslator();
 
 describe('locking a protected section when the app is idle', () => {
   let workspace: TestWorkspace;
@@ -62,23 +60,7 @@ describe('locking a protected section when the app is idle', () => {
   }
 
   it(
-    'idle lock closes protected tabs after the idle time chosen in Settings',
-    async () => {
-      await protectedNotes.createNote('Bank details');
-      await mainWindow.waitForTabs(['Bank details']);
-      await chooseTheShortestIdleTime();
-
-      await waitForTheIdleLock();
-
-      expect(await mainWindow.statusBarText()).not.toContain(
-        translator.translate('protectedNotes.status.unlocked'),
-      );
-    },
-    SPEC_WITH_IDLE_WAIT_TIMEOUT_MS,
-  );
-
-  it(
-    'unsaved edits on auto-lock are in the note after unlocking again',
+    'the native idle lock saves unsaved edits before it locks',
     async () => {
       await protectedNotes.createNote('Bank details');
       await chooseTheShortestIdleTime();

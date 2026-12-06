@@ -74,6 +74,8 @@ export interface HarnessProbe {
   askToShowWorkspace(workspaceName: string, documentPaths: readonly string[]): Promise<boolean>;
   /** What the protected section of the default Notes folder holds, as the app finds it now. */
   protectedSectionStatus(): Promise<ProtectedSectionStatus>;
+  /** Unlocks the default Notes folder's section without any input in the page, as another program or window would. */
+  unlockProtectedSection(password: string): Promise<void>;
   /** What a restarted app finds: the state saved at a clean quit, every document and every folder. */
   seedForRestart(): Promise<HarnessSeed>;
 }
