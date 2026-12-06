@@ -118,6 +118,16 @@ export class WebMainWindowPage {
     await expect.poll(async () => trimmed(await entries.allInnerTexts())).toEqual(expectedNames);
   }
 
+  async toggleExplorerSection(titleKey: MessageKey): Promise<void> {
+    await this.sidebarSection(titleKey).locator('h2 button').click();
+  }
+
+  async isExplorerSectionExpanded(titleKey: MessageKey): Promise<boolean> {
+    return (
+      (await this.sidebarSection(titleKey).locator('h2 button').getAttribute('aria-expanded')) === 'true'
+    );
+  }
+
   /**
    * Waits until New Workspace has looked into the Notes folder, and checks that it asks nothing about
    * files in a folder without any.

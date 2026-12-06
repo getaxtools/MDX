@@ -49,8 +49,6 @@ interface SavedAppState {
   readonly tabs: { readonly tabs: readonly SavedLocation[]; readonly activeKey?: string };
   readonly favourites: readonly SavedLocation[];
   readonly view?: {
-    readonly collapsedExplorerSections?: readonly string[];
-    readonly explorerSectionHeights?: Readonly<Record<string, number>>;
     readonly panelWidths?: Readonly<Record<string, number>>;
     readonly wheelDock?: string;
     readonly isShowingHiddenCharacters?: boolean;
@@ -217,16 +215,8 @@ export class TestWorkspace {
     return this.readSavedState()?.shortcutOverrides;
   }
 
-  savedCollapsedExplorerSections(): readonly string[] | undefined {
-    return this.readSavedState()?.view?.collapsedExplorerSections;
-  }
-
   savedScrollRatioOf(fileName: string): number | undefined {
     return this.readSavedState()?.tabs.tabs.find((tab) => tab.location.fileName === fileName)?.scrollRatio;
-  }
-
-  savedSectionHeightOf(section: string): number | undefined {
-    return this.readSavedState()?.view?.explorerSectionHeights?.[section];
   }
 
   savedPanelWidthOf(panel: string): number | undefined {

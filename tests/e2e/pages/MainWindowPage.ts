@@ -493,16 +493,6 @@ export class MainWindowPage {
       .waitForExist();
   }
 
-  async toggleExplorerSection(titleKey: MessageKey): Promise<void> {
-    const section = await this.sidebarSection(titleKey);
-    await section.$('h2 button').click();
-  }
-
-  async isExplorerSectionExpanded(titleKey: MessageKey): Promise<boolean> {
-    const section = await this.sidebarSection(titleKey);
-    return (await section.$('h2 button').getAttribute('aria-expanded')) === 'true';
-  }
-
   async recentFileNames(): Promise<string[]> {
     return this.sidebarEntryNames('recentFiles.title');
   }
