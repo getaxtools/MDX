@@ -404,6 +404,7 @@ describe('an answer that arrives after another workspace is shown', () => {
     );
     // The app refuses to lock a section the window no longer shows.
     vi.spyOn(viewer.protectedNotes, 'lock').mockRejectedValue(new ProtectedNotesError('accessDenied'));
+    vi.spyOn(viewer.protectedNotes, 'lockAll').mockRejectedValue(new Error('lock all failed'));
     const locking = viewer.controller.execute({ kind: 'lockProtectedNotes' });
     await vi.waitFor(() => expect(finishSaving).toBeDefined());
     await showTravel(viewer);
@@ -424,6 +425,7 @@ describe('an answer that arrives after another workspace is shown', () => {
       () =>
         new Promise((_resolve, reject) => (refuse = () => reject(new ProtectedNotesError('accessDenied')))),
     );
+    vi.spyOn(viewer.protectedNotes, 'lockAll').mockRejectedValue(new Error('lock all failed'));
     const confirming = viewer.controller.execute({ kind: 'confirmProtectedLock' });
     await vi.waitFor(() => expect(refuse).toBeDefined());
     await showTravel(viewer);

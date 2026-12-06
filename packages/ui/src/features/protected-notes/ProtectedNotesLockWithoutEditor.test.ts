@@ -125,6 +125,7 @@ describe('a lock while the editor code cannot be loaded', () => {
   it('reports why a lock failed, after listing the still unlocked section again', async () => {
     const { controller, snapshot, protectedNotes } = await windowShowingAProtectedNote();
     vi.spyOn(protectedNotes, 'lock').mockRejectedValue(new Error('the lock failed'));
+    vi.spyOn(protectedNotes, 'lockAll').mockRejectedValue(new Error('lock all failed'));
 
     await expect(controller.execute({ kind: 'lockProtectedNotes' })).rejects.toThrow('the lock failed');
 

@@ -190,6 +190,7 @@ describe('a lock that ends after its section was left and shown again', () => {
     const journalId = viewer.session.shownWorkspace()?.id ?? '';
     const lock = viewer.protectedNotes.lock.bind(viewer.protectedNotes);
     let finishLock: (() => void) | undefined;
+    vi.spyOn(viewer.protectedNotes, 'lockAll').mockRejectedValue(new Error('lock all failed'));
     vi.spyOn(viewer.protectedNotes, 'lock').mockImplementationOnce(async (location) => {
       await new Promise<void>((resolve) => (finishLock = resolve));
       await endLock(() => lock(location));
@@ -386,14 +387,15 @@ describe('a lock asked for in the window', () => {
     expect(viewer.section()?.folderWarning).toBeUndefined();
   });
 
-  it('does not claim the section locked when the lock failed and its state cannot be read', async () => {
+  it('shows the section as locked without its list when the lock failed and its state cannot be read', async () => {
     const viewer = await unlockedViewer();
     vi.spyOn(viewer.protectedNotes, 'lock').mockRejectedValueOnce(new Error('the lock failed'));
+    vi.spyOn(viewer.protectedNotes, 'lockAll').mockRejectedValueOnce(new Error('lock all failed'));
     failNextStatus(viewer.protectedNotes);
 
     await viewer.controller.execute(lockCommand).catch(() => undefined);
 
-    expect(viewer.section()?.state).toBe('unlocked');
+    expect(viewer.section()).toMatchObject({ state: 'lockedUnknown', notes: [] });
   });
 });
 

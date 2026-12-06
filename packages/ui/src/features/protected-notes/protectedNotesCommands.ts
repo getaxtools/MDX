@@ -17,6 +17,8 @@ export type ProtectedNotesCommand =
   | { readonly kind: 'createProtectedNote'; readonly title: string }
   | { readonly kind: 'searchProtectedNotes'; readonly query: string }
   | { readonly kind: 'lockProtectedNotes' }
+  | { readonly kind: 'retryProtectedRead' }
+  | { readonly kind: 'lockAllProtectedNotes' }
   | { readonly kind: 'confirmProtectedLock' }
   | { readonly kind: 'cancelProtectedLock' }
   | { readonly kind: 'showProtectedMoveIn'; readonly note: DocumentLocation }
@@ -41,6 +43,8 @@ const PROTECTED_NOTES_COMMAND_KINDS: ReadonlySet<string> = new Set<ProtectedNote
   'createProtectedNote',
   'searchProtectedNotes',
   'lockProtectedNotes',
+  'retryProtectedRead',
+  'lockAllProtectedNotes',
   'confirmProtectedLock',
   'cancelProtectedLock',
   'showProtectedMoveIn',

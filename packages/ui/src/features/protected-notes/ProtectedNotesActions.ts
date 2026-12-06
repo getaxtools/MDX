@@ -22,7 +22,8 @@ import { ProtectedPictureUrls, type PictureObjectUrls } from './ProtectedPicture
 import { ProtectedSectionBackups } from './ProtectedSectionBackups';
 import type { ProtectedNotesCommand } from './protectedNotesCommands';
 
-export type ProtectedSectionState = 'notSetUp' | 'locked' | 'unlocked';
+/** `lockedUnknown`: locking failed and the section could not be read after it, so nothing of it is told. */
+export type ProtectedSectionState = 'notSetUp' | 'locked' | 'lockedUnknown' | 'unlocked';
 
 export interface ProtectedNoteListing {
   readonly noteId: string;
@@ -98,6 +99,8 @@ interface ShownSection {
   readonly key: string;
 }
 
+type ReadOutcome = 'shown' | 'outdated' | 'failed';
+
 type ProblemKeys = Partial<Record<ProtectedNotesFailure, MessageKey>>;
 
 /** After this many wrong passwords in a row, each next try waits first. */
@@ -146,6 +149,7 @@ export class ProtectedNotesActions {
   private readonly answeredUnlocks = new Map<string, number>();
   /** The newest read still under way; an older one ending, even of the same section, leaves it. */
   private pendingRead: symbol | undefined;
+  private isReadUnknown = false;
   private forgettingRenders: Promise<void> = Promise.resolve();
   private readonly moves: ProtectedNoteMoves;
   private readonly moveOut: ProtectedNoteMoveOut;
@@ -198,9 +202,8 @@ export class ProtectedNotesActions {
     const { status } = this;
     if (!status || this.section?.key !== this.shownSection()?.key) return undefined;
     return {
-      state: stateOf(status),
+      ...this.stateAndNotes(status),
       canUnlockOnThisPc: status.canUnlockOnThisPc,
-      notes: this.folderWarning ? [] : this.notes,
       isBusy: this.isBusy,
       ...this.recoveryKeyPart(status),
       ...(this.setUpProblem === undefined ? {} : { setUpProblem: this.setUpProblem }),
@@ -210,6 +213,11 @@ export class ProtectedNotesActions {
       ...this.searchPart(),
       ...this.movingPart(),
     };
+  }
+
+  private stateAndNotes(status: ProtectedStatus): Pick<ProtectedNotesView, 'state' | 'notes'> {
+    if (this.isReadUnknown) return { state: 'lockedUnknown', notes: [] };
+    return { state: stateOf(status), notes: this.folderWarning ? [] : this.notes };
   }
 
   /** Follows sections locking in any window, whose notes then close here too; returns how to stop. */
@@ -266,6 +274,8 @@ export class ProtectedNotesActions {
     createProtectedNote: ({ title }) => this.createNote(title),
     searchProtectedNotes: ({ query }) => this.search.search(query),
     lockProtectedNotes: () => this.lock(),
+    retryProtectedRead: () => this.retryRead(),
+    lockAllProtectedNotes: () => this.lockAllFromUnknown(),
     confirmProtectedLock: () => this.confirmLock(),
     cancelProtectedLock: () => this.cancelLock(),
     showProtectedMoveIn: ({ note }) => this.moves.showMoveIn(note),
@@ -354,6 +364,7 @@ export class ProtectedNotesActions {
       this.dependencies.showNotice('protectedNotes.setUp.unfinished');
     }
     this.status = undefined;
+    this.isReadUnknown = false;
     this.notes = [];
     this.search.forget();
     this.pictureUrls.forget();
@@ -367,12 +378,12 @@ export class ProtectedNotesActions {
   }
 
   /**
-   * A section that cannot be read stays unknown and is read again on the next change. Resolves to
-   * whether the answer is now shown.
+   * A section that cannot be read stays unknown and is read again on the next change. Tells whether the
+   * answer is now shown, a newer change made it outdated, or the read failed.
    */
-  private async readSection(section: ShownSection): Promise<boolean> {
+  private async readSection(section: ShownSection): Promise<ReadOutcome> {
     // Reading a section that was left would lose track of the shown section's pending read.
-    if (this.section !== section) return false;
+    if (this.section !== section) return 'outdated';
     const read = Symbol('section read');
     this.pendingRead = read;
     const { lockCount } = this;
@@ -383,15 +394,17 @@ export class ProtectedNotesActions {
       await this.dependencies.whenWindowReported();
       const status = await this.dependencies.protectedNotes.status(section.path);
       const notes = status.isUnlocked ? await this.listNotes(section) : [];
-      if (isOutdated()) return false;
+      if (isOutdated()) return 'outdated';
       const shownStatus = this.statusToShow(section, status);
+      this.isReadUnknown = false;
       this.showStatus(shownStatus);
       this.showListing(shownStatus.isUnlocked ? notes : []);
       if (!status.isUnlocked) this.folderWarnings.delete(section.key);
-      return true;
+      return 'shown';
     } catch {
-      if (!isOutdated() && this.status === undefined) this.section = undefined;
-      return false;
+      if (isOutdated()) return 'outdated';
+      if (this.status === undefined) this.section = undefined;
+      return 'failed';
     } finally {
       if (this.pendingRead === read) this.pendingRead = undefined;
     }
@@ -677,7 +690,7 @@ export class ProtectedNotesActions {
     await this.lockAskedFor(section);
   }
 
-  /** The app locks only a section the window shows, so one left meanwhile may be refused. */
+  /** A lock asked for may fail after the section was left, which is told, not thrown. */
   private async lockAskedFor(section: ShownSection): Promise<void> {
     await this.lockNow(section).catch((error: unknown) => {
       if (this.section?.key === section.key) throw error;
@@ -691,25 +704,52 @@ export class ProtectedNotesActions {
   }
 
   /** Locks and closes the section's tabs, which forgets their text. */
-  private async lockNow(section: ShownSection): Promise<void> {
+  private lockNow(section: ShownSection): Promise<void> {
+    const { protectedNotes } = this.dependencies;
+    return this.lockNowBy(section, [() => protectedNotes.lock(section.path), () => protectedNotes.lockAll()]);
+  }
+
+  /**
+   * Tries each way to lock in turn, as a lock that fails leaves the keys in memory. Fails with the first
+   * failure when none locked.
+   */
+  private async lockNowBy(section: ShownSection, lockers: readonly (() => Promise<void>)[]): Promise<void> {
     const wasUnlockedSince = this.watchForUnlocks(section);
     let hasLocked = false;
     try {
-      await this.dependencies.protectedNotes.lock(section.path);
-      hasLocked = true;
+      hasLocked = await tryEach(lockers);
     } finally {
       // An unlock answered meanwhile is newer than this lock, and so is its folder warning.
       const isStillLocked = hasLocked && !wasUnlockedSince();
       await (isStillLocked ? this.closeAsLocked(section) : this.closeNotesOf(section));
-      await this.readShownAgain(section);
+      const outcome = await this.readShownAgain(section);
+      if (!hasLocked && outcome === 'failed') this.showReadUnknown(section);
       this.dependencies.onChange();
     }
   }
 
+  /** The keys may still be in memory and the section cannot be read, so it says its state is unknown. */
+  private showReadUnknown({ key }: ShownSection): void {
+    if (this.section?.key !== key || !this.status) return;
+    this.isReadUnknown = true;
+    this.showStatus({ ...this.status, isUnlocked: false });
+  }
+
+  private async retryRead(): Promise<void> {
+    if (!this.isReadUnknown || this.isBusy) return;
+    await this.whileBusy(() => this.refresh());
+  }
+
+  private async lockAllFromUnknown(): Promise<void> {
+    const { section } = this;
+    if (!section || !this.isReadUnknown || this.isBusy) return;
+    await this.lockNowBy(section, [() => this.dependencies.protectedNotes.lockAll()]);
+  }
+
   /** Left and shown again meanwhile, the section is a new object, whose read closing may throw away. */
-  private async readShownAgain({ key }: ShownSection): Promise<void> {
+  private async readShownAgain({ key }: ShownSection): Promise<ReadOutcome> {
     const shown = this.section;
-    if (shown?.key === key) await this.readSection(shown);
+    return shown?.key === key ? this.readSection(shown) : 'outdated';
   }
 
   /** Another window or the app locked sections; this one is read again in case it was among them. */
@@ -718,7 +758,7 @@ export class ProtectedNotesActions {
     const { section } = this;
     if (!section) return;
     if (locationKeys.includes(section.key)) await this.closeAsLocked(section);
-    const isAnswerShown = await this.readSection(section);
+    const isAnswerShown = (await this.readSection(section)) === 'shown';
     if (isAnswerShown && this.section === section && this.status?.isUnlocked === false)
       await this.closeNotesOf(section);
     this.dependencies.onChange();
@@ -727,6 +767,7 @@ export class ProtectedNotesActions {
   /** A section known to have locked shows so at once, as reading it again may take long or fail. */
   private async closeAsLocked(section: ShownSection): Promise<void> {
     this.folderWarnings.delete(section.key);
+    if (this.section?.key === section.key) this.isReadUnknown = false;
     if (this.section?.key === section.key && this.status)
       this.showStatus({ ...this.status, isUnlocked: false });
     await this.closeNotesOf(section);
@@ -793,6 +834,22 @@ export class ProtectedNotesActions {
     const location = shown ? notesLocationOf(shown) : undefined;
     return location ? { path: location.path, key: location.canonicalKey } : undefined;
   }
+}
+
+/** Runs each in turn until one finishes; throws the first failure when none does. */
+async function tryEach(attempts: readonly (() => Promise<void>)[]): Promise<boolean> {
+  let firstFailure: unknown;
+  let hasFailed = false;
+  for (const attempt of attempts) {
+    try {
+      await attempt();
+      return true;
+    } catch (error) {
+      if (!hasFailed) firstFailure = error;
+      hasFailed = true;
+    }
+  }
+  throw firstFailure;
 }
 
 function stateOf(status: ProtectedStatus): ProtectedSectionState {

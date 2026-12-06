@@ -247,3 +247,65 @@ describe('ProtectedNotesSection', () => {
     expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('');
   });
 });
+
+describe('ProtectedNotesSection that could not read the list', () => {
+  const LOCKED_UNKNOWN: ProtectedNotesView = { ...NOT_SET_UP, state: 'lockedUnknown' };
+
+  it('does not call the section locked in its heading', () => {
+    renderSection(LOCKED_UNKNOWN);
+
+    expect(screen.getByRole('heading', { name: 'Protected notes Status unknown' })).toBeTruthy();
+  });
+
+  it('says why in a full sentence, announced when it appears, and lists nothing', () => {
+    renderSection(LOCKED_UNKNOWN);
+
+    expect(screen.getByRole('alert').textContent).toBe(
+      'The protected notes could not be locked or read. Try again, or lock all protected notes.',
+    );
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByLabelText('Password')).toBeNull();
+  });
+
+  it('retries by its accessible name with the mouse', async () => {
+    const { onCommand } = renderSection(LOCKED_UNKNOWN);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'retryProtectedRead' });
+  });
+
+  it('locks every section by its accessible name with the mouse', async () => {
+    const { onCommand } = renderSection(LOCKED_UNKNOWN);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Lock All Protected Notes' }));
+
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'lockAllProtectedNotes' });
+  });
+
+  it('reaches both actions with Tab and operates them with Enter and Space', async () => {
+    const { onCommand } = renderSection(LOCKED_UNKNOWN);
+
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try Again' }));
+    await userEvent.keyboard('{Enter}');
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Lock All Protected Notes' }));
+    await userEvent.keyboard(' ');
+
+    expect(onCommand.mock.calls.map(([command]) => command.kind)).toEqual([
+      'retryProtectedRead',
+      'lockAllProtectedNotes',
+    ]);
+  });
+
+  it('cannot act while a read is under way', () => {
+    renderSection({ ...LOCKED_UNKNOWN, isBusy: true });
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Try Again' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Lock All Protected Notes' }).disabled).toBe(
+      true,
+    );
+  });
+});

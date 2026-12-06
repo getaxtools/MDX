@@ -31,6 +31,13 @@
     checkUnavailable: 'protectedNotes.folderWarning.checkUnavailable',
   };
 
+  const STATE_LABELS: Record<ProtectedNotesView['state'], MessageKey> = {
+    notSetUp: 'protectedNotes.section.locked',
+    locked: 'protectedNotes.section.locked',
+    lockedUnknown: 'protectedNotes.section.statusUnknown',
+    unlocked: 'protectedNotes.section.unlocked',
+  };
+
   const lockLabel = $derived(translator.translate('protectedNotes.lock.command'));
   const lockTooltip = $derived(
     tooltipWithShortcut(lockLabel, shortcutLabelFor({ kind: 'lockProtectedNotes' }, translator)),
@@ -111,9 +118,7 @@
               d={view.state === 'unlocked' ? 'M5.5 7V5a2.5 2.5 0 0 1 5-.6' : 'M5.5 7V5a2.5 2.5 0 0 1 5 0v2'}
             />
           </svg>
-          {translator.translate(
-            view.state === 'unlocked' ? 'protectedNotes.section.unlocked' : 'protectedNotes.section.locked',
-          )}
+          {translator.translate(STATE_LABELS[view.state])}
         </span>
       {/if}
     {/snippet}
@@ -156,6 +161,24 @@
           onclick={() => onCommand({ kind: 'restoreProtectedBackup' })}
         >
           {translator.translate('protectedNotes.restore.command')}
+        </button>
+      {:else if view.state === 'lockedUnknown'}
+        <p class="explanation" role="alert">
+          {translator.translate('protectedNotes.section.lockedUnknown')}
+        </p>
+        <button
+          class="action"
+          disabled={view.isBusy}
+          onclick={() => onCommand({ kind: 'retryProtectedRead' })}
+        >
+          {translator.translate('protectedNotes.section.tryAgain')}
+        </button>
+        <button
+          class="action"
+          disabled={view.isBusy}
+          onclick={() => onCommand({ kind: 'lockAllProtectedNotes' })}
+        >
+          {translator.translate('protectedNotes.section.lockAll')}
         </button>
       {:else if view.state === 'locked'}
         {#if view.isRecoveryKeyCovered}

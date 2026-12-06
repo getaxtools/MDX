@@ -266,6 +266,7 @@ describe('a folder warning on a section that could not be locked', () => {
     const viewer = await startWithTwoSections();
     await viewer.unlockWithWarning();
     vi.spyOn(viewer.protectedNotes, 'lock').mockRejectedValueOnce(new ProtectedNotesError('accessDenied'));
+    vi.spyOn(viewer.protectedNotes, 'lockAll').mockRejectedValue(new Error('lock all failed'));
 
     await viewer.controller.execute({ kind: 'lockProtectedNotes' }).catch(() => undefined);
 
