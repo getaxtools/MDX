@@ -17,6 +17,9 @@ export const BROWSER_OBJECT_URLS: PictureObjectUrls = {
   revoke: (url) => URL.revokeObjectURL(url),
 };
 
+/** Pictures of notes no longer on screen are revoked beyond this much (64 MiB); the note on screen keeps all of its own. */
+export const MAX_KEPT_PICTURE_BYTES = 67_108_864;
+
 interface PictureSection {
   readonly path: string;
   readonly key: string;
@@ -26,9 +29,17 @@ export interface ProtectedPictureUrlsDependencies {
   readonly protectedNotes: Pick<ProtectedNotesPort, 'list' | 'openAttachment'>;
   /** The shown section while it is unlocked and no folder warning waits. */
   readonly changeableSection: () => PictureSection | undefined;
+  /** The canonical key of the note the window shows; its pictures are never revoked to make room. */
+  readonly shownNoteKey: () => string | undefined;
+  readonly maxKeptBytes?: number;
   readonly objectUrls: PictureObjectUrls;
   /** A picture or the section's list is ready, so the documents that show them are drawn again. */
   readonly onChange: () => void;
+}
+
+interface KeptPicture {
+  readonly url: string;
+  readonly sizeBytes: number;
 }
 
 interface SectionListing {
@@ -39,7 +50,7 @@ interface SectionListing {
 /**
  * Gives the pictures a protected note links to addresses that live only in memory, so a decrypted
  * picture is never written to disk. Every address is revoked when the section locks or is no longer
- * shown.
+ * shown, and the addresses of notes that are not on screen are revoked when more room is needed.
  */
 export class ProtectedPictureUrls {
   private listing: SectionListing | undefined;
@@ -48,15 +59,21 @@ export class ProtectedPictureUrls {
   private hasListingFailed = false;
   private listingGeneration = 0;
   private pictureGeneration = 0;
-  private readonly urls = new Map<string, string>();
+  /** Oldest asked for first. */
+  private readonly keptPictures = new Map<string, KeptPicture>();
+  private readonly askingNotes = new Map<string, Set<string>>();
+  /** Asked for or opened since the documents were last told; never revoked before they have drawn them. */
+  private readonly pendingPictures = new Set<string>();
   private readonly opening = new Set<string>();
   private readonly unopenable = new Set<string>();
+  private lastShownNoteKey: string | undefined;
   private currentVersion: object = {};
 
   constructor(private readonly dependencies: ProtectedPictureUrlsDependencies) {}
 
   /** The address of a picture the note links to; undefined while it opens or when it is not in the section. */
   urlOf(location: DocumentLocation, source: string): string | undefined {
+    this.releasePendingPicturesOfALeftNote();
     const section = this.dependencies.changeableSection();
     const noteId = section ? protectedNoteIdOf(location, section.key) : undefined;
     if (!section || noteId === undefined) return undefined;
@@ -65,9 +82,12 @@ export class ProtectedPictureUrls {
     const pictureId = note ? protectedAttachmentFor(summaries, note.folder, source) : undefined;
     const picture = summaries.find((summary) => summary.noteId === pictureId);
     if (!picture) return undefined;
-    const url = this.urls.get(picture.noteId);
-    if (url === undefined) this.startOpening(section, picture);
-    return url;
+    this.noteAsksFor(location.canonicalKey, picture.noteId);
+    const kept = this.keptPictures.get(picture.noteId);
+    this.pendingPictures.add(picture.noteId);
+    if (kept === undefined) this.startOpening(section, picture);
+    else this.markAsAskedForLast(picture.noteId, kept);
+    return kept?.url;
   }
 
   /** The section changed, so its list is read again on the next picture asked for. */
@@ -80,8 +100,11 @@ export class ProtectedPictureUrls {
 
   /** The section locked or is no longer shown: every address is revoked and late pictures are dropped. */
   forget(): void {
-    for (const url of this.urls.values()) this.dependencies.objectUrls.revoke(url);
-    this.urls.clear();
+    for (const { url } of this.keptPictures.values()) this.dependencies.objectUrls.revoke(url);
+    this.keptPictures.clear();
+    this.askingNotes.clear();
+    this.pendingPictures.clear();
+    this.lastShownNoteKey = undefined;
     this.opening.clear();
     this.unopenable.clear();
     this.listing = undefined;
@@ -140,7 +163,10 @@ export class ProtectedPictureUrls {
     try {
       bytes = await this.dependencies.protectedNotes.openAttachment(sectionPath, noteId);
       if (generation !== this.pictureGeneration) return;
-      this.urls.set(noteId, this.dependencies.objectUrls.create(pictureBlob(bytes, mediaType)));
+      const url = this.dependencies.objectUrls.create(pictureBlob(bytes, mediaType));
+      this.keptPictures.set(noteId, { url, sizeBytes: bytes.length });
+      this.pendingPictures.add(noteId);
+      this.revokePicturesOffScreenOverTheBound();
       this.changed();
     } catch {
       if (generation === this.pictureGeneration) this.unopenable.add(noteId);
@@ -150,7 +176,43 @@ export class ProtectedPictureUrls {
     }
   }
 
+  private markAsAskedForLast(pictureId: string, kept: KeptPicture): void {
+    this.keptPictures.delete(pictureId);
+    this.keptPictures.set(pictureId, kept);
+  }
+
+  /** Another note on screen means what the last one asked for may be revoked again. */
+  private releasePendingPicturesOfALeftNote(): void {
+    const shownKey = this.dependencies.shownNoteKey();
+    if (shownKey === this.lastShownNoteKey) return;
+    this.lastShownNoteKey = shownKey;
+    this.pendingPictures.clear();
+  }
+
+  private noteAsksFor(noteKey: string, pictureId: string): void {
+    const askingNotes = this.askingNotes.get(pictureId) ?? new Set<string>();
+    askingNotes.add(noteKey);
+    this.askingNotes.set(pictureId, askingNotes);
+  }
+
+  private revokePicturesOffScreenOverTheBound(): void {
+    const { maxKeptBytes = MAX_KEPT_PICTURE_BYTES, objectUrls, shownNoteKey } = this.dependencies;
+    const shownKey = shownNoteKey();
+    let keptBytes = 0;
+    for (const { sizeBytes } of this.keptPictures.values()) keptBytes += sizeBytes;
+    for (const [pictureId, { url, sizeBytes }] of this.keptPictures) {
+      if (keptBytes <= maxKeptBytes) return;
+      if (this.pendingPictures.has(pictureId)) continue;
+      if (shownKey !== undefined && this.askingNotes.get(pictureId)?.has(shownKey) === true) continue;
+      objectUrls.revoke(url);
+      this.keptPictures.delete(pictureId);
+      this.askingNotes.delete(pictureId);
+      keptBytes -= sizeBytes;
+    }
+  }
+
   private changed(): void {
+    this.pendingPictures.clear();
     this.currentVersion = {};
     this.dependencies.onChange();
   }

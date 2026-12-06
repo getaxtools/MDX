@@ -17,6 +17,7 @@ import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
 import { ProtectedPictures } from './ProtectedPictures';
+import { MAX_KEPT_PICTURE_BYTES } from './ProtectedPictureUrls';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'E:\\Journal';
@@ -24,6 +25,8 @@ const OTHER_NOTES = 'E:\\Other';
 const PASSWORD = 'correct horse battery';
 const PASTED_AT = new Date(2026, 10, 27, 21, 5, 9);
 const PNG_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** More addresses than that mean pictures are opened and revoked in a loop, which ends the loop. */
+const MOST_ADDRESSES_A_TEST_NEEDS = 20;
 const TEXT_BYTES = new TextEncoder().encode('not a picture');
 
 async function editingBankDetails() {
@@ -39,9 +42,13 @@ async function editingBankDetails() {
   await protectedNotes.lock(JOURNAL);
   const attachments = new InMemoryAttachments();
   const createdPictures: Blob[] = [];
+  const revokedUrls: string[] = [];
   const objectUrls = {
-    create: (picture: Blob) => `blob:picture-${String(createdPictures.push(picture))}`,
-    revoke: () => undefined,
+    create: (picture: Blob) => {
+      if (createdPictures.length >= MOST_ADDRESSES_A_TEST_NEEDS) throw new Error('too many addresses');
+      return `blob:picture-${String(createdPictures.push(picture))}`;
+    },
+    revoke: (url: string) => void revokedUrls.push(url),
   };
   let nextId = 0;
   const session = new ViewerSession({
@@ -102,6 +109,7 @@ async function editingBankDetails() {
     snapshot,
     sealedPictureNames,
     createdPictures,
+    revokedUrls,
   };
 }
 
@@ -284,6 +292,32 @@ describe('a protected picture that opens while the note is edited', () => {
       expect(controller.renderDocumentBlock(canonicalKey, link ?? '')).toContain('blob:picture-1'),
     );
     expect(snapshot().activeDocument?.picturesVersion).not.toBe(before);
+  });
+});
+
+describe('large pictures of the protected note on screen', () => {
+  it('stay shown, even when they pass the bound together', async () => {
+    const { controller, protectedNotes, snapshot, revokedUrls } = await editingBankDetails();
+    const first = await controller.pastePicture(PNG_BYTES);
+    const second = await controller.pastePicture(PNG_BYTES);
+    vi.spyOn(protectedNotes, 'openAttachment').mockImplementation(() =>
+      Promise.resolve(new Uint8Array(Math.ceil(MAX_KEPT_PICTURE_BYTES / 2) + 1)),
+    );
+    const canonicalKey = snapshot().activeDocument?.canonicalKey ?? '';
+
+    controller.updateEditedText(
+      canonicalKey,
+      `# Bank details
+
+${first ?? ''}
+
+${second ?? ''}`,
+    );
+    await controller.execute({ kind: 'toggleEditing' });
+
+    await vi.waitFor(() => expect(snapshot().activeDocument?.html).toContain('src="blob:picture-2"'));
+    expect(snapshot().activeDocument?.html).toContain('src="blob:picture-1"');
+    expect(revokedUrls).toEqual([]);
   });
 });
 

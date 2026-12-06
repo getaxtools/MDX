@@ -167,6 +167,7 @@ export class ProtectedNotesActions {
     this.pictureUrls = new ProtectedPictureUrls({
       protectedNotes,
       changeableSection: () => this.changeableSection(),
+      shownNoteKey: () => dependencies.session.currentState().tabStrip.activeTab()?.location.canonicalKey,
       objectUrls: dependencies.objectUrls,
       onChange: dependencies.onPicturesLoaded,
     });
