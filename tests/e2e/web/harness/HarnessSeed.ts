@@ -74,6 +74,8 @@ export interface HarnessProbe {
   clipboard(): ClipboardContents;
   /** Puts text or HTML on the clipboard as another program would; what is left out stays as it was. */
   setClipboard(contents: Partial<ClipboardContents>): void;
+  /** The full paths of every note the Notes workspaces hold, sorted. */
+  notePaths(): string[];
   /** Writes a file of a spec project as another program would, without telling the app. */
   writeSpecProjectFile(root: string, relativePath: string, text: string): void;
   /** Tells the app, as the project watcher does, that a spec project changed on disk. */

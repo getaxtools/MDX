@@ -242,6 +242,12 @@ export class WebApp {
     return this.page.evaluate((path) => window.mdxHarness?.documentText(path), notePathOf(notePath));
   }
 
+  /** The notes of the first Notes workspace's folder, by their paths in it with `/` between the parts. */
+  async notePaths(): Promise<string[]> {
+    const paths = (await this.page.evaluate(() => window.mdxHarness?.notePaths())) ?? [];
+    return paths.map((path) => path.slice(DEFAULT_NOTES_FOLDER.length + 1).replaceAll('\\', '/'));
+  }
+
   /** Writes a document as another program would; the app learns of it only through `reportChange`. */
   async writeDocument(fileName: string, text: string): Promise<void> {
     await this.page.evaluate(({ path, content }) => window.mdxHarness?.writeDocument(path, content), {

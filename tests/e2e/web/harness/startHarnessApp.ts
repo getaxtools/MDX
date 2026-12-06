@@ -202,6 +202,7 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
       if (text !== undefined) fakes.desktopShell.clipboardText = text;
       if (html !== undefined) fakes.desktopShell.clipboardHtml = html;
     },
+    notePaths: () => fakes.noteFiles.notePaths(),
     writeSpecProjectFile: (root, relativePath, text) => {
       fakes.specProjects.writeFile(root, relativePath, text);
       fakes.documentFiles.write(specProjectFilePath(root, relativePath), text);

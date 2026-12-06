@@ -49,6 +49,12 @@ describe('the notes seed of the browser harness', () => {
     expect(await mainWindow.documentText()).toContain('See Plan.');
   });
 
+  it('lists the seeded notes by their paths inside the Notes folder', async () => {
+    await launch(NOTES);
+
+    expect(await app.notePaths()).toEqual(['Inbox.md', 'Projects/Plan.md']);
+  });
+
   it('reads a seeded note back by its path inside the Notes folder', async () => {
     await launch(NOTES);
 
