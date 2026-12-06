@@ -26,6 +26,7 @@ mod spec_projects;
 #[cfg(dev)]
 mod startup_page;
 mod storage;
+pub mod ui_test_identity;
 
 use std::sync::Arc;
 
@@ -34,7 +35,14 @@ use storage::WorkspaceDatabase;
 use tauri::{AppHandle, Builder, Manager, RunEvent, Wry};
 
 pub fn run() {
-    let builder = with_plugins(Builder::default())
+    let context = tauri::generate_context!();
+    // Before any plugin and any window: the single-instance plugin hands this copy's arguments to a
+    // running copy with the same identifier, which would be the user's own.
+    if let Err(refusal) = ui_test_identity::check_start(&context.config().identifier) {
+        eprintln!("MDX could not start: {refusal}");
+        std::process::exit(1);
+    }
+    let builder = with_plugins(Builder::default(), &context.config().identifier)
         .setup(|app| {
             main_window::create_main_window(app)?;
             app_setup::initialize(app)?;
@@ -48,8 +56,8 @@ pub fn run() {
             app_windows::handle_window_event(window, event);
         });
 
-    let result = with_commands(with_startup_page_protocol(with_image_protocol(builder)))
-        .build(tauri::generate_context!());
+    let result =
+        with_commands(with_startup_page_protocol(with_image_protocol(builder))).build(context);
 
     match result {
         Ok(app) => app.run(|app, event| {
@@ -71,7 +79,7 @@ fn close_on_exit(app: &AppHandle) {
     }
 }
 
-fn with_plugins(builder: Builder<Wry>) -> Builder<Wry> {
+fn with_plugins(builder: Builder<Wry>, identifier: &str) -> Builder<Wry> {
     let builder = builder
         .plugin(tauri_plugin_single_instance::init(
             |app, arguments, working_folder| {
@@ -82,7 +90,7 @@ fn with_plugins(builder: Builder<Wry>) -> Builder<Wry> {
         .plugin(tauri_plugin_opener::init());
     #[cfg(windows)]
     let builder = builder.plugin(browser_keys::plugin());
-    with_ui_test_driver(builder)
+    with_ui_test_driver(builder, identifier)
 }
 
 fn with_image_protocol(builder: Builder<Wry>) -> Builder<Wry> {
@@ -250,12 +258,17 @@ fn with_commands(builder: Builder<Wry>) -> Builder<Wry> {
     ])
 }
 
-#[cfg(all(debug_assertions, feature = "webdriver"))]
-fn with_ui_test_driver(builder: Builder<Wry>) -> Builder<Wry> {
-    builder.plugin(tauri_plugin_wdio_webdriver::init())
+/// The driver can remote-control the window, so it exists only in a build made for UI tests and named so.
+#[cfg(feature = "webdriver")]
+fn with_ui_test_driver(builder: Builder<Wry>, identifier: &str) -> Builder<Wry> {
+    if ui_test_identity::is_ui_test_identity(identifier) {
+        builder.plugin(tauri_plugin_wdio_webdriver::init())
+    } else {
+        builder
+    }
 }
 
-#[cfg(not(all(debug_assertions, feature = "webdriver")))]
-fn with_ui_test_driver(builder: Builder<Wry>) -> Builder<Wry> {
+#[cfg(not(feature = "webdriver"))]
+fn with_ui_test_driver(builder: Builder<Wry>, _identifier: &str) -> Builder<Wry> {
     builder
 }

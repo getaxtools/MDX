@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tauri::{App, AppHandle, Emitter, Manager};
+use tauri::{App, AppHandle, Emitter, Manager, Runtime};
 
 use crate::app_windows::OpenWindows;
 use crate::attachments::DroppedImages;
@@ -27,14 +27,17 @@ use crate::protected_clipboard::{ProtectedClipboard, SystemClipboard};
 use crate::protected_idle_lock::ProtectedIdleLock;
 use crate::secrets::device_secret_store;
 use crate::storage::{AppStateStore, PendingWorkspaceExport, WorkspaceDatabase};
+use crate::ui_test_identity::{
+    DATA_FOLDER_VARIABLE, DOCUMENTS_FOLDER_VARIABLE, isolated_folder, ui_test_variable,
+};
 
-const DATA_FOLDER_OVERRIDE_VARIABLE: &str = "MDX_DATA_DIR";
 const NOTES_INDEX_FOLDER_NAME: &str = "notes-index";
 /// What this PC last saw of each protected section, kept apart from the sections themselves.
 const PROTECTED_SECTION_RECORDS_FILE: &str = "protected-sections.json";
 const NOTES_MOVES_FOLDER_NAME: &str = "notes-moves";
 
 pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
+    check_documents_override(app)?;
     let data_folder = data_folder(app)?;
     let store = AppStateStore::new(&data_folder);
     let access = Arc::new(DocumentAccessList::default());
@@ -128,13 +131,15 @@ fn start_spec_project_watcher(app: AppHandle) -> SpecProjectWatcher {
 }
 
 /// Notes indexes are rebuilt from the notes, so they stay on this computer instead of roaming.
-fn notes_index_folder(app: &App) -> Result<PathBuf, tauri::Error> {
-    if cfg!(debug_assertions)
-        && let Some(override_folder) = std::env::var_os(DATA_FOLDER_OVERRIDE_VARIABLE)
-    {
-        return Ok(PathBuf::from(override_folder).join(NOTES_INDEX_FOLDER_NAME));
+fn notes_index_folder(app: &App) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    match isolated_data_folder(app)? {
+        Some(isolated) => Ok(isolated.join(NOTES_INDEX_FOLDER_NAME)),
+        None => Ok(real_notes_index_folder(app)?),
     }
-    Ok(app
+}
+
+fn real_notes_index_folder<R: Runtime>(manager: &impl Manager<R>) -> Result<PathBuf, tauri::Error> {
+    Ok(manager
         .path()
         .local_data_dir()?
         .join("getaxtools")
@@ -142,11 +147,50 @@ fn notes_index_folder(app: &App) -> Result<PathBuf, tauri::Error> {
         .join(NOTES_INDEX_FOLDER_NAME))
 }
 
-fn data_folder(app: &App) -> Result<PathBuf, tauri::Error> {
-    if cfg!(debug_assertions)
-        && let Some(override_folder) = std::env::var_os(DATA_FOLDER_OVERRIDE_VARIABLE)
-    {
-        return Ok(PathBuf::from(override_folder));
+fn real_data_folder<R: Runtime>(manager: &impl Manager<R>) -> Result<PathBuf, tauri::Error> {
+    Ok(manager.path().data_dir()?.join("getaxtools").join("MDX"))
+}
+
+/// The folders no test may use: the user's data, the notes indexes and Documents.
+pub(crate) fn real_app_folders<R: Runtime>(manager: &impl Manager<R>) -> Vec<PathBuf> {
+    [
+        real_data_folder(manager).ok(),
+        real_notes_index_folder(manager).ok(),
+        manager.path().document_dir().ok(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The UI test app keeps to the folder its test chose and stops if that is missing or unsafe.
+fn isolated_data_folder(app: &App) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    let identifier = &app.config().identifier;
+    let real_folders = real_app_folders(app);
+    let real_paths: Vec<&std::path::Path> = real_folders.iter().map(PathBuf::as_path).collect();
+    Ok(isolated_folder(
+        identifier,
+        ui_test_variable(identifier, DATA_FOLDER_VARIABLE),
+        &real_paths,
+    )?)
+}
+
+/// The Documents override is read later, so a bad one is refused here, at the start.
+fn check_documents_override(app: &App) -> Result<(), Box<dyn std::error::Error>> {
+    let identifier = &app.config().identifier;
+    let real_folders = real_app_folders(app);
+    let real_paths: Vec<&std::path::Path> = real_folders.iter().map(PathBuf::as_path).collect();
+    isolated_folder(
+        identifier,
+        ui_test_variable(identifier, DOCUMENTS_FOLDER_VARIABLE),
+        &real_paths,
+    )?;
+    Ok(())
+}
+
+fn data_folder(app: &App) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    match isolated_data_folder(app)? {
+        Some(isolated) => Ok(isolated),
+        None => Ok(real_data_folder(app)?),
     }
-    Ok(app.path().data_dir()?.join("getaxtools").join("MDX"))
 }

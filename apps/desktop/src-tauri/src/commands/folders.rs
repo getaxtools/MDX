@@ -10,22 +10,23 @@ use crate::documents::{
     DocumentAccessList, DocumentError, DocumentLocation, is_markdown_path, locate_document,
     location_of_resolved_path,
 };
+#[cfg(any(debug_assertions, feature = "webdriver"))]
+use crate::ui_test_identity::{PICKED_FOLDER_VARIABLE, is_ui_test_identity, picked_test_folder};
 
 const MAX_LISTED_ENTRIES_PER_KIND: usize = 1_000;
 
-/// UI tests answer the folder picker with this folder, since WebDriver cannot reach the native dialog.
-#[cfg(debug_assertions)]
-const PICKED_FOLDER_OVERRIDE_VARIABLE: &str = "MDX_PICKED_FOLDER";
-
 /// Asks the user for a folder; `None` when they cancel.
 pub(crate) fn pick_folder_in_dialog(app: &AppHandle) -> Result<Option<PathBuf>, DocumentError> {
-    #[cfg(debug_assertions)]
-    if let Some(answer) = ui_test_folder_picks::next_answer() {
-        return Ok(answer);
-    }
-    #[cfg(debug_assertions)]
-    if let Some(folder) = std::env::var_os(PICKED_FOLDER_OVERRIDE_VARIABLE) {
-        return Ok(Some(folder.into()));
+    #[cfg(any(debug_assertions, feature = "webdriver"))]
+    if is_ui_test_identity(&app.config().identifier) {
+        if let Some(answer) = ui_test_folder_picks::next_answer() {
+            return answer
+                .map(|folder| checked_test_pick(app, &folder))
+                .transpose();
+        }
+        if let Some(folder) = std::env::var_os(PICKED_FOLDER_VARIABLE) {
+            return checked_test_pick(app, Path::new(&folder)).map(Some);
+        }
     }
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
@@ -36,15 +37,22 @@ pub(crate) fn pick_folder_in_dialog(app: &AppHandle) -> Result<Option<PathBuf>, 
         .map_err(|_| DocumentError::InvalidRequest)
 }
 
-/// UI tests cannot reach the system folder picker, so debug builds answer it with the folders in
+/// A picked folder a test names must be a folder in the temporary folder, clear of the app's own.
+#[cfg(any(debug_assertions, feature = "webdriver"))]
+fn checked_test_pick(app: &AppHandle, folder: &Path) -> Result<PathBuf, DocumentError> {
+    let real_folders = crate::app_setup::real_app_folders(app);
+    let real_paths: Vec<&Path> = real_folders.iter().map(PathBuf::as_path).collect();
+    picked_test_folder(folder.as_os_str(), &real_paths).map_err(|_| DocumentError::AccessDenied)
+}
+
+/// UI tests cannot reach the system folder picker, so the UI test app answers it with the folders in
 /// `MDX_UI_TEST_PICKED_FOLDERS`, separated by `;`, one per pick, and then as if the user cancelled.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "webdriver"))]
 mod ui_test_folder_picks {
+    use crate::ui_test_identity::PICKED_FOLDERS_VARIABLE;
     use std::collections::VecDeque;
     use std::path::PathBuf;
     use std::sync::{Mutex, OnceLock, PoisonError};
-
-    const PICKED_FOLDERS_VARIABLE: &str = "MDX_UI_TEST_PICKED_FOLDERS";
 
     /// `None` when the variable is not set, so the real picker opens.
     pub fn next_answer() -> Option<Option<PathBuf>> {

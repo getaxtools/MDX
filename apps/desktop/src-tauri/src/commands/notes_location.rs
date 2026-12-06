@@ -15,15 +15,19 @@ use crate::notes_location::{
     is_refused_place, mark_location, one_drive_folders, read_marker,
 };
 use crate::storage::WorkspaceId;
-
-/// UI tests point Documents at a temporary folder, so they never write to the real one.
-const DOCUMENTS_FOLDER_OVERRIDE_VARIABLE: &str = "MDX_DOCUMENTS_DIR";
+use crate::ui_test_identity::{
+    DOCUMENTS_FOLDER_VARIABLE, is_ui_test_identity, isolated_folder, ui_test_variable,
+};
 
 fn documents_folder(app: &AppHandle) -> Option<PathBuf> {
-    if cfg!(debug_assertions)
-        && let Some(override_folder) = std::env::var_os(DOCUMENTS_FOLDER_OVERRIDE_VARIABLE)
-    {
-        return Some(PathBuf::from(override_folder));
+    let identifier = &app.config().identifier;
+    if is_ui_test_identity(identifier) {
+        let real_documents = app.path().document_dir().ok();
+        let real_folders: Vec<&Path> = real_documents.iter().map(PathBuf::as_path).collect();
+        let requested = ui_test_variable(identifier, DOCUMENTS_FOLDER_VARIABLE);
+        return isolated_folder(identifier, requested, &real_folders)
+            .ok()
+            .flatten();
     }
     app.path().document_dir().ok()
 }
