@@ -57,6 +57,7 @@ const REENCRYPTION_BATCH = 16;
 
 /** Protected sections in memory, behaving as the native ones do, for UI tests and component tests. */
 export class InMemoryProtectedNotes implements ProtectedNotesPort {
+  /** By their notes locations' canonical keys. */
   private readonly sections = new Map<string, Section>();
   private readonly lockListeners = new Set<ProtectedNotesLockedListener>();
   private readonly lockRequestListeners = new Set<ProtectedNotesLockRequestListener>();
@@ -77,7 +78,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   private clock = FIRST_TIME_MS;
 
   status(location: string): Promise<ProtectedStatus> {
-    const section = this.sections.get(location);
+    const section = this.sections.get(canonicalKeyOf(location));
     return Promise.resolve({
       isSetUp: section !== undefined,
       isUnlocked: section?.isUnlocked === true,
@@ -88,9 +89,10 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
 
   setUp(location: string, password: string): Promise<{ readonly recoveryKey: string }> {
     if (codePointCount(password) < MIN_PASSWORD_LENGTH) return refused('passwordTooShort');
-    if (this.sections.has(location)) return refused('alreadySetUp');
+    const key = canonicalKeyOf(location);
+    if (this.sections.has(key)) return refused('alreadySetUp');
     const recoveryKey = this.newRecoveryKeyText();
-    this.sections.set(location, {
+    this.sections.set(key, {
       password,
       recoveryKey,
       isUnlocked: true,
@@ -175,10 +177,11 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   }
 
   lock(location: string): Promise<void> {
-    const section = this.sections.get(location);
+    const key = canonicalKeyOf(location);
+    const section = this.sections.get(key);
     if (section?.isUnlocked === true) {
       section.isUnlocked = false;
-      this.announceLocked([location]);
+      this.announceLocked([key]);
     }
     return Promise.resolve();
   }
@@ -186,7 +189,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   async copyText(location: string, text: string): Promise<void> {
     await this.unlockedSectionOf(location);
     this.clipboardText = text;
-    this.clipboardSection = location;
+    this.clipboardSection = canonicalKeyOf(location);
   }
 
   copyAsAnotherProgram(text: string): void {
@@ -196,14 +199,14 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
 
   /** Every window that listens saves first, as the native side asks each open window. */
   async saveBeforeLock(location: string): Promise<boolean> {
-    return this.askToSave([location]);
+    return this.askToSave([canonicalKeyOf(location)]);
   }
 
   async lockAll(): Promise<void> {
     await this.askToSave([...this.sections].filter(([, section]) => section.isUnlocked).map(([key]) => key));
     const unlocked = [...this.sections].filter(([, section]) => section.isUnlocked);
     for (const [, section] of unlocked) section.isUnlocked = false;
-    this.announceLocked(unlocked.map(([location]) => location));
+    this.announceLocked(unlocked.map(([key]) => key));
   }
 
   onLockRequested(listener: ProtectedNotesLockRequestListener): () => void {
@@ -219,7 +222,6 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     return answers.every(Boolean);
   }
 
-  /** The fake names sections by the location it was given, which tests use as the canonical key. */
   onLocked(listener: ProtectedNotesLockedListener): () => void {
     this.lockListeners.add(listener);
     return () => this.lockListeners.delete(listener);
@@ -273,7 +275,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     if (path === undefined) return refused('invalidRequest');
     this.plainNotes.set(path, note.text);
     section.notes.delete(noteId);
-    const plain = { canonicalKey: path.toLowerCase(), displayPath: path, fileName: fileNameOf(path) };
+    const plain = { canonicalKey: canonicalKeyOf(path), displayPath: path, fileName: fileNameOf(path) };
     return { note: plain, isProtectedCopyKept: false };
   }
 
@@ -309,11 +311,12 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   }
 
   async restore(location: string): Promise<boolean> {
-    if (this.sections.has(location)) return refused('alreadySetUp');
+    const key = canonicalKeyOf(location);
+    if (this.sections.has(key)) return refused('alreadySetUp');
     if (this.chosenFolder === undefined) return false;
     const backup = this.backups.get(this.chosenFolder);
     if (!backup) return refused('notSetUp');
-    this.sections.set(location, { ...copyOf(backup), isUnlocked: false, isRemembered: false });
+    this.sections.set(key, { ...copyOf(backup), isUnlocked: false, isRemembered: false });
     return Promise.resolve(true);
   }
 
@@ -402,7 +405,7 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
   }
 
   private sectionOf(location: string): Promise<Section> {
-    const section = this.sections.get(location);
+    const section = this.sections.get(canonicalKeyOf(location));
     return section ? Promise.resolve(section) : refused('notSetUp');
   }
 
@@ -421,6 +424,11 @@ export class InMemoryProtectedNotes implements ProtectedNotesPort {
     this.clock += 1;
     return this.clock;
   }
+}
+
+/** Keys are case-folded because Windows paths are case-insensitive. */
+function canonicalKeyOf(location: string): string {
+  return location.toLowerCase();
 }
 
 function copyOf(section: Section): Section {

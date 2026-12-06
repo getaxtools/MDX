@@ -8,6 +8,8 @@ import {
   InMemoryNotesLocations,
   InMemoryProtectedNotes,
   InMemoryWorkspaceStore,
+  ProtectedNotesError,
+  type ProtectedStatus,
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,8 +19,15 @@ const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'E:\\Journal';
 const PASSWORD = 'correct horse battery';
 
-async function startUnlocked() {
-  const protectedNotes = new InMemoryProtectedNotes();
+class UnreadableProtectedNotes extends InMemoryProtectedNotes {
+  isReadable = true;
+
+  override status(location: string): Promise<ProtectedStatus> {
+    return this.isReadable ? super.status(location) : Promise.reject(new ProtectedNotesError('unavailable'));
+  }
+}
+
+async function startUnlocked(protectedNotes = new InMemoryProtectedNotes()) {
   await protectedNotes.setUp(JOURNAL, PASSWORD);
   const bankId = await protectedNotes.create(JOURNAL, { title: 'Bank details', folder: '' });
   const passportId = await protectedNotes.create(JOURNAL, { title: 'Passport', folder: '' });
@@ -133,8 +142,19 @@ describe('locking a protected section', () => {
 
     await protectedNotes.lockAll();
 
+    await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('locked'));
+    expect(tabNamesOf(snapshot())).toEqual([]);
+  });
+
+  it('closes a section locked in another window even when it cannot be read again', async () => {
+    const protectedNotes = new UnreadableProtectedNotes();
+    const { snapshot } = await startUnlocked(protectedNotes);
+    protectedNotes.isReadable = false;
+
+    await protectedNotes.lock(JOURNAL);
+
     await vi.waitFor(() => expect(tabNamesOf(snapshot())).toEqual([]));
-    expect(snapshot().protectedNotes?.state).toBe('locked');
+    expect(snapshot().protectedNotes?.notes).toEqual([]);
   });
 
   it('starts counting wrong passwords again after the right one', async () => {

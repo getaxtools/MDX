@@ -3,6 +3,7 @@ import { ProtectedNotesError, type ProtectedNotesPort } from '../ProtectedNotesP
 import { InMemoryProtectedNotes } from './InMemoryProtectedNotes';
 
 const LOCATION = 'C:\\Users\\Ana\\Documents\\MDX Notes';
+const LOCATION_KEY = 'c:\\users\\ana\\documents\\mdx notes';
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'staple tuna lighthouse';
 
@@ -159,8 +160,34 @@ function describeProtectedNotesContract(create: () => ProtectedNotesPort) {
     await notes.unlock(LOCATION, PASSWORD, false);
     await notes.lockAll();
 
-    expect(first).toEqual([[LOCATION], [LOCATION]]);
-    expect(second).toEqual([[LOCATION]]);
+    expect(first).toEqual([[LOCATION_KEY], [LOCATION_KEY]]);
+    expect(second).toEqual([[LOCATION_KEY]]);
+  });
+
+  it('asks windows to save before a lock by the canonical keys of the sections', async () => {
+    const notes = create();
+    await notes.setUp(LOCATION, PASSWORD);
+    const asked: (readonly string[])[] = [];
+    notes.onLockRequested((keys) => {
+      asked.push(keys);
+      return Promise.resolve(true);
+    });
+
+    await notes.saveBeforeLock(LOCATION);
+    await notes.lockAll();
+
+    expect(asked).toEqual([[LOCATION_KEY], [LOCATION_KEY]]);
+  });
+
+  it('treats a location written in another case as the same section', async () => {
+    const notes = create();
+    await notes.setUp(LOCATION, PASSWORD);
+    await notes.copyText(LOCATION, 'PIN 4821');
+
+    await notes.lock(LOCATION.toUpperCase());
+
+    expect((await notes.status(LOCATION)).isUnlocked).toBe(false);
+    expect(await failureOf(notes.setUp(LOCATION_KEY, PASSWORD))).toBe('alreadySetUp');
   });
 
   it('refuses ids that are not note ids', async () => {
