@@ -1,6 +1,6 @@
 const MAX_CACHED_RENDERS = 200;
 /** The kinds of render whose cache key names their document after the kind, as `table:<document>:<source>`. */
-const DOCUMENT_RENDER_KINDS = ['table', 'html', 'image'];
+const DOCUMENT_RENDER_KINDS = ['table', 'table-cell', 'html', 'image'];
 /** About 2 MB of HTML, counted in UTF-16 code units. */
 const MAX_CACHED_CHARACTERS = 1_000_000;
 

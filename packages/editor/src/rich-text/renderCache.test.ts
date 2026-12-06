@@ -11,12 +11,14 @@ describe('RenderCache', () => {
     const cache = new RenderCache();
     cache.set(`table:${PROTECTED_KEY}:| PIN | 4821 |`, '<table>4821</table>');
     cache.set(`image:${PROTECTED_KEY}:![card](card.png)`, '<img alt="card">');
+    cache.set(`table-cell:${PROTECTED_KEY}:**door code**`, '<strong>door code</strong>');
     cache.set('table:c:\\docs\\guide.md:| a |', '<table>a</table>');
 
     cache.forgetDocument(PROTECTED_KEY);
 
     expect(cache.holdsText('4821')).toBe(false);
     expect(cache.holdsText('card')).toBe(false);
+    expect(cache.holdsText('door code')).toBe(false);
     expect(cache.size).toBe(1);
   });
 
