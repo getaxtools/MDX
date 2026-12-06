@@ -2,6 +2,8 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
 tauri_manifest := "apps/desktop/src-tauri/Cargo.toml"
 native_manifest := "apps/desktop/native-windows/Cargo.toml"
+fuzz_folder := "apps/desktop/src-tauri/fuzz"
+fuzz_toolchain := "nightly-2026-12-06"
 
 # List all recipes
 default:
@@ -89,6 +91,11 @@ audit:
     osv-scanner scan source --config osv-scanner.toml --recursive .
     cargo deny --manifest-path {{ tauri_manifest }} check
     cargo deny --manifest-path {{ native_manifest }} check
+    cargo deny --manifest-path {{ fuzz_folder }}/Cargo.toml --config {{ fuzz_folder }}/deny.toml check
+
+# Fuzz the protected-notes readers for the seconds given per target; a crash fails the run and its input is kept in the fuzz folder's artifacts. Needs cargo-fuzz and the pinned nightly
+fuzz-protected-notes seconds="60": build-frontend
+    $asanRuntime = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\clang_rt.asan_dynamic-x86_64.dll" | Select-Object -First 1; $env:Path = (Split-Path $asanRuntime) + ";" + $env:Path; foreach ($target in (cargo +{{ fuzz_toolchain }} fuzz list --fuzz-dir {{ fuzz_folder }})) { $corpus = "{{ fuzz_folder }}/target/corpus/$target"; New-Item -ItemType Directory -Force $corpus | Out-Null; cargo +{{ fuzz_toolchain }} fuzz run --fuzz-dir {{ fuzz_folder }} $target $corpus "{{ fuzz_folder }}/corpus/$target" -- -max_total_time={{ seconds }} -timeout=10; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
 
 # What each task runs before its commit; add `just test-ui <feature>` when native, IPC or window behavior changed
 check-task: lint test test-web
