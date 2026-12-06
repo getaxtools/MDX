@@ -29,8 +29,8 @@ export class WebControlWheelPage {
     return this.mainWindow.page.locator(WHEEL_SELECTOR);
   }
 
-  async open(): Promise<void> {
-    await this.mainWindow.pressShortcut('Ctrl+Shift+Space');
+  async open(shortcut = 'Ctrl+Shift+Space'): Promise<void> {
+    await this.mainWindow.pressShortcut(shortcut);
     await this.wheel().waitFor();
   }
 
@@ -102,6 +102,15 @@ export class WebControlWheelPage {
 
   async chooseKindInBar(name: string): Promise<void> {
     await this.kindBar().locator(`button[aria-label="${name}"]`).click();
+  }
+
+  /** The kinds the bar beside the document offers, apart from its button for choosing them. */
+  async kindBarNames(): Promise<string[]> {
+    const gearLabel = translator.translate('controlWheel.gear.label');
+    const labels = await this.kindBar()
+      .locator('button')
+      .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? ''));
+    return labels.filter((label) => label !== gearLabel);
   }
 
   async pressedKindInBar(): Promise<string | null> {

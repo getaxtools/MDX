@@ -5,7 +5,6 @@ import type { MainWindowPage } from './MainWindowPage';
 const translator = createTranslator();
 const WHEEL_SELECTOR = `[role="dialog"][aria-label="${translator.translate('controlWheel.label')}"]`;
 const KIND_SETTINGS_SELECTOR = '[role="dialog"][aria-labelledby="kind-settings-title"]';
-const KIND_BAR_SELECTOR = `[role="group"][aria-label="${translator.translate('controlWheel.kinds.label')}"]`;
 const GEAR_LABEL = translator.translate('controlWheel.gear.label');
 /** Long enough for any wheel motion, so a motion that never ends fails the test instead of hanging it. */
 const MOTION_WAIT_LIMIT_MS = 2000;
@@ -34,10 +33,6 @@ export class ControlWheelPage {
     return this.browser.$(KIND_SETTINGS_SELECTOR);
   }
 
-  kindBar(): ChainablePromiseElement {
-    return this.browser.$(KIND_BAR_SELECTOR);
-  }
-
   async openControlWheel(shortcut = 'Ctrl+Shift+Space'): Promise<void> {
     await this.mainWindow.pressShortcut(shortcut);
     await this.wheel().waitForDisplayed();
@@ -45,24 +40,6 @@ export class ControlWheelPage {
 
   async isOpen(): Promise<boolean> {
     return this.wheel().isExisting();
-  }
-
-  async wheelSegmentNames(): Promise<string[]> {
-    return this.wheel()
-      .$$('[role="menuitemradio"]')
-      .map(async (segment) => (await segment.getAttribute('aria-label')) ?? '');
-  }
-
-  async checkedSegmentName(): Promise<string> {
-    return (
-      (await this.wheel().$('[role="menuitemradio"][aria-checked="true"]').getAttribute('aria-label')) ?? ''
-    );
-  }
-
-  /** Clicks inside the segment's sector, as a mouse would. */
-  async chooseWheelSegment(name: string): Promise<void> {
-    const segment = await this.wheel().$(`[role="menuitemradio"][aria-label="${name}"]`).getElement();
-    await this.browser.execute((target) => target.click(), segment);
   }
 
   async pressInWheel(key: string): Promise<void> {
@@ -83,16 +60,6 @@ export class ControlWheelPage {
     await this.browser.waitUntil(
       async () => (await kindSwitch.getAttribute('aria-checked')) === String(isEnabled),
     );
-  }
-
-  async kindSwitchState(name: string): Promise<{ isChecked: boolean; isDisabled: boolean; reason: string }> {
-    const kindSwitch = await this.kindSwitch(name);
-    const reasonId = await kindSwitch.getAttribute('aria-describedby');
-    return {
-      isChecked: (await kindSwitch.getAttribute('aria-checked')) === 'true',
-      isDisabled: (await kindSwitch.getAttribute('aria-disabled')) === 'true',
-      reason: reasonId ? await this.browser.$(`#${reasonId}`).getText() : '',
-    };
   }
 
   async isMotionReduced(): Promise<boolean> {

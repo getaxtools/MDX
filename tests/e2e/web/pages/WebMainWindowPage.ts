@@ -108,6 +108,34 @@ export class WebMainWindowPage {
     await this.pressShortcut('Enter');
   }
 
+  async toggleFavourite(): Promise<void> {
+    await this.toolbarButton('favourites.toggle').click();
+  }
+
+  async isActiveTabFavourite(): Promise<boolean> {
+    return (await this.toolbarButton('favourites.toggle').getAttribute('aria-pressed')) === 'true';
+  }
+
+  async favouriteNames(): Promise<string[]> {
+    return this.sidebarEntryNames('favourites.sidebar.title');
+  }
+
+  async waitForFavourites(expectedNames: readonly string[]): Promise<void> {
+    await expect.poll(() => this.favouriteNames()).toEqual(expectedNames);
+  }
+
+  async openFavourite(name: string): Promise<void> {
+    await this.treeItem('favourites.sidebar.title', name).click();
+  }
+
+  async recentFileNames(): Promise<string[]> {
+    return this.sidebarEntryNames('recentFiles.title');
+  }
+
+  async openRecentFile(fileName: string): Promise<void> {
+    await this.treeItem('recentFiles.title', fileName).click();
+  }
+
   /** Opens the command palette, waits for a command to be offered and closes the palette again. */
   async waitForPaletteCommand(commandName: string): Promise<void> {
     await this.pressShortcut('Ctrl+Shift+P');
@@ -313,6 +341,11 @@ export class WebMainWindowPage {
     await this.page.mouse.down();
     await this.page.mouse.move(start.x + movementPx, start.y, { steps: 5 });
     await this.page.mouse.up();
+  }
+
+  private async sidebarEntryNames(titleKey: MessageKey): Promise<string[]> {
+    const names = await this.sidebarSection(titleKey).locator('li > [role="treeitem"]').allInnerTexts();
+    return names.map((name) => name.replace(/\s+/g, ' ').trim());
   }
 
   private article(): Locator {
