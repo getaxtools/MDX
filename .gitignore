@@ -41,6 +41,7 @@ GEMINI.md
 .aider*
 .gemini/
 docs/
+!tests/fixtures/**/docs/
 *.plan.md
 
 # Editors and OS

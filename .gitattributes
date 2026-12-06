@@ -7,5 +7,6 @@
 tests/fixtures/byte-exact/** -text
 tests/fixtures/encodings/** -text
 tests/fixtures/unicode/** -text
+tests/fixtures/remote/** -text
 tests/fixtures/protected-notes/** binary
 apps/desktop/src-tauri/fuzz/corpus/** binary
