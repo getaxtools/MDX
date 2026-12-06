@@ -642,9 +642,15 @@ export class ProtectedNotesActions {
       await this.dependencies.protectedNotes.lock(section.path);
     } finally {
       await this.closeNotesOf(section);
-      await this.readSection(section);
+      await this.readShownAgain(section);
       this.dependencies.onChange();
     }
+  }
+
+  /** Left and shown again meanwhile, the section is a new object, whose read closing may throw away. */
+  private async readShownAgain({ key }: ShownSection): Promise<void> {
+    const shown = this.section;
+    if (shown?.key === key) await this.readSection(shown);
   }
 
   /** Another window or the app locked sections; this one is read again in case it was among them. */

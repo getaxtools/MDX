@@ -182,3 +182,57 @@ describe('a listing thrown away because the section locked meanwhile', () => {
     expect(relist).not.toHaveBeenCalled();
   });
 });
+
+describe('a lock that ends after its section was left and shown again', () => {
+  async function leaveAndReturnDuringALock(endLock: (lock: () => Promise<void>) => Promise<void>) {
+    const viewer = await startViewer();
+    await viewer.showUnlockedJournal();
+    const journalId = viewer.session.shownWorkspace()?.id ?? '';
+    const lock = viewer.protectedNotes.lock.bind(viewer.protectedNotes);
+    let finishLock: (() => void) | undefined;
+    vi.spyOn(viewer.protectedNotes, 'lock').mockImplementationOnce(async (location) => {
+      await new Promise<void>((resolve) => (finishLock = resolve));
+      await endLock(() => lock(location));
+    });
+    const locking = viewer.controller.execute({ kind: 'lockProtectedNotes' }).catch(() => undefined);
+    await vi.waitFor(() => expect(finishLock).toBeDefined());
+    await viewer.showNotes('Travel', TRAVEL);
+    await viewer.controller.execute({ kind: 'switchWorkspace', workspaceId: journalId });
+    await vi.waitFor(() => expect(viewer.section()?.notes).toHaveLength(1));
+    const end = async () => {
+      finishLock?.();
+      await locking;
+      await settle();
+    };
+    return { ...viewer, end };
+  }
+
+  it('shows the section locked', async () => {
+    let finishFollowedRead: (() => void) | undefined;
+    // The call returns while the read begun by following the lock is still under way.
+    const viewer = await leaveAndReturnDuringALock(async (lock) => {
+      await lock();
+      await vi.waitFor(() => expect(finishFollowedRead).toBeDefined());
+    });
+    const status = viewer.protectedNotes.status.bind(viewer.protectedNotes);
+    vi.spyOn(viewer.protectedNotes, 'status').mockImplementationOnce(async (location) => {
+      await new Promise<void>((resolve) => (finishFollowedRead = resolve));
+      return status(location);
+    });
+
+    await viewer.end();
+    finishFollowedRead?.();
+    await settle();
+
+    expect(viewer.section()).toMatchObject({ state: 'locked', notes: [] });
+  });
+
+  it('lists the notes again when the lock failed', async () => {
+    const viewer = await leaveAndReturnDuringALock(() => Promise.reject(new Error('the lock failed')));
+
+    await viewer.end();
+
+    expect(viewer.section()?.state).toBe('unlocked');
+    expect(viewer.section()?.notes).toHaveLength(1);
+  });
+});
