@@ -189,6 +189,18 @@ export class WebMainWindowPage {
     await this.selectedExplorerEntry(name).waitFor();
   }
 
+  async expandFavouriteFolder(name: string): Promise<void> {
+    const folder = this.treeItem('favourites.sidebar.title', name).first();
+    if ((await folder.getAttribute('aria-expanded')) !== 'true') await folder.click();
+  }
+
+  async waitForFavouriteFolderEntries(folderName: string, expectedNames: readonly string[]): Promise<void> {
+    const entries = this.treeItem('favourites.sidebar.title', folderName)
+      .first()
+      .locator('xpath=./following-sibling::ul/li/div[@role="treeitem"]');
+    await expect.poll(async () => trimmed(await entries.allInnerTexts())).toEqual(expectedNames);
+  }
+
   async toggleExplorerSection(titleKey: MessageKey): Promise<void> {
     await this.sidebarSection(titleKey).locator('h2 button').click();
   }

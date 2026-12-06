@@ -52,4 +52,15 @@ describe('the folder probe of the browser harness', () => {
 
     await expect.poll(() => entryNames()).toEqual(FIXTURE_FILE_NAMES.slice(0, 2));
   });
+
+  it('lists the documents of a folder kept as a favourite once it is expanded', async () => {
+    await app.quit();
+    app = await WebApp.launch({ favouritesDocumentsFolder: true });
+    mainWindow = new WebMainWindowPage(app.page);
+
+    await mainWindow.expandFavouriteFolder('documents');
+
+    await mainWindow.waitForFavouriteFolderEntries('documents', FIXTURE_FILE_NAMES);
+    expect(await mainWindow.treeItem('explorer.folders.title', 'documents').count()).toBe(0);
+  });
 });

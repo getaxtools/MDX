@@ -49,6 +49,8 @@ export interface WebLaunchOptions {
   readonly displayLanguage?: string;
   /** Starts with the documents folder already in the Explorer, as if the user had added it. */
   readonly showsDocumentsFolder?: boolean;
+  /** Starts with the documents folder among the favourites, as if the user had starred it. */
+  readonly favouritesDocumentsFolder?: boolean;
   /** Refusals the documents are meant to cause, written as `directive blocked sample`. */
   readonly expectedRefusals?: readonly string[];
   /** The state an earlier launch saved, as the app finds it; none for a first launch. */
@@ -294,7 +296,8 @@ async function reportUnexpectedRefusals(
 
 function seedFor(options: WebLaunchOptions): HarnessSeed {
   const { documentFileNames = [], storedDocumentFileNames = [], writtenDocuments = {} } = options;
-  const folderFileNames = options.showsDocumentsFolder ? DOCUMENTS_FOLDER_FILE_NAMES : [];
+  const hasFolder = options.showsDocumentsFolder === true || options.favouritesDocumentsFolder === true;
+  const folderFileNames = hasFolder ? DOCUMENTS_FOLDER_FILE_NAMES : [];
   const documents = [
     ...[...folderFileNames, ...storedDocumentFileNames, ...documentFileNames].map(
       (name) => [name, fixtureText(name)] as const,
@@ -336,13 +339,18 @@ function fixtureText(fileName: string): string {
 }
 
 /** What an earlier launch left behind: nothing, unless the test asks for a language or a folder. */
-function earlierLaunchOf({ displayLanguage }: WebLaunchOptions, folderFileNames: readonly string[]) {
+function earlierLaunchOf(
+  { displayLanguage, showsDocumentsFolder, favouritesDocumentsFolder }: WebLaunchOptions,
+  folderFileNames: readonly string[],
+) {
   const hasFolder = folderFileNames.length > 0;
   if (!hasFolder && displayLanguage === undefined) return {};
-  const explorerFolders = hasFolder ? [folderLocationOf(DOCUMENTS_FOLDER_PATH)] : [];
+  const folder = folderLocationOf(DOCUMENTS_FOLDER_PATH);
+  const explorerFolders = showsDocumentsFolder ? [folder] : [];
+  const favourites = favouritesDocumentsFolder ? [{ location: folder, kind: 'folder' }] : [];
   const view = displayLanguage === undefined ? {} : { view: { language: displayLanguage } };
   return {
-    savedState: savedStateWith({ explorerFolders, ...view }),
+    savedState: savedStateWith({ explorerFolders, favourites, ...view }),
     documentsByFolder: { [DOCUMENTS_FOLDER_PATH]: folderFileNames.map(documentPathOf) },
   };
 }
