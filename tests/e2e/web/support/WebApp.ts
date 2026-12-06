@@ -90,6 +90,8 @@ export interface WebLaunchOptions {
   readonly specProjectFixture?: SpecProjectFixture;
   /** Starts with the page's clock under the test's control; `advanceTime` moves it on. */
   readonly fakeClock?: { readonly startsAt?: Date };
+  /** The time zone the page lives in, such as `Etc/GMT+8`; universal time when a fake clock is given, else the machine's. */
+  readonly timezoneId?: string;
   /** Notes the first Notes workspace's folder already holds, by path inside it with `/` between the parts. */
   readonly notes?: Readonly<Record<string, string>>;
 }
@@ -143,9 +145,11 @@ export class WebApp {
     const harnessUrl = inject('harnessUrl');
     const browser = await browserOfThisWorker();
     const { forcedColors, reducedMotion, colorScheme } = options;
+    const timezoneId = options.timezoneId ?? (options.fakeClock ? 'UTC' : undefined);
     const context = await browser.newContext({
       viewport: WINDOW_SIZE,
       locale: 'en-US',
+      ...(timezoneId && { timezoneId }),
       ...(forcedColors && { forcedColors }),
       ...(reducedMotion && { reducedMotion }),
       ...(colorScheme && { colorScheme }),
