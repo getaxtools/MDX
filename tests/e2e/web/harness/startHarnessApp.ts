@@ -49,8 +49,10 @@ interface SharedFakes {
 async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
   const workspaceStore = new InMemoryWorkspaceStore();
   if (seed.workspaceStore) await fillWorkspaceStore(workspaceStore, seed.workspaceStore);
+  const documentFiles = new InMemoryDocumentFiles(seed.textByPath);
+  for (const folderPath of Object.keys(seed.documentsByFolder ?? {})) documentFiles.addFolder(folderPath);
   return {
-    documentFiles: new InMemoryDocumentFiles(seed.textByPath),
+    documentFiles,
     appState: new InMemoryAppState(seed.savedState),
     desktopShell: new InMemoryDesktopShell(),
     documentWatcher: new InMemoryDocumentWatcher(),

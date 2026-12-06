@@ -181,21 +181,12 @@ export class MainWindowPage {
     await this.toolbarButton('favourites.toggle').click();
   }
 
-  async isActiveTabFavourite(): Promise<boolean> {
-    return (await this.toolbarButton('favourites.toggle').getAttribute('aria-pressed')) === 'true';
-  }
-
   async favouriteNames(): Promise<string[]> {
     return this.sidebarEntryNames('favourites.sidebar.title');
   }
 
   async waitForFavourites(expectedNames: readonly string[]): Promise<void> {
     await this.waitForNames('favourites', () => this.favouriteNames(), expectedNames);
-  }
-
-  async openFavourite(name: string): Promise<void> {
-    const section = await this.sidebarSection('favourites.sidebar.title');
-    await section.$(treeItemContaining(name)).click();
   }
 
   async expandFavouriteFolder(name: string): Promise<void> {

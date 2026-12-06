@@ -87,4 +87,15 @@ describe('InMemoryDocumentFiles', () => {
 
     expect(files.textsByPath()).toEqual({ 'c:/docs/Readme.md': '# Two' });
   });
+
+  it('reports a folder as available once it was added, and as missing before', async () => {
+    const files = new InMemoryDocumentFiles();
+    const folder = InMemoryDocumentFiles.locationOf('C:/Docs');
+    const before = await files.checkPathStatuses([folder]);
+
+    files.addFolder('c:/DOCS');
+
+    const after = await files.checkPathStatuses([folder]);
+    expect([...before.values(), ...after.values()]).toEqual(['missing', 'available']);
+  });
 });

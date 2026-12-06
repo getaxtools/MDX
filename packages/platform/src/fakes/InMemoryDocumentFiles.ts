@@ -22,6 +22,7 @@ export class InMemoryDocumentFiles implements DocumentFilePort {
   private readonly modifiedAtByKey = new Map<string, number>();
   private writeCount = 0;
   private readonly unreachableKeys = new Set<string>();
+  private readonly folderKeys = new Set<string>();
   readonly openedPaths: string[] = [];
   readonly openedEncodings: (string | undefined)[] = [];
   readonly savedSources: SaveSource[] = [];
@@ -49,6 +50,11 @@ export class InMemoryDocumentFiles implements DocumentFilePort {
 
   textOf(path: string): string | undefined {
     return this.textByKey.get(InMemoryDocumentFiles.locationOf(path).canonicalKey);
+  }
+
+  /** Makes a folder exist, so that a favourite or an opened folder is not reported as missing. */
+  addFolder(path: string): void {
+    this.folderKeys.add(InMemoryDocumentFiles.locationOf(path).canonicalKey);
   }
 
   /** Every document that exists, by the path it was last written under. */
@@ -118,6 +124,7 @@ export class InMemoryDocumentFiles implements DocumentFilePort {
 
   private statusOf(location: DocumentLocation): PathStatus {
     if (this.unreachableKeys.has(location.canonicalKey)) return 'unreachable';
-    return this.textByKey.has(location.canonicalKey) ? 'available' : 'missing';
+    const hasPath = this.textByKey.has(location.canonicalKey) || this.folderKeys.has(location.canonicalKey);
+    return hasPath ? 'available' : 'missing';
   }
 }
