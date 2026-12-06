@@ -9,6 +9,12 @@ function runPowerShell(script: string, text?: string): string {
   });
 }
 
+/** The text in the output of Get-Clipboard as JSON; nothing at all comes back when the clipboard holds no text. */
+export function clipboardTextFromOutput(output: string): string | null {
+  if (output.trim() === '') return null;
+  return JSON.parse(output) as string | null;
+}
+
 /**
  * The Windows clipboard, for tests that paste the way the user does. A test saves the user's
  * clipboard first and restores it afterwards; only text can be put back, so a picture or any other
@@ -27,7 +33,7 @@ export class WindowsClipboard {
     const json = runPowerShell(
       '[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json -InputObject (Get-Clipboard -Raw)',
     );
-    return JSON.parse(json) as string | null;
+    return clipboardTextFromOutput(json);
   }
 
   /** Puts plain text on the clipboard as another program would; the text is passed outside the script. */
