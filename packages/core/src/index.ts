@@ -453,3 +453,5 @@ export {
   type WebAddressRefusal,
   type WebAddressResult,
 } from './remote-documents/parseWebAddress';
+export { readmeCandidates } from './remote-documents/readmeCandidates';
+export { toPageAddress, toRawAddress } from './remote-documents/hostRewrites';
