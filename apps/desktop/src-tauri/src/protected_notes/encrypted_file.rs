@@ -409,7 +409,9 @@ fn decrypt_chunks(
     Ok(plain)
 }
 
-fn parse_plain_stream(plain: &[u8]) -> Result<(FileMetadata, Zeroizing<Vec<u8>>), ProtectedError> {
+pub(super) fn parse_plain_stream(
+    plain: &[u8],
+) -> Result<(FileMetadata, Zeroizing<Vec<u8>>), ProtectedError> {
     if !plain.len().is_multiple_of(PADDING_BLOCK_BYTES) {
         return Err(ProtectedError::Tampered);
     }

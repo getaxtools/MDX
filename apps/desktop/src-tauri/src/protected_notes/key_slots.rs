@@ -35,8 +35,8 @@ impl DataKey {
         Ok(Self { id, key })
     }
 
-    /// A key with known bytes, for test vectors.
-    #[cfg(test)]
+    /// A key with known bytes, for test vectors and the fuzz target.
+    #[cfg(any(test, fuzzing))]
     pub fn with_bytes_for_tests(id: u32, bytes: [u8; KEY_BYTES]) -> Self {
         Self {
             id,

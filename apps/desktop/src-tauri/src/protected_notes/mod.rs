@@ -37,6 +37,8 @@ pub use random::{random_bytes, random_key};
 pub use recovery_key::{recovery_key_from_text, recovery_key_text};
 pub use section_records::{FolderWarning, SectionRecord, SectionRecords};
 pub use untrusted_input::read_untrusted_input;
+#[cfg(any(test, fuzzing))]
+pub use untrusted_input::{FUZZ_VAULT_ID, fuzz_data_key};
 pub use vault_file::{
     MAX_VAULT_FILE_BYTES, NewVault, SetUpRefusal, VAULT_FILE_NAME, Vault, set_up_refusal,
 };

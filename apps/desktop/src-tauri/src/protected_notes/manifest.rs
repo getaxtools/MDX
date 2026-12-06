@@ -127,8 +127,13 @@ impl Manifest {
         vault_id: &[u8; VAULT_ID_BYTES],
     ) -> Result<Self, ProtectedError> {
         let opened = open_file(bytes, data_key, vault_id, &ExpectedFile::MANIFEST)?;
+        Self::from_content(opened.header.revision, &opened.content)
+    }
+
+    /// Reads the list a manifest file holds once it is decrypted.
+    pub(super) fn from_content(revision: u64, content: &[u8]) -> Result<Self, ProtectedError> {
         let mut saved: SavedManifestIn =
-            serde_json::from_slice(&opened.content).map_err(|_| ProtectedError::Tampered)?;
+            serde_json::from_slice(content).map_err(|_| ProtectedError::Tampered)?;
         let previous_count = saved.previous_key_files.as_ref().map_or(0, Vec::len);
         if saved.notes.len() > MAX_MANIFEST_ENTRIES || previous_count > MAX_MANIFEST_ENTRIES {
             return Err(ProtectedError::TooLarge);
@@ -148,7 +153,7 @@ impl Manifest {
             None => None,
         };
         Ok(Self {
-            revision: opened.header.revision,
+            revision,
             entries: saved
                 .notes
                 .iter_mut()

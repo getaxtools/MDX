@@ -75,6 +75,8 @@ strip = true
 
 [lints.rust]
 unsafe_code = "forbid"
+# Set only by cargo-fuzz, for the fuzz target in fuzz/, which is never part of an app build.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [lints.clippy]
 unwrap_used = "deny"
