@@ -30,6 +30,9 @@ Thanks for helping. This guide covers everything you need: setup, workflow, the 
 | All unit tests (TypeScript + Rust) | `just test`                    |
 | Interface UI tests, headless       | `just test-web`                |
 | UI tests in the desktop app        | `just test-ui`                 |
+| Time, memory and CPU budgets       | `just test-budgets`            |
+| Before each commit                 | `just check-task`              |
+| What a nightly run does            | `just check-nightly`           |
 | Tests for one feature              | `just test-feature favourites` |
 | Lint, format check, type check     | `just lint`                    |
 | Fix formatting                     | `just fmt`                     |

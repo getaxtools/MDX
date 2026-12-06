@@ -86,5 +86,11 @@ audit:
     cargo deny --manifest-path {{ tauri_manifest }} check
     cargo deny --manifest-path {{ native_manifest }} check
 
+# What each task runs before its commit; add `just test-ui <feature>` when native, IPC or window behavior changed
+check-task: lint test test-web
+
+# What the nightly run covers: everything except the budget specs
+check-nightly: lint coverage test-rust test-web test-ui
+
 # Run everything CI runs
-check: lint coverage test-rust test-web test-ui test-budgets
+check: check-nightly test-budgets
