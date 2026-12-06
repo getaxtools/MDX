@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::documents::{
     DocumentAccessList, DocumentError, validated_file_name, write_text_atomically,
 };
-use crate::open_requests::{MAIN_WINDOW_LABEL, StartupWorkspaceFile};
+use crate::open_requests::{MAIN_WINDOW_LABEL, StartupWorkspaceFile, read_opened_workspace_file};
 use crate::storage::{
-    PendingWorkspaceExport, WORKSPACE_FILE_EXTENSION, WorkspaceFileContents, read_workspace_file,
+    OfferedWorkspaceFiles, PendingWorkspaceExport, WORKSPACE_FILE_EXTENSION, WorkspaceFileContents,
     validated_workspace_json, with_extension,
 };
 
@@ -71,13 +71,14 @@ pub fn write_workspace_export(
 pub fn take_startup_workspace_file(
     window: WebviewWindow,
     startup: State<'_, StartupWorkspaceFile>,
+    offered: State<'_, OfferedWorkspaceFiles>,
 ) -> Result<Option<WorkspaceFileContents>, DocumentError> {
     if window.label() != MAIN_WINDOW_LABEL {
         return Ok(None);
     }
     startup
         .take()
-        .map(|path| read_workspace_file(&path))
+        .map(|path| read_opened_workspace_file(&path, &offered))
         .transpose()
 }
 
@@ -96,7 +97,7 @@ pub async fn open_workspace_file(
         else {
             return Ok(None);
         };
-        read_workspace_file(&chosen).map(Some)
+        read_opened_workspace_file(&chosen, &app.state::<OfferedWorkspaceFiles>()).map(Some)
     })
     .await
     .map_err(|_| DocumentError::Unreadable)?

@@ -1,15 +1,15 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::documents::{
-    DocumentAccessList, DocumentError, validated_file_name, write_text_atomically,
+    DocumentAccessList, DocumentError, GrantedPlace, MAX_PLACES_PER_FILE, locate_document,
+    validated_file_name, write_text_atomically,
 };
-use crate::open_requests::grant_documents;
 use crate::storage::{
-    FAVOURITES_FILE_EXTENSION, read_favourites_file, saved_document_paths,
+    FAVOURITES_FILE_EXTENSION, WorkspaceDatabase, read_favourites_file, saved_document_paths,
     validated_favourites_json, with_json_extension,
 };
 
@@ -63,19 +63,50 @@ pub async fn import_favourites(
             return Ok(None);
         };
         let contents = read_favourites_file(&chosen)?;
-        grant_listed_documents(&contents, &access);
+        let places = grant_listed_places(&contents, &access);
+        let _ = app
+            .state::<WorkspaceDatabase>()
+            .remember_listed_places(&places);
         Ok(Some(contents))
     })
     .await
     .map_err(|_| DocumentError::Unreadable)?
 }
 
-fn grant_listed_documents(contents: &str, access: &DocumentAccessList) {
+/// Grants for this session the first places the file lists that a file may list, and returns them to
+/// be recorded apart from the places the user opened one by one.
+fn grant_listed_places(contents: &str, access: &DocumentAccessList) -> Vec<GrantedPlace> {
     let paths = saved_document_paths(contents);
-    grant_documents(&paths.documents, access);
-    for folder in &paths.folders {
-        let _ = access.grant_folder(Path::new(folder));
-    }
+    let documents = paths
+        .documents
+        .iter()
+        .filter(|document| GrantedPlace::of_document(document).is_listable())
+        .filter_map(|document| grant_listed_document(document, access));
+    let folders = paths
+        .folders
+        .iter()
+        .filter(|folder| GrantedPlace::folder(folder).is_listable())
+        .filter_map(|folder| grant_listed_folder(folder, access));
+    documents.chain(folders).take(MAX_PLACES_PER_FILE).collect()
+}
+
+/// Checked again once resolved, since a link on the way may lead to a place a file may not list.
+fn grant_listed_document(document: &Path, access: &DocumentAccessList) -> Option<GrantedPlace> {
+    let location = locate_document(document).ok()?;
+    let place = GrantedPlace::of_document(&location.path());
+    place.is_listable().then(|| {
+        access.grant_document_for_session(&location);
+        place
+    })
+}
+
+fn grant_listed_folder(folder: &Path, access: &DocumentAccessList) -> Option<GrantedPlace> {
+    let location = locate_document(folder).ok()?;
+    let place = GrantedPlace::folder(&location.path());
+    place.is_listable().then(|| {
+        access.grant_folder_for_session(&location);
+        place
+    })
 }
 
 #[cfg(test)]
@@ -100,11 +131,31 @@ mod tests {
         .to_string();
         let access = DocumentAccessList::default();
 
-        grant_listed_documents(&contents, &access);
+        let places = grant_listed_places(&contents, &access);
 
         let located = crate::documents::locate_document(&document).unwrap();
         let specs_location = crate::documents::locate_document(&specs).unwrap();
         assert!(access.is_allowed(&located));
         assert!(access.is_folder_allowed(&specs_location));
+        assert_eq!(places.len(), 2);
+    }
+
+    #[test]
+    fn an_imported_file_never_grants_a_drive_root_or_a_share() {
+        let contents = serde_json::json!({
+            "format": "mdx-favourites",
+            "favourites": [
+                { "location": { "displayPath": r"C:\" }, "kind": "folder" },
+                { "location": { "displayPath": r"\attacker\share" }, "kind": "folder" }
+            ]
+        })
+        .to_string();
+        let access = DocumentAccessList::default();
+
+        let places = grant_listed_places(&contents, &access);
+
+        assert!(places.is_empty());
+        let drive_root = crate::documents::locate_document(Path::new(r"C:\")).unwrap();
+        assert!(!access.is_folder_allowed(&drive_root));
     }
 }

@@ -1,10 +1,13 @@
+use std::collections::VecDeque;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use serde::Serialize;
+use serde_json::Value;
 
-use crate::documents::DocumentError;
+use super::WorkspaceDatabase;
+use crate::documents::{DocumentError, GrantedPlace, MAX_PLACES_PER_FILE, canonical_key_of};
 
 /// A definition is small, so anything larger is not one.
 pub const MAX_WORKSPACE_FILE_BYTES: u64 = 1024 * 1024;
@@ -54,6 +57,89 @@ pub fn read_workspace_file(path: &Path) -> Result<WorkspaceFileContents, Documen
         folder,
         text,
     })
+}
+
+/// Workspace files offered at once; opening one more forgets the one offered first.
+const MAX_OFFERED_WORKSPACE_FILES: usize = 16;
+
+/// The places of the workspace files the user opened in this session, kept until a workspace made from
+/// one is saved; a file the user declines leaves nothing recorded.
+#[derive(Debug, Default)]
+pub struct OfferedWorkspaceFiles(Mutex<VecDeque<(String, Vec<GrantedPlace>)>>);
+
+impl OfferedWorkspaceFiles {
+    pub fn offer(&self, contents: &WorkspaceFileContents) {
+        let key = canonical_key_of(&contents.path);
+        let mut offered = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        offered.retain(|(offered_key, _)| *offered_key != key);
+        if offered.len() == MAX_OFFERED_WORKSPACE_FILES {
+            offered.pop_front();
+        }
+        offered.push_back((key, places_listed_in(contents)));
+    }
+
+    /// Records, once, the places of the opened file a saved workspace names as its source.
+    pub fn remember_places_of(&self, source_file: &str, database: &WorkspaceDatabase) {
+        let key = canonical_key_of(source_file);
+        let mut offered = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(index) = offered
+            .iter()
+            .position(|(offered_key, _)| *offered_key == key)
+        else {
+            return;
+        };
+        let places = offered.remove(index).map(|(_, places)| places);
+        drop(offered);
+        if let Some(places) = places {
+            let _ = database.remember_listed_places(&places);
+        }
+    }
+}
+
+/// The roots and favourites a workspace file lists, as the places granting them would grant, leaving
+/// out any a file may not list and any beyond the first `MAX_PLACES_PER_FILE`.
+pub fn places_listed_in(contents: &WorkspaceFileContents) -> Vec<GrantedPlace> {
+    let Ok(file) = serde_json::from_str::<Value>(&contents.text) else {
+        return Vec::new();
+    };
+    let folder = Path::new(&contents.folder);
+    let entries = |name: &str| file.get(name).and_then(Value::as_array).cloned();
+    let roots = entries("roots").into_iter().flatten().filter_map(|root| {
+        let path = resolved_from(folder, root.as_str()?)?;
+        Some(GrantedPlace::folder(&path))
+    });
+    let favourites = entries("favourites")
+        .into_iter()
+        .flatten()
+        .filter_map(|favourite| {
+            let path = resolved_from(folder, favourite.get("path")?.as_str()?)?;
+            match favourite.get("kind")?.as_str()? {
+                "folder" => Some(GrantedPlace::folder(&path)),
+                "file" => Some(GrantedPlace::of_document(&path)),
+                _ => None,
+            }
+        });
+    roots
+        .chain(favourites)
+        .filter(GrantedPlace::is_listable)
+        .take(MAX_PLACES_PER_FILE)
+        .collect()
+}
+
+/// A written path made absolute against the file's folder, with `.` and `..` worked out as text.
+fn resolved_from(folder: &Path, written: &str) -> Option<PathBuf> {
+    let joined = folder.join(written);
+    let mut resolved = PathBuf::new();
+    for component in joined.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            other => resolved.push(other),
+        }
+    }
+    resolved.is_absolute().then_some(resolved)
 }
 
 /// Checks the webview sent a JSON document small enough to be a workspace file.
@@ -111,6 +197,72 @@ mod tests {
         assert_eq!(
             validated_workspace_json(&oversized),
             Err(DocumentError::InvalidRequest)
+        );
+    }
+
+    #[test]
+    fn lists_the_roots_and_favourites_of_a_workspace_file_resolved_against_its_folder() {
+        let contents = WorkspaceFileContents {
+            path: r"D:\team\handbook.mdxworkspace".to_owned(),
+            folder: r"D:\team".to_owned(),
+            text: serde_json::json!({
+                "format": "mdx-workspace",
+                "roots": ["guides", "../shared/./specs", r"E:\archive", 7],
+                "favourites": [
+                    { "kind": "file", "path": "guides/start.md" },
+                    { "kind": "folder", "path": "notes" },
+                    { "kind": "link", "path": "elsewhere" }
+                ]
+            })
+            .to_string(),
+        };
+
+        let places = places_listed_in(&contents);
+
+        let folders = [
+            r"D:\team\guides",
+            r"D:\shared\specs",
+            r"E:\archive",
+            r"D:\team\guides",
+            r"D:\team\notes",
+        ];
+        assert_eq!(
+            places,
+            folders.map(|path| GrantedPlace::folder(Path::new(path)))
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_not_json_lists_no_places() {
+        let contents = WorkspaceFileContents {
+            path: r"D:\team\broken.mdxworkspace".to_owned(),
+            folder: r"D:\team".to_owned(),
+            text: "{ roots".to_owned(),
+        };
+
+        assert!(places_listed_in(&contents).is_empty());
+    }
+
+    #[test]
+    fn only_the_last_16_opened_workspace_files_stay_offered() {
+        let data = tempfile::tempdir().unwrap();
+        let database = WorkspaceDatabase::new(data.path());
+        let offered = OfferedWorkspaceFiles::default();
+        let file = |index: usize| WorkspaceFileContents {
+            path: format!(r"D:\team\file-{index}.mdxworkspace"),
+            folder: r"D:\team".to_owned(),
+            text: format!(r#"{{"roots":["root-{index}"]}}"#),
+        };
+
+        for index in 0..=MAX_OFFERED_WORKSPACE_FILES {
+            offered.offer(&file(index));
+        }
+        offered.remember_places_of(&file(0).path, &database);
+        offered.remember_places_of(&file(1).path, &database);
+
+        assert_eq!(
+            database.granted_places().unwrap(),
+            [GrantedPlace::folder(Path::new(r"D:\team\root-1"))]
         );
     }
 

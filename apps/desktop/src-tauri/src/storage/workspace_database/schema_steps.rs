@@ -1,4 +1,4 @@
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 
 use super::DatabaseError;
 
@@ -7,6 +7,7 @@ pub const SCHEMA_STEPS: &[&str] = &[
     CREATE_WORKSPACE_TABLES,
     ADD_WORKSPACE_SOURCE_FILE,
     ADD_WORKSPACE_KIND_DATA,
+    ADD_GRANTED_PLACES,
 ];
 
 const CREATE_WORKSPACE_TABLES: &str = "
@@ -49,6 +50,17 @@ const ADD_WORKSPACE_SOURCE_FILE: &str = "ALTER TABLE workspaces ADD COLUMN sourc
 const ADD_WORKSPACE_KIND_DATA: &str = "ALTER TABLE workspaces ADD COLUMN kind_data_json TEXT
     CHECK (kind_data_json IS NULL OR (json_valid(kind_data_json) AND length(kind_data_json) <= 65536));";
 
+/// The folders and documents the user granted, so a restored session grants only those again.
+pub const ADD_GRANTED_PLACES: &str = "CREATE TABLE granted_places (
+    path TEXT PRIMARY KEY NOT NULL CHECK (length(path) BETWEEN 1 AND 32767),
+    kind TEXT NOT NULL CHECK (kind IN ('folder', 'document')),
+    source TEXT NOT NULL CHECK (source IN ('action', 'list')),
+    grant_order INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX granted_places_by_order ON granted_places (grant_order);
+CREATE INDEX granted_places_by_source ON granted_places (source, grant_order);";
+
 pub fn schema_version(connection: &Connection) -> Result<usize, DatabaseError> {
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     usize::try_from(version)
@@ -65,7 +77,18 @@ pub fn refuse_newer_schema(connection: &Connection, steps: &[&str]) -> Result<()
 }
 
 /// Runs the missing steps in order, each in its own transaction with the version it reaches.
+#[cfg(test)]
 pub fn upgrade_schema(connection: &mut Connection, steps: &[&str]) -> Result<(), DatabaseError> {
+    upgrade_schema_filling(connection, steps, |_, _| Ok(()))
+}
+
+/// As `upgrade_schema`, and `fill` runs after each step in that step's transaction, so data a new table
+/// is filled with lands with the table or not at all.
+pub fn upgrade_schema_filling(
+    connection: &mut Connection,
+    steps: &[&str],
+    fill: impl Fn(&Transaction<'_>, &str) -> Result<(), DatabaseError>,
+) -> Result<(), DatabaseError> {
     refuse_newer_schema(connection, steps)?;
     let version = schema_version(connection)?;
     for (index, step) in steps.iter().enumerate().skip(version) {
@@ -73,6 +96,7 @@ pub fn upgrade_schema(connection: &mut Connection, steps: &[&str]) -> Result<(),
             .map_err(|_| DatabaseError::Storage("too many schema steps".to_owned()))?;
         let transaction = connection.transaction()?;
         transaction.execute_batch(step)?;
+        fill(&transaction, step)?;
         transaction.pragma_update(None, "user_version", reached_version)?;
         transaction.commit()?;
     }
@@ -91,6 +115,7 @@ mod tests {
         "0b62ba6aef99e92938e3e2491a195eab82f66ea8e3cc16187a16a6714db3dfcc",
         "32ef3097a2e746f52bd2225f75b75f1fdf3a8fc67c917ffa520c493055494c41",
         "68812ee47b93a512d2e81013f332bfcac24114d74553f0f9e9bddf6c11269b4c",
+        "0f79ec3328139c12635c885a0ad8221c75832b5103d210570762dc4a50c43bb4",
     ];
 
     const FIRST_STEP: &str = "CREATE TABLE first (id INTEGER PRIMARY KEY);";
@@ -138,6 +163,7 @@ mod tests {
             table_names(&connection),
             [
                 "app_values",
+                "granted_places",
                 "window_sessions",
                 "workspace_lists",
                 "workspaces"

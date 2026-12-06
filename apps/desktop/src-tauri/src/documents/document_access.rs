@@ -1,11 +1,10 @@
 use std::collections::HashSet;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
-#[cfg(test)]
-use super::location_of_resolved_path;
 use super::{
-    DocumentError, DocumentLocation, canonical_key_of, lexical_key, locate_document,
+    DocumentError, DocumentLocation, GrantRecorder, GrantedPlace, GrantedPlaceKind,
+    canonical_key_of, lexical_key, locate_document, location_of_resolved_path,
     names_network_location,
 };
 use crate::notes_location::NOTES_APP_FOLDER;
@@ -21,47 +20,88 @@ pub struct DocumentAccessList {
     lexical_document_keys: Mutex<HashSet<String>>,
     /// Notes folders being moved: readable, but nothing in them may be written until the move ends.
     read_only_folder_keys: Mutex<HashSet<String>>,
+    recorder: OnceLock<GrantRecorder>,
 }
 
 impl DocumentAccessList {
+    /// The places granted before, to tell which saved paths may be granted again; nothing is recorded.
+    pub fn of_granted_places(places: &[GrantedPlace]) -> Self {
+        let remembered = Self::default();
+        for place in places {
+            let location = location_of_resolved_path(&place.path);
+            match place.kind {
+                GrantedPlaceKind::Folder => remembered.grant_folder_for_session(&location),
+                GrantedPlaceKind::Document => {
+                    remembered.grant_document_alone_for_session(&location)
+                }
+            }
+        }
+        remembered
+    }
+
+    /// From now on each grant made for the user is also handed to the recorder; the first one set stays.
+    pub fn record_grants_with(&self, recorder: GrantRecorder) {
+        let _ = self.recorder.set(recorder);
+    }
+
     pub fn grant_folder(&self, folder: &Path) -> Result<(), DocumentError> {
         let location = locate_document(folder)?;
-        self.grant_folder_key(location.canonical_key, Path::new(&location.display_path));
+        self.grant_located_folder(&location);
         Ok(())
     }
 
     /// Grants a folder already located, by exactly its canonical key.
     pub fn grant_located_folder(&self, folder: &DocumentLocation) {
-        self.grant_folder_key(folder.canonical_key.clone(), &folder.path());
+        self.grant_folder_for_session(folder);
+        self.remember(&GrantedPlace::folder(&folder.path()));
     }
 
     pub fn grant_folder_of(&self, document: &Path) -> Result<DocumentLocation, DocumentError> {
         let location = locate_document(document)?;
-        if let Some(folder) = location.path().parent() {
-            self.grant_folder_key(canonical_key_of(&folder.to_string_lossy()), folder);
-        }
+        self.grant_located_document(&location);
         Ok(location)
+    }
+
+    /// Grants a document the user opened as `grant_document_for_session` does, and records it.
+    pub fn grant_located_document(&self, document: &DocumentLocation) {
+        self.grant_document_for_session(document);
+        self.remember(&GrantedPlace::of_document(&document.path()));
     }
 
     /// Grants the folder of a document already located, by its canonical key; when that folder is a
     /// drive root, the user's profile folder or a folder holding it, only the document is granted.
-    pub fn grant_linked_document(&self, document: &DocumentLocation) {
+    /// Nothing is recorded, so a restart does not grant it again.
+    pub fn grant_document_for_session(&self, document: &DocumentLocation) {
         match document.path().parent() {
             Some(folder) if !is_too_broad_to_grant(folder) => {
                 self.grant_folder_key(canonical_key_of(&folder.to_string_lossy()), folder);
             }
-            _ => {
-                if let Some(key) = lexical_key(&document.path()) {
-                    self.lexical_document_keys
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .insert(key);
-                }
-                self.granted_document_keys
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(document.canonical_key.clone());
-            }
+            _ => self.grant_document_alone_for_session(document),
+        }
+    }
+
+    /// Grants a folder without recording it, as when restoring one granted in an earlier session.
+    pub fn grant_folder_for_session(&self, folder: &DocumentLocation) {
+        self.grant_folder_key(folder.canonical_key.clone(), &folder.path());
+    }
+
+    /// Grants a document alone without recording it, as when restoring one granted in an earlier session.
+    pub fn grant_document_alone_for_session(&self, document: &DocumentLocation) {
+        if let Some(key) = lexical_key(&document.path()) {
+            self.lexical_document_keys
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key);
+        }
+        self.granted_document_keys
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(document.canonical_key.clone());
+    }
+
+    fn remember(&self, place: &GrantedPlace) {
+        if let Some(recorder) = self.recorder.get() {
+            recorder.remember(place);
         }
     }
 
@@ -253,8 +293,84 @@ fn is_inside_folder(document_key: &str, folder_key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::sync::Arc;
 
     use super::*;
+
+    fn recording_access() -> (DocumentAccessList, Arc<Mutex<Vec<GrantedPlace>>>) {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let access = DocumentAccessList::default();
+        let sink = Arc::clone(&recorded);
+        access.record_grants_with(GrantRecorder::new(move |place| {
+            sink.lock().unwrap().push(place.clone());
+        }));
+        (access, recorded)
+    }
+
+    #[test]
+    fn grants_for_the_user_are_recorded_and_restored_grants_are_not() {
+        let root = tree();
+        let (access, recorded) = recording_access();
+
+        access.grant_folder(&root.path().join("other")).unwrap();
+        let document = access
+            .grant_folder_of(&root.path().join("docs/a.md"))
+            .unwrap();
+        access.grant_folder_for_session(&location(&root, "docs-old"));
+        access.grant_document_alone_for_session(&location(&root, "docs-old/c.md"));
+
+        let docs = document.path().parent().unwrap().to_path_buf();
+        assert_eq!(
+            *recorded.lock().unwrap(),
+            [
+                GrantedPlace::folder(&location(&root, "other").path()),
+                GrantedPlace::folder(&docs)
+            ]
+        );
+        assert!(access.is_allowed(&location(&root, "docs-old/c.md")));
+    }
+
+    #[test]
+    fn a_document_in_a_folder_too_broad_to_grant_is_granted_and_recorded_alone() {
+        let (access, recorded) = recording_access();
+        let at = |path: &Path| location_of_resolved_path(path);
+        let profile = profile_folder().unwrap();
+        let in_drive_root = at(Path::new(r"C:\plan.md"));
+        let in_profile = at(&profile.join("plan.md"));
+
+        access.grant_located_document(&in_drive_root);
+        access.grant_located_document(&in_profile);
+
+        let roaming = at(&profile.join("AppData").join("Roaming"));
+        assert!(access.is_allowed(&in_drive_root) && access.is_allowed(&in_profile));
+        assert!(!access.is_folder_allowed(&roaming));
+        assert!(!access.is_allowed(&at(Path::new(r"C:\other.md"))));
+        let recorded = recorded.lock().unwrap();
+        assert!(
+            recorded
+                .iter()
+                .all(|place| place.kind == GrantedPlaceKind::Document)
+        );
+    }
+
+    #[test]
+    fn granted_places_tell_folders_and_documents_alone_apart() {
+        let places = [
+            GrantedPlace::folder(Path::new(r"C:\Projects\shop")),
+            GrantedPlace {
+                path: PathBuf::from(r"C:\plan.md"),
+                kind: GrantedPlaceKind::Document,
+            },
+        ];
+
+        let remembered = DocumentAccessList::of_granted_places(&places);
+
+        let at = |path: &str| location_of_resolved_path(Path::new(path));
+        assert!(remembered.is_folder_allowed(&at(r"C:\Projects\shop\specs")));
+        assert!(remembered.is_allowed(&at(r"C:\plan.md")));
+        assert!(!remembered.is_allowed(&at(r"C:\other.md")));
+        assert!(!remembered.is_folder_allowed(&at(r"C:\Projects")));
+    }
 
     #[test]
     fn a_linked_document_grants_its_folder_unless_that_folder_is_too_broad() {
@@ -265,7 +381,7 @@ mod tests {
         let in_project = location_of_resolved_path(Path::new(r"C:\Projects\shop\plan.md"));
 
         for document in [&in_drive_root, &in_profile, &in_project] {
-            access.grant_linked_document(document);
+            access.grant_document_for_session(document);
         }
 
         let sibling = |path: &Path| location_of_resolved_path(&path.with_file_name("other.md"));
@@ -344,7 +460,7 @@ mod tests {
         let deleted_plan = location(&root, ".mdx-notes/trash/entry-1/Deleted plan.md");
 
         access.grant_folder(&trash_entry).unwrap();
-        access.grant_linked_document(&deleted_plan);
+        access.grant_document_for_session(&deleted_plan);
 
         assert!(!access.is_folder_allowed(&locate_document(&trash_entry).unwrap()));
         assert!(!access.is_allowed(&deleted_plan));

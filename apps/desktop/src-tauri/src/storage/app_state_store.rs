@@ -12,6 +12,8 @@ const PENDING_SUFFIX: &str = ".pending";
 const CORRUPT_BACKUP_FILE_NAME: &str = "app-state.corrupt.json";
 const NEWER_VERSION_BACKUP_FILE_NAME: &str = "app-state.newer-version.json";
 const BEFORE_WORKSPACES_BACKUP_FILE_NAME: &str = "app-state.before-workspaces.json";
+/// Made before this version first saves the state file: from then on the file holds what a webview sent.
+const SAVED_SINCE_GRANTED_PLACES_MARKER: &str = "app-state.saved-since-granted-places";
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum AppStateError {
@@ -69,7 +71,26 @@ impl AppStateStore {
         if !is_json(state_json) {
             return Err(AppStateError::InvalidJson);
         }
+        self.stop_trusting_the_earlier_state()?;
         self.write_atomically(STATE_FILE_NAME, state_json)
+    }
+
+    /// From now on the state file is read as one a webview may have written.
+    pub fn stop_trusting_the_earlier_state(&self) -> Result<(), AppStateError> {
+        self.write_atomically(SAVED_SINCE_GRANTED_PLACES_MARKER, "")
+    }
+
+    /// The state file as a version that did not keep granted places left it; `None` once this version
+    /// saved it, or when that cannot be told.
+    pub fn load_as_an_earlier_version_left_it(&self) -> Result<Option<String>, AppStateError> {
+        match self
+            .folder
+            .join(SAVED_SINCE_GRANTED_PLACES_MARKER)
+            .try_exists()
+        {
+            Ok(false) => self.load(),
+            Ok(true) | Err(_) => Ok(None),
+        }
     }
 
     /// Clear All Data also forgets the copies kept of state this version could not use, including one
@@ -163,6 +184,26 @@ mod tests {
         store.save(r#"{"schemaVersion":1}"#).unwrap();
 
         assert_eq!(store.load(), Ok(Some(r#"{"schemaVersion":1}"#.to_owned())));
+    }
+
+    #[test]
+    fn the_state_an_earlier_version_left_is_read_until_this_version_saves_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = AppStateStore::new(folder.path());
+        fs::write(
+            folder.path().join(STATE_FILE_NAME),
+            r#"{"schemaVersion":1}"#,
+        )
+        .unwrap();
+        let before_saving = store.load_as_an_earlier_version_left_it();
+
+        store
+            .save(r#"{"schemaVersion":1,"recentFiles":[]}"#)
+            .unwrap();
+
+        assert_eq!(before_saving, Ok(Some(r#"{"schemaVersion":1}"#.to_owned())));
+        assert_eq!(store.load_as_an_earlier_version_left_it(), Ok(None));
+        assert!(store.load().unwrap().is_some());
     }
 
     #[test]

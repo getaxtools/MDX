@@ -1,3 +1,4 @@
+mod granted_places;
 mod legacy_import;
 mod schema_steps;
 mod stored_values;
@@ -9,10 +10,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use rusqlite::{Connection, ErrorCode};
+use rusqlite::{Connection, ErrorCode, Transaction};
 
+use crate::documents::GrantedPlace;
+
+use granted_places::PlaceSource;
 pub use legacy_import::{LegacyStateImport, LegacyStateImportInput};
-use schema_steps::{SCHEMA_STEPS, refuse_newer_schema, schema_version, upgrade_schema};
+use schema_steps::{
+    ADD_GRANTED_PLACES, SCHEMA_STEPS, refuse_newer_schema, schema_version, upgrade_schema_filling,
+};
 pub use stored_values::{
     AppValueKey, JsonText, ListName, WindowId, WorkspaceId, WorkspaceRecord, WorkspaceRecordInput,
 };
@@ -148,6 +154,33 @@ impl WorkspaceDatabase {
         self.with_connection(|connection| workspace_tables::save_app_value(connection, key, value))
     }
 
+    /// Records places the user granted; only the backend calls this, never with paths a webview sent.
+    pub fn remember_granted_places(&self, places: &[GrantedPlace]) -> Result<(), DatabaseError> {
+        self.remember_places_from(places, PlaceSource::UserAction)
+    }
+
+    /// Records places a file the user opened lists, apart from those the user opened one by one.
+    pub fn remember_listed_places(&self, places: &[GrantedPlace]) -> Result<(), DatabaseError> {
+        self.remember_places_from(places, PlaceSource::FileList)
+    }
+
+    fn remember_places_from(
+        &self,
+        places: &[GrantedPlace],
+        source: PlaceSource,
+    ) -> Result<(), DatabaseError> {
+        self.with_connection(|connection| {
+            let transaction = connection.unchecked_transaction()?;
+            granted_places::remember_places(&transaction, places, source)?;
+            transaction.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn granted_places(&self) -> Result<Vec<GrantedPlace>, DatabaseError> {
+        self.with_connection(granted_places::granted_places)
+    }
+
     pub fn import_legacy_state(&self, import: &LegacyStateImport) -> Result<(), DatabaseError> {
         self.with_connection(|connection| legacy_import::import_legacy_state(connection, import))
     }
@@ -228,8 +261,15 @@ fn open_database(file_path: &Path) -> Result<Connection, DatabaseError> {
             version,
         )?;
     }
-    upgrade_schema(&mut connection, SCHEMA_STEPS)?;
+    upgrade_schema_filling(&mut connection, SCHEMA_STEPS, fill_new_table)?;
     Ok(connection)
+}
+
+fn fill_new_table(transaction: &Transaction<'_>, step: &str) -> Result<(), DatabaseError> {
+    if step == ADD_GRANTED_PLACES {
+        granted_places::remember_saved_places(transaction)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -443,6 +483,77 @@ mod tests {
             elapsed < BUDGET,
             "{elapsed:?} is over the {BUDGET:?} budget"
         );
+    }
+
+    /// A database as the version before granted places left it, with a recent file and a tab.
+    fn database_before_granted_places(folder: &Path) {
+        let mut connection = Connection::open(folder.join(DATABASE_FILE_NAME)).unwrap();
+        schema_steps::upgrade_schema(&mut connection, &SCHEMA_STEPS[..3]).unwrap();
+        connection
+            .execute_batch(
+                r#"INSERT INTO workspaces (id, kind_id, name, position) VALUES ('default', 'markdownViewer', NULL, 0);
+                INSERT INTO workspace_lists VALUES ('default', 'recentFiles',
+                    '[{"location":{"displayPath":"D:\\Docs\\a.md"}}]');
+                INSERT INTO workspace_lists VALUES ('default', 'explorerFolders',
+                    '[{"displayPath":"E:\\Specs"},{"displayPath":"\u0000x"},{"displayPath":"C:"}]');
+                INSERT INTO window_sessions VALUES ('main', 'default',
+                    '{"tabs":{"tabs":[{"location":{"displayPath":"F:\\Plans\\b.md"}}]}}');"#,
+            )
+            .unwrap();
+        connection.close().unwrap();
+    }
+
+    #[test]
+    fn an_upgraded_database_remembers_its_saved_paths_as_granted_once() {
+        let folder = tempfile::tempdir().unwrap();
+        database_before_granted_places(folder.path());
+
+        let database = WorkspaceDatabase::new(folder.path());
+        let mut places = database.granted_places().unwrap();
+
+        places.sort_by(|first, second| first.path.cmp(&second.path));
+        let expected = [r"D:\Docs", r"E:\Specs", r"F:\Plans"]
+            .map(|path| GrantedPlace::folder(Path::new(path)));
+        assert_eq!(places, expected);
+        let window_id = WindowId::try_from("main".to_owned()).unwrap();
+        let workspace_id = WorkspaceId::try_from("default".to_owned()).unwrap();
+        let contents = database
+            .load_workspace(&workspace_id, &window_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(contents.lists.len(), 2);
+        assert!(contents.window_session.is_some());
+    }
+
+    #[test]
+    fn paths_saved_after_the_upgrade_are_not_remembered_as_granted() {
+        let folder = tempfile::tempdir().unwrap();
+        let database = WorkspaceDatabase::new(folder.path());
+        let workspace_id = save_default_workspace(&database);
+        let recent =
+            JsonText::try_from(r#"[{"location":{"displayPath":"D:\\Docs\\a.md"}}]"#.to_owned())
+                .unwrap();
+
+        database
+            .save_list(&workspace_id, ListName::RecentFiles, &recent)
+            .unwrap();
+        database.close().unwrap();
+
+        let reopened = WorkspaceDatabase::new(folder.path());
+        assert!(reopened.granted_places().unwrap().is_empty());
+    }
+
+    #[test]
+    fn clear_all_forgets_the_granted_places() {
+        let folder = tempfile::tempdir().unwrap();
+        let database = WorkspaceDatabase::new(folder.path());
+        database
+            .remember_granted_places(&[GrantedPlace::folder(Path::new(r"D:\Docs"))])
+            .unwrap();
+
+        database.clear_all().unwrap();
+
+        assert!(database.granted_places().unwrap().is_empty());
     }
 
     #[test]

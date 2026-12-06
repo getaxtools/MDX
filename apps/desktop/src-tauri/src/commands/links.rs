@@ -442,7 +442,7 @@ fn linked_document(
     if is_other_target {
         return Err(DocumentError::InvalidRequest);
     }
-    access.grant_linked_document(&location);
+    access.grant_document_for_session(&location);
     Ok(location.display_path)
 }
 
@@ -503,6 +503,22 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         (folder, intro, access)
+    }
+
+    #[test]
+    fn a_link_climbing_to_an_ungranted_folder_is_granted_for_the_session_only() {
+        let (folder, intro, access) = folder_with_documents();
+        let recorded = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = std::sync::Arc::clone(&recorded);
+        access.record_grants_with(crate::documents::GrantRecorder::new(move |place| {
+            sink.lock().unwrap().push(place.clone());
+        }));
+
+        let linked = linked_document(&intro, "../overview.md", None, &access).unwrap();
+
+        assert!(access.is_allowed(&locate_document(Path::new(&linked)).unwrap()));
+        assert!(recorded.lock().unwrap().is_empty());
+        drop(folder);
     }
 
     #[test]

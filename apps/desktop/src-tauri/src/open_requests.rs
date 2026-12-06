@@ -9,9 +9,14 @@ use crate::app_windows::{
     workspace_argument,
 };
 use crate::attachments::{DroppedImages, is_image_path};
-use crate::documents::canonical_key_of;
-use crate::documents::{DocumentAccessList, is_markdown_path};
-use crate::storage::{WorkspaceDatabase, is_workspace_file_path, read_workspace_file};
+use crate::documents::{
+    DocumentAccessList, DocumentError, DocumentLocation, GrantedPlace, canonical_key_of,
+    is_markdown_path, locate_document, location_of_resolved_path,
+};
+use crate::storage::{
+    OfferedWorkspaceFiles, WorkspaceDatabase, WorkspaceFileContents, is_workspace_file_path,
+    read_workspace_file,
+};
 
 pub const OPEN_DOCUMENTS_EVENT: &str = "open-documents";
 pub const OPEN_WORKSPACE_FILE_EVENT: &str = "open-workspace-file";
@@ -74,6 +79,17 @@ fn absolute_from(path: PathBuf, working_folder: &Path) -> PathBuf {
     }
 }
 
+/// Reads a workspace file the user opened and offers the places it lists, recorded only once a
+/// workspace made from it is saved; reading grants and records nothing.
+pub fn read_opened_workspace_file(
+    path: &Path,
+    offered: &OfferedWorkspaceFiles,
+) -> Result<WorkspaceFileContents, DocumentError> {
+    let contents = read_workspace_file(path)?;
+    offered.offer(&contents);
+    Ok(contents)
+}
+
 /// A workspace file the app was started with, kept until the webview is ready to ask about it.
 #[derive(Debug, Default)]
 pub struct StartupWorkspaceFile(Mutex<Option<PathBuf>>);
@@ -88,13 +104,50 @@ impl StartupWorkspaceFile {
     }
 }
 
-/// Grants the documents and folders saved in state shaped like the earlier state file.
-pub fn grant_saved_paths(saved_json: &str, access: &DocumentAccessList) {
+/// Grants again the documents and folders saved in state shaped like the earlier state file, but only
+/// inside places the user granted before: what a webview saved never widens what may be read.
+pub fn restore_saved_paths(
+    saved_json: &str,
+    granted_before: &[GrantedPlace],
+    access: &DocumentAccessList,
+) {
+    let granted_before = DocumentAccessList::of_granted_places(granted_before);
     let paths = crate::storage::saved_document_paths(saved_json);
-    grant_documents(&paths.documents, access);
-    for folder in &paths.folders {
-        let _ = access.grant_folder(folder);
+    for document in &paths.documents {
+        restore_document(document, &granted_before, access);
     }
+    for folder in &paths.folders {
+        let location = located_if_granted_before(folder, &granted_before);
+        if let Some(folder) = location.filter(|folder| granted_before.is_folder_allowed(folder)) {
+            access.grant_folder_for_session(&folder);
+        }
+    }
+}
+
+/// Restores what opening the document granted: its folder, or the document alone.
+fn restore_document(path: &Path, granted_before: &DocumentAccessList, access: &DocumentAccessList) {
+    let Some(document) = located_if_granted_before(path, granted_before) else {
+        return;
+    };
+    let folder = document.path().parent().map(location_of_resolved_path);
+    match folder {
+        Some(folder) if granted_before.is_folder_allowed(&folder) => {
+            access.grant_folder_for_session(&folder)
+        }
+        _ if granted_before.is_allowed(&document) => {
+            access.grant_document_alone_for_session(&document)
+        }
+        _ => {}
+    }
+}
+
+/// A share or device no earlier grant covers is refused before the disk or the network is asked.
+fn located_if_granted_before(
+    path: &Path,
+    granted_before: &DocumentAccessList,
+) -> Option<DocumentLocation> {
+    granted_before.check_before_io(path).ok()?;
+    locate_document(path).ok()
 }
 
 pub fn grant_documents(paths: &[PathBuf], access: &DocumentAccessList) -> Vec<String> {
@@ -117,7 +170,9 @@ pub fn forward_second_instance(app: &AppHandle, arguments: &[String], working_fo
         None => forward_documents(app, display_paths),
     };
     if let Some(contents) = workspace_file_from_arguments(arguments, Path::new(working_folder))
-        .and_then(|path| read_workspace_file(&path).ok())
+        .and_then(|path| {
+            read_opened_workspace_file(&path, &app.state::<OfferedWorkspaceFiles>()).ok()
+        })
     {
         let label = focused.clone().unwrap_or_else(|| target_window_label(app));
         let _ = app.emit_to(label.as_str(), OPEN_WORKSPACE_FILE_EVENT, contents);
@@ -362,5 +417,83 @@ mod tests {
 
         assert_eq!(startup.take(), vec!["a.md".to_owned()]);
         assert!(startup.take().is_empty());
+    }
+
+    fn explorer_state(folders: &[&Path]) -> String {
+        let folders: Vec<_> = folders
+            .iter()
+            .map(|folder| serde_json::json!({ "displayPath": folder }))
+            .collect();
+        serde_json::json!({ "explorerFolders": folders }).to_string()
+    }
+
+    #[test]
+    fn the_roots_of_an_opened_workspace_file_may_be_granted_when_its_workspace_is_shown() {
+        let [data, team] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        fs::create_dir(team.path().join("guides")).unwrap();
+        let file = team.path().join("handbook.mdxworkspace");
+        fs::write(&file, r#"{"format":"mdx-workspace","roots":["guides"]}"#).unwrap();
+        let database = WorkspaceDatabase::new(data.path());
+        let (offered, access) = (
+            OfferedWorkspaceFiles::default(),
+            DocumentAccessList::default(),
+        );
+
+        read_opened_workspace_file(&file, &offered).unwrap();
+        offered.remember_places_of(&file.to_string_lossy(), &database);
+        let granted_before_showing = access.is_lexically_allowed(&team.path().join("guides"));
+        let saved = explorer_state(&[&team.path().join("guides"), team.path()]);
+        restore_saved_paths(&saved, &database.granted_places().unwrap(), &access);
+
+        assert!(!granted_before_showing);
+        let guides = locate_document(&team.path().join("guides")).unwrap();
+        assert!(access.is_folder_allowed(&guides));
+        assert!(!access.is_folder_allowed(&locate_document(team.path()).unwrap()));
+    }
+
+    #[test]
+    fn a_hostile_workspace_file_opened_then_declined_records_nothing() {
+        let [data, team] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        let profile = std::env::var("USERPROFILE").unwrap_or_else(|_| r"C:\Users\me".to_owned());
+        let file = team.path().join("hostile.mdxworkspace");
+        let roots = [r"..\..\..\..\..\..", profile.as_str(), r"\\attacker\share"];
+        fs::write(&file, serde_json::json!({ "roots": roots }).to_string()).unwrap();
+        let (database, offered) = (
+            WorkspaceDatabase::new(data.path()),
+            OfferedWorkspaceFiles::default(),
+        );
+
+        read_opened_workspace_file(&file, &offered).unwrap();
+        let recorded_when_declined = database.granted_places().unwrap();
+        offered.remember_places_of(&file.to_string_lossy(), &database);
+
+        assert!(recorded_when_declined.is_empty());
+        assert!(database.granted_places().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_saved_folder_inside_one_granted_before_is_granted_but_not_its_parent() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("docs/guides")).unwrap();
+        let granted_before = [GrantedPlace::folder(
+            &locate_document(&root.path().join("docs")).unwrap().path(),
+        )];
+        let access = DocumentAccessList::default();
+
+        let saved = explorer_state(&[&root.path().join("docs/guides"), root.path()]);
+        restore_saved_paths(&saved, &granted_before, &access);
+
+        let guides = locate_document(&root.path().join("docs/guides")).unwrap();
+        assert!(access.is_folder_allowed(&guides));
+        assert!(!access.is_folder_allowed(&locate_document(root.path()).unwrap()));
+    }
+
+    #[test]
+    fn a_saved_share_no_earlier_grant_covers_is_not_located() {
+        let share_document = Path::new(r"\\unknown-host.invalid\share\plan.md");
+
+        let located = located_if_granted_before(share_document, &DocumentAccessList::default());
+
+        assert_eq!(located, None);
     }
 }

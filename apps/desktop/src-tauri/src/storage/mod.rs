@@ -17,6 +17,6 @@ pub use workspace_database::{
     WorkspaceRecordInput,
 };
 pub use workspace_file::{
-    PendingWorkspaceExport, WORKSPACE_FILE_EXTENSION, WorkspaceFileContents,
+    OfferedWorkspaceFiles, PendingWorkspaceExport, WORKSPACE_FILE_EXTENSION, WorkspaceFileContents,
     is_workspace_file_path, read_workspace_file, validated_workspace_json,
 };

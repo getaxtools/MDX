@@ -5,13 +5,14 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, State, WebviewWindow};
 
 use crate::app_windows::OpenWindows;
+use crate::commands::app_state::remember_places_of_earlier_version;
 use crate::documents::DocumentAccessList;
-use crate::open_requests::grant_saved_paths;
+use crate::open_requests::restore_saved_paths;
 
 use crate::storage::{
     AppStateStore, AppValueKey, DatabaseError, JsonText, LegacyStateImport, LegacyStateImportInput,
-    ListName, WindowId, WorkspaceContents, WorkspaceDatabase, WorkspaceId, WorkspaceRecord,
-    WorkspaceRecordInput,
+    ListName, OfferedWorkspaceFiles, WindowId, WorkspaceContents, WorkspaceDatabase, WorkspaceId,
+    WorkspaceRecord, WorkspaceRecordInput,
 };
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -58,11 +59,21 @@ pub fn import_legacy_state(
     database: State<'_, WorkspaceDatabase>,
     store: State<'_, AppStateStore>,
 ) -> CommandResult<()> {
+    import_earlier_state(legacy_state, &database, &store)
+}
+
+fn import_earlier_state(
+    legacy_state: LegacyStateImportInput,
+    database: &WorkspaceDatabase,
+    store: &AppStateStore,
+) -> CommandResult<()> {
     let import = LegacyStateImport::try_from(legacy_state)?;
     store
         .keep_copy_before_workspaces()
         .map_err(|_| WorkspaceCommandError::StorageUnavailable)?;
-    Ok(database.import_legacy_state(&import)?)
+    database.import_legacy_state(&import)?;
+    remember_places_of_earlier_version(store, database);
+    Ok(())
 }
 
 /// Grants the folders and documents of a workspace when a window shows it, not every saved path at start-up.
@@ -75,8 +86,17 @@ pub fn grant_workspace_access(
 ) -> CommandResult<()> {
     let workspace_id = WorkspaceId::try_from(workspace_id)?;
     let window_id = window_id_of(&window)?;
-    if let Some(saved_json) = database.saved_paths_json(&workspace_id, &window_id)? {
-        grant_saved_paths(&saved_json, &access);
+    grant_saved_workspace_paths(&database, &workspace_id, &window_id, &access)
+}
+
+fn grant_saved_workspace_paths(
+    database: &WorkspaceDatabase,
+    workspace_id: &WorkspaceId,
+    window_id: &WindowId,
+    access: &DocumentAccessList,
+) -> CommandResult<()> {
+    if let Some(saved_json) = database.saved_paths_json(workspace_id, window_id)? {
+        restore_saved_paths(&saved_json, &database.granted_places()?, access);
     }
     Ok(())
 }
@@ -104,12 +124,19 @@ pub fn load_workspace(
     Ok(database.load_workspace(&workspace_id, &window_id)?)
 }
 
+/// A workspace made from a workspace file the user opened records the places that file lists.
 #[tauri::command]
 pub fn save_workspace(
     workspace: WorkspaceRecordInput,
     database: State<'_, WorkspaceDatabase>,
+    offered: State<'_, OfferedWorkspaceFiles>,
 ) -> CommandResult<()> {
-    Ok(database.save_workspace(&WorkspaceRecord::try_from(workspace)?)?)
+    let record = WorkspaceRecord::try_from(workspace)?;
+    database.save_workspace(&record)?;
+    if let Some(source_file) = &record.source_file {
+        offered.remember_places_of(source_file, &database);
+    }
+    Ok(())
 }
 
 /// A workspace was deleted; the other windows drop it, and one showing it moves to another workspace.
@@ -235,7 +262,137 @@ pub fn save_app_value(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
+    use crate::documents::{GrantRecorder, locate_document};
+
+    fn ids() -> (WorkspaceId, WindowId) {
+        (
+            WorkspaceId::try_from("handbook".to_owned()).unwrap(),
+            WindowId::try_from("main".to_owned()).unwrap(),
+        )
+    }
+
+    /// Saves, as the webview does, explorer folders and a recent file for the workspace.
+    fn save_as_the_webview(database: &WorkspaceDatabase, folders: &[&Path], recent_file: &Path) {
+        let (workspace_id, _) = ids();
+        let record = WorkspaceRecordInput {
+            id: workspace_id.as_str().to_owned(),
+            kind_id: "markdownViewer".to_owned(),
+            name: Some("Handbook".to_owned()),
+            icon: None,
+            colour: None,
+            position: 0,
+            last_shown_at_ms: None,
+            source_file: None,
+            kind_data: None,
+        };
+        database
+            .save_workspace(&WorkspaceRecord::try_from(record).unwrap())
+            .unwrap();
+        let explorer_folders = serde_json::Value::Array(
+            folders
+                .iter()
+                .map(|folder| serde_json::json!({ "displayPath": folder }))
+                .collect(),
+        );
+        let recent_files =
+            serde_json::json!([{ "location": { "displayPath": recent_file }, "kind": "file" }]);
+        for (list, value) in [
+            (ListName::ExplorerFolders, explorer_folders),
+            (ListName::RecentFiles, recent_files),
+        ] {
+            let json = JsonText::try_from(value.to_string()).unwrap();
+            database.save_list(&workspace_id, list, &json).unwrap();
+        }
+    }
+
+    fn is_folder_granted(access: &DocumentAccessList, folder: &Path) -> bool {
+        access.is_folder_allowed(&locate_document(folder).unwrap())
+    }
+
+    fn access_recording_in(database: &Arc<WorkspaceDatabase>) -> DocumentAccessList {
+        let access = DocumentAccessList::default();
+        let database = Arc::clone(database);
+        access.record_grants_with(GrantRecorder::new(move |place| {
+            database
+                .remember_granted_places(std::slice::from_ref(place))
+                .unwrap();
+        }));
+        access
+    }
+
+    #[test]
+    fn a_restart_grants_again_what_the_user_granted_and_nothing_else_saved() {
+        let [data, picked, opened, elsewhere] = [(); 4].map(|()| tempfile::tempdir().unwrap());
+        let opened_document = opened.path().join("guide.md");
+        std::fs::write(&opened_document, "#").unwrap();
+        let database = Arc::new(WorkspaceDatabase::new(data.path()));
+        let first_session = access_recording_in(&database);
+        first_session.grant_folder(picked.path()).unwrap();
+        crate::open_requests::grant_documents(
+            std::slice::from_ref(&opened_document),
+            &first_session,
+        );
+        save_as_the_webview(
+            &database,
+            &[picked.path(), elsewhere.path()],
+            &opened_document,
+        );
+        database.close().unwrap();
+
+        let restarted = WorkspaceDatabase::new(data.path());
+        let second_session = DocumentAccessList::default();
+        let (workspace_id, window_id) = ids();
+        grant_saved_workspace_paths(&restarted, &workspace_id, &window_id, &second_session)
+            .unwrap();
+
+        assert!(is_folder_granted(&second_session, picked.path()));
+        assert!(second_session.is_allowed(&locate_document(&opened_document).unwrap()));
+        assert!(!is_folder_granted(&second_session, elsewhere.path()));
+    }
+
+    #[test]
+    fn a_path_the_webview_saved_is_not_granted_unless_the_user_granted_it_before() {
+        let (data, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(elsewhere.path().join("secret.md"), "#").unwrap();
+        let database = WorkspaceDatabase::new(data.path());
+        save_as_the_webview(
+            &database,
+            &[elsewhere.path()],
+            &elsewhere.path().join("secret.md"),
+        );
+        let access = DocumentAccessList::default();
+        let (workspace_id, window_id) = ids();
+
+        grant_saved_workspace_paths(&database, &workspace_id, &window_id, &access).unwrap();
+        grant_saved_workspace_paths(&database, &workspace_id, &window_id, &access).unwrap();
+
+        assert!(!is_folder_granted(&access, elsewhere.path()));
+        let secret = locate_document(&elsewhere.path().join("secret.md")).unwrap();
+        assert!(!access.is_allowed(&secret));
+    }
+
+    #[test]
+    fn an_import_refused_because_workspaces_exist_records_no_earlier_places() {
+        let [data, specs] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        let earlier = serde_json::json!({ "explorerFolders": [{ "displayPath": specs.path() }] });
+        std::fs::write(data.path().join("app-state.json"), earlier.to_string()).unwrap();
+        let database = WorkspaceDatabase::new(data.path());
+        save_as_the_webview(&database, &[], &specs.path().join("a.md"));
+        let legacy_state = serde_json::from_value(serde_json::json!({
+            "workspace": { "id": "default", "kindId": "markdownViewer", "position": 0 },
+            "lists": {}, "windowId": "main", "windowSession": "{}", "appValues": {}
+        }))
+        .unwrap();
+
+        let result =
+            import_earlier_state(legacy_state, &database, &AppStateStore::new(data.path()));
+
+        assert_eq!(result, Err(WorkspaceCommandError::AlreadyImported));
+        assert!(database.granted_places().unwrap().is_empty());
+    }
 
     #[test]
     fn a_saved_list_is_announced_to_the_other_windows_of_its_workspace_only() {

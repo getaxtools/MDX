@@ -4,8 +4,8 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::documents::DocumentAccessList;
-use crate::open_requests::grant_saved_paths;
-use crate::storage::{AppStateError, AppStateStore, WorkspaceDatabase};
+use crate::open_requests::restore_saved_paths;
+use crate::storage::{AppStateError, AppStateStore, WorkspaceDatabase, saved_document_paths};
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "code", rename_all = "camelCase")]
@@ -42,12 +42,35 @@ pub fn save_app_state(
 #[tauri::command]
 pub fn grant_app_state_access(
     store: State<'_, AppStateStore>,
+    database: State<'_, WorkspaceDatabase>,
     access: State<'_, Arc<DocumentAccessList>>,
 ) -> Result<(), AppStateCommandError> {
+    grant_saved_app_state_paths(&store, &database, &access)
+}
+
+/// Without the database no place counts as granted before, so nothing is granted.
+fn grant_saved_app_state_paths(
+    store: &AppStateStore,
+    database: &WorkspaceDatabase,
+    access: &DocumentAccessList,
+) -> Result<(), AppStateCommandError> {
+    remember_places_of_earlier_version(store, database);
     if let Some(saved) = store.load()? {
-        grant_saved_paths(&saved, &access);
+        let granted_before = database.granted_places().unwrap_or_default();
+        restore_saved_paths(&saved, &granted_before, access);
     }
     Ok(())
+}
+
+/// Every start granted the paths a version without granted places saved, so they count as the user's
+/// grants, once: after that, or once this version saved the file, it is not read here again.
+pub fn remember_places_of_earlier_version(store: &AppStateStore, database: &WorkspaceDatabase) {
+    if let Ok(Some(saved)) = store.load_as_an_earlier_version_left_it() {
+        let places = saved_document_paths(&saved).granted_places();
+        if database.remember_granted_places(&places).is_ok() {
+            let _ = store.stop_trusting_the_earlier_state();
+        }
+    }
 }
 
 #[tauri::command]
@@ -64,16 +87,97 @@ fn remove_backups_and_upgrade_copies(
     store: &AppStateStore,
     database: &WorkspaceDatabase,
 ) -> Result<(), AppStateCommandError> {
+    let distrusted = store
+        .stop_trusting_the_earlier_state()
+        .map_err(AppStateCommandError::from);
     let backups_removed = store.remove_backups().map_err(AppStateCommandError::from);
     let copies_removed = database
         .remove_upgrade_copies()
         .map_err(|_| AppStateCommandError::StorageUnavailable);
-    backups_removed.and(copies_removed)
+    distrusted.and(backups_removed).and(copies_removed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::documents::{GrantedPlace, locate_document};
+
+    #[test]
+    fn a_path_this_version_saved_in_the_state_file_is_not_granted_unless_granted_before() {
+        let (data, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let store = AppStateStore::new(data.path());
+        let saved = serde_json::json!({
+            "schemaVersion": 1,
+            "explorerFolders": [{ "displayPath": elsewhere.path() }]
+        });
+        store.save(&saved.to_string()).unwrap();
+        let access = DocumentAccessList::default();
+
+        grant_saved_app_state_paths(&store, &WorkspaceDatabase::new(data.path()), &access).unwrap();
+
+        let folder = locate_document(elsewhere.path()).unwrap();
+        assert!(!access.is_folder_allowed(&folder));
+    }
+
+    #[test]
+    fn the_state_file_an_earlier_version_left_is_granted_again() {
+        let (data, specs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let saved = serde_json::json!({
+            "schemaVersion": 1,
+            "explorerFolders": [{ "displayPath": specs.path() }]
+        });
+        std::fs::write(data.path().join("app-state.json"), saved.to_string()).unwrap();
+        let access = DocumentAccessList::default();
+
+        grant_saved_app_state_paths(
+            &AppStateStore::new(data.path()),
+            &WorkspaceDatabase::new(data.path()),
+            &access,
+        )
+        .unwrap();
+
+        let folder = locate_document(specs.path()).unwrap();
+        assert!(access.is_folder_allowed(&folder));
+    }
+
+    #[test]
+    fn the_earlier_state_is_trusted_once_and_never_after_clear_all_data() {
+        let [once, cleared] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        for data in [&once, &cleared] {
+            std::fs::write(data.path().join("app-state.json"), r#"{"schemaVersion":1}"#).unwrap();
+        }
+        let once_store = AppStateStore::new(once.path());
+        let cleared_store = AppStateStore::new(cleared.path());
+
+        remember_places_of_earlier_version(&once_store, &WorkspaceDatabase::new(once.path()));
+        remove_backups_and_upgrade_copies(&cleared_store, &WorkspaceDatabase::new(cleared.path()))
+            .unwrap();
+
+        assert_eq!(once_store.load_as_an_earlier_version_left_it(), Ok(None));
+        assert_eq!(cleared_store.load_as_an_earlier_version_left_it(), Ok(None));
+    }
+
+    #[test]
+    fn the_folders_of_a_0_8_1_data_folder_count_as_granted_before() {
+        let profile = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tests/fixtures/profiles/0.8.1/app-state.json");
+        let data = tempfile::tempdir().unwrap();
+        std::fs::copy(profile, data.path().join("app-state.json")).unwrap();
+        let database = WorkspaceDatabase::new(data.path());
+
+        remember_places_of_earlier_version(&AppStateStore::new(data.path()), &database);
+
+        let mut places = database.granted_places().unwrap();
+        places.sort_by(|first, second| first.path.cmp(&second.path));
+        let documents = std::path::Path::new(r"C:\Users\tester\Documents");
+        assert_eq!(
+            places,
+            [
+                GrantedPlace::folder(&documents.join("Guides")),
+                GrantedPlace::folder(&documents.join("Projects"))
+            ]
+        );
+    }
 
     #[test]
     fn reports_invalid_or_oversized_state_as_invalid() {

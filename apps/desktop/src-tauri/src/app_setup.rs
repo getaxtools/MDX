@@ -12,7 +12,7 @@ use crate::commands::notes_transfer::{NotesImports, PendingImportSource};
 use crate::commands::protected_lock_requests::LockRequests;
 use crate::commands::protected_notes::ProtectedNotes;
 use crate::commands::spec_project_link::LinkQuestions;
-use crate::documents::DocumentAccessList;
+use crate::documents::{DocumentAccessList, GrantRecorder};
 use crate::live_reload::{
     DOCUMENTS_CHANGED_EVENT, DocumentWatcher, FOLDERS_CHANGED_EVENT, FolderWatcher,
     SPEC_PROJECTS_CHANGED_EVENT, SpecProjectWatcher, WatchedFolder, WatchedSpecTree,
@@ -26,7 +26,9 @@ use crate::open_requests::{
 use crate::protected_clipboard::{ProtectedClipboard, SystemClipboard};
 use crate::protected_idle_lock::ProtectedIdleLock;
 use crate::secrets::device_secret_store;
-use crate::storage::{AppStateStore, PendingWorkspaceExport, WorkspaceDatabase};
+use crate::storage::{
+    AppStateStore, OfferedWorkspaceFiles, PendingWorkspaceExport, WorkspaceDatabase,
+};
 use crate::ui_test_identity::{
     DATA_FOLDER_VARIABLE, DOCUMENTS_FOLDER_VARIABLE, isolated_folder, ui_test_variable,
 };
@@ -40,7 +42,9 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     check_documents_override(app)?;
     let data_folder = data_folder(app)?;
     let store = AppStateStore::new(&data_folder);
+    app.manage(WorkspaceDatabase::new(&data_folder));
     let access = Arc::new(DocumentAccessList::default());
+    access.record_grants_with(grants_remembered_in_the_database(app.handle().clone()));
 
     let arguments: Vec<String> = std::env::args().collect();
     let working_folder = std::env::current_dir().unwrap_or_default();
@@ -50,8 +54,8 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
         StartupWorkspaceFile::new(workspace_file_from_arguments(&arguments, &working_folder));
 
     app.manage(store);
-    app.manage(WorkspaceDatabase::new(&data_folder));
     app.manage(PendingWorkspaceExport::default());
+    app.manage(OfferedWorkspaceFiles::default());
     app.manage(access);
     app.manage(startup_documents);
     app.manage(startup_workspace_file);
@@ -74,6 +78,15 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(WindowWatchSets::<WatchedFolder>::default());
     app.manage(WindowWatchSets::<WatchedSpecTree>::default());
     Ok(())
+}
+
+/// A grant that cannot be stored still works for this session; it is only not restored after a restart.
+fn grants_remembered_in_the_database(app: AppHandle) -> GrantRecorder {
+    GrantRecorder::new(move |place| {
+        if let Some(database) = app.try_state::<WorkspaceDatabase>() {
+            let _ = database.remember_granted_places(std::slice::from_ref(place));
+        }
+    })
 }
 
 fn manage_protected_notes(app: &App, data_folder: &std::path::Path) {

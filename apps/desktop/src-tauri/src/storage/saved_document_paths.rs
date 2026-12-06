@@ -2,10 +2,27 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
+use crate::documents::GrantedPlace;
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SavedDocumentPaths {
     pub documents: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
+}
+
+impl SavedDocumentPaths {
+    /// The places granting these paths grants: each folder, and each document's folder or the document.
+    pub fn granted_places(&self) -> Vec<GrantedPlace> {
+        let documents = self
+            .documents
+            .iter()
+            .map(|document| GrantedPlace::of_document(document));
+        let folders = self
+            .folders
+            .iter()
+            .map(|folder| GrantedPlace::folder(folder));
+        documents.chain(folders).collect()
+    }
 }
 
 pub fn saved_document_paths(state_json: &str) -> SavedDocumentPaths {
@@ -78,6 +95,24 @@ mod tests {
             ]
         );
         assert_eq!(paths.folders, vec![PathBuf::from("C:/specs")]);
+    }
+
+    #[test]
+    fn a_saved_document_stands_for_its_folder_and_a_saved_folder_for_itself() {
+        let state = r#"{
+            "recentFiles": [{ "location": { "displayPath": "C:/docs/b.md" } }],
+            "explorerFolders": [{ "displayPath": "D:/notes" }]
+        }"#;
+
+        let places = saved_document_paths(state).granted_places();
+
+        assert_eq!(
+            places,
+            [
+                GrantedPlace::folder(&PathBuf::from("C:/docs")),
+                GrantedPlace::folder(&PathBuf::from("D:/notes"))
+            ]
+        );
     }
 
     #[test]

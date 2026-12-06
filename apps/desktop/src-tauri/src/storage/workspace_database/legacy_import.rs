@@ -109,7 +109,9 @@ fn count_rows(connection: &Connection, table: &str) -> Result<i64, DatabaseError
 
 pub fn clear_all(connection: &Connection) -> Result<(), DatabaseError> {
     let transaction = connection.unchecked_transaction()?;
-    transaction.execute_batch("DELETE FROM workspaces; DELETE FROM app_values;")?;
+    transaction.execute_batch(
+        "DELETE FROM workspaces; DELETE FROM app_values; DELETE FROM granted_places;",
+    )?;
     transaction.commit()?;
     Ok(())
 }

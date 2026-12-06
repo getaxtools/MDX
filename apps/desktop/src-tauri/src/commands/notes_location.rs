@@ -75,7 +75,7 @@ pub fn prepare_notes_location(
     }
     fs::create_dir_all(&path)?;
     let marker = mark_location(&path, location_id.as_str(), now_ms())?;
-    access.grant_folder(&path)?;
+    grant_claimed_folder(&path, &app, &access)?;
     Ok(PreparedNotesLocation {
         location: locate_document(&path)?,
         is_existing: marker.location_id != location_id.as_str(),
@@ -117,6 +117,29 @@ pub(crate) fn claimable_path(
 fn is_granted_folder(folder: &Path, access: &DocumentAccessList) -> bool {
     access.check_before_io(folder).is_ok()
         && locate_document(folder).is_ok_and(|location| access.is_folder_allowed(&location))
+}
+
+/// Lets the window read a folder it claimed for notes. Only a folder at the default place in Documents
+/// is recorded: any other claimable folder is granted already, and recorded only if the user picked it,
+/// so a folder a link granted for the session never outlives the session.
+pub(crate) fn grant_claimed_folder(
+    folder: &Path,
+    app: &AppHandle,
+    access: &DocumentAccessList,
+) -> Result<(), DocumentError> {
+    grant_claimed_folder_in(folder, documents_folder(app).as_deref(), access)
+}
+
+fn grant_claimed_folder_in(
+    folder: &Path,
+    documents: Option<&Path>,
+    access: &DocumentAccessList,
+) -> Result<(), DocumentError> {
+    if is_default_place(folder, documents) {
+        return access.grant_folder(folder);
+    }
+    access.grant_folder_for_session(&locate_document(folder)?);
+    Ok(())
 }
 
 pub(crate) fn user_folder(app: &AppHandle) -> Option<PathBuf> {
@@ -206,6 +229,50 @@ mod tests {
     use super::*;
 
     const DOCUMENTS: &str = r"C:\Users\Ana\Documents";
+
+    fn recording_access() -> (
+        DocumentAccessList,
+        Arc<std::sync::Mutex<Vec<crate::documents::GrantedPlace>>>,
+    ) {
+        let recorded = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = Arc::clone(&recorded);
+        let access = DocumentAccessList::default();
+        access.record_grants_with(crate::documents::GrantRecorder::new(move |place| {
+            sink.lock().unwrap().push(place.clone());
+        }));
+        (access, recorded)
+    }
+
+    #[test]
+    fn a_folder_a_link_granted_for_the_session_is_claimed_without_being_recorded() {
+        let [documents, finance] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        fs::write(finance.path().join("budget.md"), "#").unwrap();
+        let (access, recorded) = recording_access();
+        let linked = locate_document(&finance.path().join("budget.md")).unwrap();
+        access.grant_document_for_session(&linked);
+        let folder = canonical_folder(finance.path());
+
+        grant_claimed_folder_in(&folder, Some(documents.path()), &access).unwrap();
+
+        assert!(access.is_folder_allowed(&locate_document(&folder).unwrap()));
+        assert!(recorded.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_new_folder_at_the_default_place_is_recorded() {
+        let documents = tempfile::tempdir().unwrap();
+        let documents_path = canonical_folder(documents.path());
+        let notes = documents_path.join(DEFAULT_NOTES_FOLDER_NAME);
+        fs::create_dir(&notes).unwrap();
+        let (access, recorded) = recording_access();
+
+        grant_claimed_folder_in(&notes, Some(&documents_path), &access).unwrap();
+
+        assert_eq!(
+            *recorded.lock().unwrap(),
+            [crate::documents::GrantedPlace::folder(&notes)]
+        );
+    }
 
     #[test]
     fn a_missing_path_reports_not_available_without_creating_it() {
