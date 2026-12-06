@@ -114,7 +114,11 @@ fn linked_location(
 /// one step, so a hop through the app folder never shows in the resolved path. What cannot be followed
 /// safely counts as passing through: an unreadable link, a stream name, anything unexpected past a
 /// folder that cannot be resolved, a hop from one network place to another, or too many or too long
-/// hops.
+/// hops. On a share or mapped drive it also refuses what cannot be told apart before it is resolved,
+/// which could reach a third host ahead of the hop check: a folder whose attributes are denied, and
+/// a reparse point that is no link (a DFS link, or a dedup or sync placeholder). Such a share folder
+/// is refused rather than followed; on this computer none of that is refused, since resolving only
+/// moves the path and the resolved path is checked afterwards.
 fn passes_through_a_notes_app_folder(path: &Path) -> bool {
     passes_through_with(path, resolved_place, is_network_drive)
 }
@@ -154,6 +158,7 @@ fn paths_walked_clear_of_the_app_folder(
         };
         if names_a_stream(&absolute)
             || names_a_notes_app_folder(&absolute)
+            || has_an_opaque_step_on_a_network_place(&absolute, &is_network_drive)
             || lies_in_a_notes_app_folder_on_disk(&absolute, &resolve)
             || strays_past_an_unresolved_folder(&absolute, &resolve)
         {
@@ -176,6 +181,65 @@ fn paths_walked_clear_of_the_app_folder(
         walked.extend(rest.components());
     }
     None
+}
+
+/// A link on a share that cannot be seen, or a reparse point that is no link the walk can read (a
+/// DFS link, say), could lead to a third host as soon as it is resolved, before any hop is checked.
+/// On this computer that only moves the path, which the resolved path is checked for afterwards.
+fn has_an_opaque_step_on_a_network_place(
+    path: &Path,
+    is_network_drive: impl Fn(u8) -> bool,
+) -> bool {
+    if !is_network_path(path, is_network_drive) {
+        return false;
+    }
+    let mut walked = PathBuf::new();
+    for part in path.components() {
+        walked.push(part);
+        if !matches!(part, Component::Normal(_)) {
+            continue;
+        }
+        let read = read_step(&walked);
+        if matches!(read, Ok((true, _))) {
+            return false;
+        }
+        if read
+            .as_ref()
+            .is_err_and(|error| error.kind() == ErrorKind::NotFound)
+        {
+            return false;
+        }
+        if is_opaque(read) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the step is a link, and its file attributes (always 0 away from Windows).
+fn read_step(path: &Path) -> io::Result<(bool, u32)> {
+    let metadata = fs::symlink_metadata(path)?;
+    Ok((metadata.is_symlink(), attributes_of(&metadata)))
+}
+
+#[cfg(windows)]
+fn attributes_of(metadata: &fs::Metadata) -> u32 {
+    std::os::windows::fs::MetadataExt::file_attributes(metadata)
+}
+
+#[cfg(not(windows))]
+fn attributes_of(_: &fs::Metadata) -> u32 {
+    0
+}
+
+/// A step the walk cannot tell what it is: its attributes cannot be read, or it is a reparse point
+/// that is not a link (links are followed hop by hop instead).
+fn is_opaque(read: io::Result<(bool, u32)>) -> bool {
+    const REPARSE_POINT: u32 = 0x400;
+    match read {
+        Err(error) => error.kind() != ErrorKind::NotFound,
+        Ok((is_link, attributes)) => !is_link && attributes & REPARSE_POINT != 0,
+    }
 }
 
 /// A stream name on a link opens the link itself, which would hide it from the walk. Only Windows
@@ -1039,6 +1103,43 @@ mod tests {
     }
 
     #[test]
+    fn a_step_is_opaque_when_unreadable_or_a_reparse_point_that_is_no_link() {
+        let denied = || Err(io::Error::from(ErrorKind::PermissionDenied));
+
+        assert!(is_opaque(denied()));
+        assert!(!is_opaque(Err(io::Error::from(ErrorKind::NotFound))));
+        assert!(is_opaque(Ok((false, 0x400 | 0x20))));
+        assert!(!is_opaque(Ok((true, 0x400))));
+        assert!(!is_opaque(Ok((false, 0x20))));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_link_that_cannot_be_seen_on_a_share_is_never_resolved_through() {
+        let (folder, _, _) = folder_with_documents();
+        let outside = tempfile::tempdir().unwrap();
+        let parent = folder.path().join("guide").join("parent");
+        fs::create_dir(&parent).unwrap();
+        let hidden = parent.join("hidden");
+        crate::spec_projects::test_support::link_folder(&hidden, outside.path());
+        let _denials = deny_in_turn((&hidden, "RA"), (&parent, "RD"));
+        if fs::symlink_metadata(&hidden).is_ok() {
+            eprintln!("skipped: this account sees links it was denied");
+            return;
+        }
+        let asked = RefCell::new(Vec::new());
+
+        let is_refused = passes_through_with(&hidden.join("kept.md"), recording(&asked), |_| true);
+
+        assert!(is_refused);
+        let asked = asked.into_inner();
+        assert!(
+            !asked.iter().any(|step| step.starts_with(&hidden)),
+            "{asked:?}"
+        );
+    }
+
+    #[test]
     fn a_root_is_never_left_to_the_walk_even_when_it_looks_like_a_link() {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path().ancestors().last().unwrap();
@@ -1365,5 +1466,24 @@ mod tests {
             linked_path(document, "notes.md"),
             Some(PathBuf::from(r"C:\docs\notes.md"))
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_step_reports_the_real_attributes_of_a_folder_a_file_and_a_folder_link() {
+        const DIRECTORY: u32 = 0x10;
+        const REPARSE_POINT: u32 = 0x400;
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.md");
+        fs::write(&file, "# A").unwrap();
+        let shortcut = folder.path().join("shortcut");
+        crate::spec_projects::test_support::link_folder(&shortcut, folder.path());
+
+        let (is_link, attributes) = read_step(folder.path()).unwrap();
+        assert!(!is_link && attributes & DIRECTORY != 0 && attributes & REPARSE_POINT == 0);
+        let (is_link, attributes) = read_step(&file).unwrap();
+        assert!(!is_link && attributes & (DIRECTORY | REPARSE_POINT) == 0 && attributes != 0);
+        let (is_link, attributes) = read_step(&shortcut).unwrap();
+        assert!(is_link && attributes & REPARSE_POINT != 0);
     }
 }
