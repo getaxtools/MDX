@@ -5,6 +5,7 @@ export interface DocumentLocation {
 }
 
 const UNTITLED_KEY_PREFIX = 'untitled:';
+const WEB_KEY_PREFIX = 'https://';
 const VIEW_KEY_PREFIX = 'view:';
 const PROTECTED_NOTE_KEY_PREFIX = 'protected:';
 
@@ -19,6 +20,11 @@ export function untitledLocation(number: number, fileName: string): DocumentLoca
 
 export function isUntitledLocation(location: DocumentLocation): boolean {
   return location.canonicalKey.startsWith(UNTITLED_KEY_PREFIX);
+}
+
+/** A document fetched from a web address, whose key is that address. */
+export function isRemoteLocation(location: DocumentLocation): boolean {
+  return location.canonicalKey.startsWith(WEB_KEY_PREFIX);
 }
 
 /**
@@ -67,8 +73,13 @@ export function protectedNoteIdOf(location: DocumentLocation, locationKey: strin
 
 /**
  * Whether a tab shows a plain file on disk, rather than a document not saved yet, a view of the app
- * or a protected note.
+ * a protected note or a web document.
  */
 export function hasFile(location: DocumentLocation): boolean {
-  return !isUntitledLocation(location) && !isViewLocation(location) && !isProtectedNoteLocation(location);
+  return (
+    !isUntitledLocation(location) &&
+    !isViewLocation(location) &&
+    !isProtectedNoteLocation(location) &&
+    !isRemoteLocation(location)
+  );
 }

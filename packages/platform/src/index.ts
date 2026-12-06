@@ -20,6 +20,7 @@ export type {
 export {
   isSameDocument,
   hasFile,
+  isRemoteLocation,
   isUntitledLocation,
   isViewLocation,
   isProtectedNoteLocation,

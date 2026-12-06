@@ -446,6 +446,9 @@ export {
   protectedAttachmentPath,
 } from './protected-notes/protectedAttachments';
 export { searchProtectedNotes } from './protected-notes/searchProtectedNotes';
+export { canonicalWebKey } from './remote-documents/canonicalWebKey';
+export { readmeCandidates } from './remote-documents/readmeCandidates';
+export { toPageAddress, toRawAddress } from './remote-documents/hostRewrites';
 export {
   MAX_WEB_ADDRESS_LENGTH,
   parseWebAddress,
@@ -453,5 +456,3 @@ export {
   type WebAddressRefusal,
   type WebAddressResult,
 } from './remote-documents/parseWebAddress';
-export { readmeCandidates } from './remote-documents/readmeCandidates';
-export { toPageAddress, toRawAddress } from './remote-documents/hostRewrites';
