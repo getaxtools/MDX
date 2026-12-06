@@ -1,27 +1,19 @@
-import { rmSync, writeFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MainWindowPage } from '../../pages/MainWindowPage';
-import { DesktopApp } from '../../support/DesktopApp';
-import { TestWorkspace } from '../../support/TestWorkspace';
+import { afterEach, describe, expect, it } from 'vitest';
+import { WebMainWindowPage } from '../../pages/WebMainWindowPage';
+import { WebApp } from '../../support/WebApp';
 
 const DOCUMENTS = ['getting-started.md', 'release-notes.md', 'math.md'];
 
 describe('managing tabs', () => {
-  let workspace: TestWorkspace;
-  let app: DesktopApp | undefined;
-
-  beforeEach(() => {
-    workspace = TestWorkspace.create();
-  });
+  let app: WebApp;
 
   afterEach(async () => {
-    await app?.quit();
-    workspace.remove();
+    await app.quit();
   });
 
   async function openDocuments() {
-    app = await DesktopApp.launch({ workspace, documentFileNames: DOCUMENTS });
-    const mainWindow = new MainWindowPage(app.browser);
+    app = await WebApp.launch({ documentFileNames: DOCUMENTS });
+    const mainWindow = new WebMainWindowPage(app.page);
     await mainWindow.waitForTabs(DOCUMENTS);
     return mainWindow;
   }
@@ -65,7 +57,8 @@ describe('managing tabs', () => {
   it('marks a tab whose file was deleted by another program', async () => {
     const mainWindow = await openDocuments();
 
-    rmSync(workspace.documentPath('release-notes.md'));
+    await app.deleteDocument('release-notes.md');
+    await app.reportChange('release-notes.md');
 
     await mainWindow.waitForTabs(['getting-started.md', 'release-notes.md (file not found)', 'math.md']);
   });
@@ -75,21 +68,22 @@ describe('managing tabs', () => {
       { length: 200 },
       (_, index) => `Paragraph ${String(index + 1)} of a long document.\n`,
     );
-    writeFileSync(workspace.documentPath('long.md'), `# Long\n\n${lines.join('\n')}`);
-    app = await DesktopApp.launch({ workspace, documentFileNames: ['long.md'] });
-    const firstRun = new MainWindowPage(app.browser);
-    await firstRun.documentHeading();
+    app = await WebApp.launch({ writtenDocuments: { 'long.md': `# Long\n\n${lines.join('\n')}` } });
+    const firstRun = new WebMainWindowPage(app.page);
+    await firstRun.waitForDocumentHeading('Long');
     await firstRun.scrollDocumentTo(0.5);
-    await app.browser.waitUntil(() => (workspace.savedScrollRatioOf('long.md') ?? 0) > 0.4);
-    await app.quit();
+    await expect
+      .poll(
+        async () =>
+          (await app.savedState())?.tabs.tabs.find((tab) => tab.location.fileName === 'long.md')
+            ?.scrollRatio ?? 0,
+      )
+      .toBeGreaterThan(0.4);
 
-    app = await DesktopApp.launch({ workspace });
-    const secondRun = new MainWindowPage(app.browser);
-    await secondRun.documentHeading();
+    app = await app.restart();
+    const secondRun = new WebMainWindowPage(app.page);
+    await secondRun.waitForDocumentHeading('Long');
 
-    await app.browser.waitUntil(async () => (await secondRun.documentScrollTop()) > 0, {
-      timeoutMsg: 'The document opened at the top',
-    });
-    expect(await secondRun.documentScrollTop()).toBeGreaterThan(0);
+    await expect.poll(() => secondRun.documentScrollTop()).toBeGreaterThan(0);
   });
 });

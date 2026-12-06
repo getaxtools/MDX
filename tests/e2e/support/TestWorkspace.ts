@@ -227,11 +227,6 @@ export class TestWorkspace {
     return this.readSavedState()?.tabs.tabs.map((tab) => tab.location.fileName);
   }
 
-  savedActiveTabFileName(): string | undefined {
-    const tabs = this.readSavedState()?.tabs;
-    return tabs?.tabs.find((tab) => tab.location.canonicalKey === tabs.activeKey)?.location.fileName;
-  }
-
   savedFavouriteFileNames(): string[] | undefined {
     return this.readSavedState()?.favourites.map((favourite) => favourite.location.fileName);
   }

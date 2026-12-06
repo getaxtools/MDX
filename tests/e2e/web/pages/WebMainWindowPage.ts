@@ -27,6 +27,19 @@ export class WebMainWindowPage {
     await this.page.getByRole('tab', { name: fileName }).click();
   }
 
+  tab(fileName: string): Locator {
+    return this.page.getByRole('tab').filter({ hasText: fileName });
+  }
+
+  async openContextMenuOn(element: Locator): Promise<void> {
+    await element.click({ button: 'right' });
+  }
+
+  async chooseMenuItem(labelKey: MessageKey, values?: Record<string, string>): Promise<void> {
+    const label = translator.translate(labelKey, values);
+    await this.page.getByRole('menu').getByRole('menuitem', { name: label }).click();
+  }
+
   async closeTab(fileName: string): Promise<void> {
     await this.page
       .getByRole('tablist')
@@ -67,6 +80,10 @@ export class WebMainWindowPage {
 
   async waitForRenderedElement(elementSelector: string): Promise<void> {
     await this.renderedElements(elementSelector).first().waitFor({ state: 'attached' });
+  }
+
+  async emptyStateText(): Promise<string> {
+    return this.page.locator('main p').first().innerText();
   }
 
   async waitForEmptyState(): Promise<void> {
@@ -256,6 +273,16 @@ export class WebMainWindowPage {
 
   async waitForCurrentOutlineHeading(text: string): Promise<void> {
     await expect.poll(() => this.outline().locator('button[aria-current="location"]').innerText()).toBe(text);
+  }
+
+  /** Scrolls the document view to a place from 0 (top) to 1 (end). */
+  async scrollDocumentTo(scrollRatio: number): Promise<void> {
+    await this.page.evaluate((ratio) => {
+      const area = document.querySelector('main');
+      if (!area) return;
+      area.scrollTop = ratio * (area.scrollHeight - area.clientHeight);
+      area.dispatchEvent(new Event('scroll'));
+    }, scrollRatio);
   }
 
   async documentScrollTop(): Promise<number> {
