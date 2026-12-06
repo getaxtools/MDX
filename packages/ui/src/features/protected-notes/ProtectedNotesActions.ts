@@ -355,6 +355,7 @@ export class ProtectedNotesActions {
     this.pictureUrls.forget();
     this.setUpProblem = undefined;
     this.unlockProblem = undefined;
+    if (this.isAskingToLock) this.dependencies.showNotice('protectedNotes.lock.leftUnlocked');
     this.isAskingToLock = false;
     this.wrongPasswordsInARow = 0;
     this.moves.forget();

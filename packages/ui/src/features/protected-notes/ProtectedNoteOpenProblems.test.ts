@@ -450,7 +450,7 @@ describe('an answer that arrives after another workspace is shown', () => {
     expect(viewer.snapshot().protectedNotes?.isAskingToLock).toBeUndefined();
   });
 
-  it('drops a lock question already asked about the section that is left', async () => {
+  it('drops a lock question already asked about the section that is left, and says it stays unlocked', async () => {
     const viewer = await startUnlockedWithBankDetails();
     vi.spyOn(viewer.protectedNotes, 'saveBeforeLock').mockResolvedValueOnce(false);
     await viewer.controller.execute({ kind: 'lockProtectedNotes' });
@@ -459,6 +459,7 @@ describe('an answer that arrives after another workspace is shown', () => {
     await showTravel(viewer);
 
     expect(viewer.snapshot().protectedNotes?.isAskingToLock).toBeUndefined();
+    expect(viewer.snapshot().notice).toContain('so they stay unlocked');
   });
 
   it.each(['an unlock that failed', 'a folder warning'])(
