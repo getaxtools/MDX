@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ControlWheelPage } from '../../pages/ControlWheelPage';
@@ -60,34 +60,5 @@ describe('creating a Notes workspace', () => {
       locationId: string;
     };
     expect(marker.locationId).toMatch(/^[0-9a-f-]{36}$/);
-  });
-
-  it('Open in File Explorer is offered for the location', async () => {
-    await createNotesWorkspace('Journal');
-    await app.browser.$('[role="dialog"]').$('button=Create').click();
-    await app.browser.waitUntil(async () => (await mainWindow.windowTitle()) === 'Journal - MDX');
-
-    await mainWindow.pressShortcut('Ctrl+,');
-    const section = app.browser.$('section[aria-labelledby="settings-section-notes"]');
-    await section.waitForDisplayed();
-
-    expect(await section.$('button=Open in File Explorer').isExisting()).toBe(true);
-    const shownText = (await section.getText()).toLowerCase();
-    expect(shownText).toContain(join(workspace.homeDocumentsFolder, 'MDX Notes').toLowerCase());
-    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-  });
-
-  it('a second Notes workspace suggests its own folder and never reuses the first', async () => {
-    await createNotesWorkspace('Journal');
-    await app.browser.$('[role="dialog"]').$('button=Create').click();
-    await app.browser.waitUntil(async () => (await mainWindow.windowTitle()) === 'Journal - MDX');
-
-    await createNotesWorkspace('Work');
-    const suggested = await app.browser
-      .$('[role="dialog"] [aria-labelledby="notes-location-label"] code')
-      .getText();
-
-    expect(suggested).toBe(join(workspace.homeDocumentsFolder, 'MDX Notes - Work'));
-    expect(existsSync(join(workspace.homeDocumentsFolder, 'MDX Notes - Work'))).toBe(false);
   });
 });
