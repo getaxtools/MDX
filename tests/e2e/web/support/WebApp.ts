@@ -111,6 +111,7 @@ export interface SavedAppState {
   };
   readonly favourites: readonly { readonly location: SavedLocation }[];
   readonly workspaceKinds?: { readonly enabledKindIds: readonly string[]; readonly activeKindId: string };
+  readonly injectionIgnoreEntries?: readonly unknown[];
   readonly shortcutOverrides?: Readonly<Record<string, readonly string[]>>;
   readonly view?: {
     readonly wheelDock?: string;

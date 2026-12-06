@@ -13,6 +13,27 @@ export class WebPromptInjectionPanelPage {
     return this.mainWindow.page.locator('section[aria-labelledby="prompt-injection-heading"]');
   }
 
+  /** The status bar badge; it exists only once the shown document has been checked. */
+  badge(): Locator {
+    return this.mainWindow.page.locator('footer .injection-badge');
+  }
+
+  async badgeName(): Promise<string> {
+    return (await this.badge().getAttribute('aria-label')) ?? '';
+  }
+
+  async ignoreFinding(ruleTitle: string, line: number): Promise<void> {
+    const name = translator.translate('promptInjection.finding.ignoreLabel', { rule: ruleTitle, line });
+    await this.panel()
+      .locator(`button[aria-label="${name}"]`)
+      .evaluate((button: HTMLElement) => button.click());
+  }
+
+  async waitForIgnoredCount(count: number): Promise<void> {
+    const text = translator.translate('promptInjection.panel.ignoredCount', { count });
+    await this.panel().locator('span', { hasText: text }).waitFor();
+  }
+
   async runCheckFromCommandPalette(): Promise<void> {
     await this.mainWindow.runCommandFromPalette(translator.translate('promptInjection.command.check'));
     await this.panel().waitFor();

@@ -47,7 +47,6 @@ interface SavedAppState {
     readonly panelWidths?: Readonly<Record<string, number>>;
     readonly isShowingHiddenCharacters?: boolean;
   };
-  readonly injectionIgnoreEntries?: readonly unknown[];
 }
 
 export class TestWorkspace {
@@ -173,10 +172,6 @@ export class TestWorkspace {
 
   isShowingHiddenCharactersInSavedState(): boolean {
     return this.readSavedState()?.view?.isShowingHiddenCharacters === true;
-  }
-
-  savedIgnoreEntryCount(): number {
-    return this.readSavedState()?.injectionIgnoreEntries?.length ?? 0;
   }
 
   savedPanelWidthOf(panel: string): number | undefined {
