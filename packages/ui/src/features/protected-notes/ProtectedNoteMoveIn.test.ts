@@ -80,6 +80,8 @@ async function startWithPlainNote() {
   return { controller, protectedNotes, session, snapshot, translator };
 }
 
+type ViewerWithPlainNote = Awaited<ReturnType<typeof startWithPlainNote>>;
+
 /** Holds the next move until the returned call lets the real one run, or fails it. */
 function holdTheMove(protectedNotes: InMemoryProtectedNotes) {
   const moveIn = protectedNotes.moveIn.bind(protectedNotes);
@@ -828,5 +830,52 @@ describe('a copy warning another notice takes the place of', () => {
     controller.dismissNotice();
 
     expect(snapshot().notice).toBeUndefined();
+  });
+});
+
+describe('a lock this window learns of from a read, before it is announced', () => {
+  /** Locks the section the way only the next read shows, then causes that read. */
+  async function readLearnsOfALock({ controller, protectedNotes }: ViewerWithPlainNote) {
+    vi.spyOn(protectedNotes, 'status').mockResolvedValue({
+      isSetUp: true,
+      isUnlocked: false,
+      canUnlockOnThisPc: false,
+      isReencrypting: false,
+    });
+    await controller.execute({ kind: 'forgetProtectedOnThisPc' });
+  }
+
+  it('names nothing in a plain copy warning another notice hid', async () => {
+    const viewer = await moveLeavingThePlainFile();
+    const { controller, snapshot } = viewer;
+    await (
+      await startMove(controller)
+    ).moving;
+    controller.showNotice('protectedNotes.search.failed');
+    await readLearnsOfALock(viewer);
+    expect(snapshot().protectedNotes?.state).toBe('locked');
+
+    controller.dismissNotice();
+
+    expect(snapshot().notice).toBe(PLAIN_COPY_LEFT);
+  });
+
+  it('names nothing when a move then ends and leaves the plain file', async () => {
+    const viewer = await startWithPlainNote();
+    const { controller, protectedNotes, snapshot } = viewer;
+    let finish: () => void = () => undefined;
+    const moveIn = vi
+      .spyOn(protectedNotes, 'moveIn')
+      .mockImplementation(
+        () => new Promise((resolve) => (finish = () => resolve({ noteId: 'n1', isPlainCopyKept: true }))),
+      );
+    const { moving } = await startMove(controller);
+    await vi.waitFor(() => expect(moveIn).toHaveBeenCalled());
+    await readLearnsOfALock(viewer);
+
+    finish();
+    await moving;
+
+    expect(snapshot().notice).toBe(PLAIN_COPY_LEFT);
   });
 });

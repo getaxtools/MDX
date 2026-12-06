@@ -377,14 +377,21 @@ export class ProtectedNotesActions {
       const status = await this.dependencies.protectedNotes.status(section.path);
       const notes = status.isUnlocked ? await this.listNotes(section) : [];
       if (isOutdated()) return;
-      this.status = this.statusToShow(section, status);
-      this.showListing(this.status.isUnlocked ? notes : []);
+      const shownStatus = this.statusToShow(section, status);
+      this.showStatus(shownStatus);
+      this.showListing(shownStatus.isUnlocked ? notes : []);
       if (!status.isUnlocked) this.folderWarnings.delete(section.key);
     } catch {
       if (!isOutdated() && this.status === undefined) this.section = undefined;
     } finally {
       if (this.pendingRead === read) this.pendingRead = undefined;
     }
+  }
+
+  /** A read may learn of a lock before it is announced, and by then nothing may be named. */
+  private showStatus(status: ProtectedStatus): void {
+    if (this.status?.isUnlocked === true && !status.isUnlocked) this.leaveContent();
+    this.status = status;
   }
 
   /** A folder warning may come with an unlock's answer, so until then its section counts as locked. */

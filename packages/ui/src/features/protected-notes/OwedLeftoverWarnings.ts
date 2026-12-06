@@ -52,9 +52,9 @@ export class OwedLeftoverWarnings {
   }
 
   forgetNames(): void {
-    const named = this.warnings;
+    const owed = this.warnings;
     this.warnings = [];
-    for (const { key } of named) this.noteShown({ key: namelessLeftoverOf(key) ?? key });
+    for (const { key } of owed) this.noteShown({ key: namelessLeftoverOf(key) ?? key });
   }
 }
 
