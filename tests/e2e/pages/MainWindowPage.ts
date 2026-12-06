@@ -73,6 +73,41 @@ export class MainWindowPage {
     }, data);
   }
 
+  /** Pastes a picture into the source editor the way the clipboard hands a copied picture to it. */
+  async pastePictureIntoEditor(pictureBytes: readonly number[]): Promise<void> {
+    await this.browser.execute((bytes) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([new Uint8Array(bytes)], 'image.png', { type: 'image/png' }));
+      const editor = document.querySelector('[role="textbox"][aria-label^="Source of"]');
+      editor?.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }),
+      );
+    }, pictureBytes);
+  }
+
+  /** The text of the source editor. */
+  async editorText(): Promise<string> {
+    return this.browser.$('[role="textbox"][aria-label^="Source of"]').getText();
+  }
+
+  /** Waits until the shown document has a picture that loaded, and gives the address it loaded from. */
+  async loadedPictureAddress(): Promise<string> {
+    let address = '';
+    await this.browser.waitUntil(
+      async () => {
+        address = await this.browser.execute(() => {
+          const picture = document.querySelector('main article img');
+          const isLoaded =
+            picture instanceof HTMLImageElement && picture.complete && picture.naturalWidth > 0;
+          return isLoaded ? picture.src : '';
+        });
+        return address !== '';
+      },
+      { timeoutMsg: 'The document never showed a loaded picture' },
+    );
+    return address;
+  }
+
   /** Types into the focused text field the way an input method inserts text. */
   async typeInFocusedField(text: string): Promise<void> {
     await this.browser.execute((typedText) => {
