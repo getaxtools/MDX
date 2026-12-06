@@ -116,38 +116,66 @@ fn linked_location(
 /// folder that cannot be resolved, a hop from one network place to another, or too many or too long
 /// hops.
 fn passes_through_a_notes_app_folder(path: &Path) -> bool {
+    passes_through_with(path, resolved_place, is_network_drive)
+}
+
+fn passes_through_with(
+    path: &Path,
+    resolve: impl Fn(&Path) -> io::Result<PathBuf>,
+    is_network_drive: impl Fn(u8) -> bool,
+) -> bool {
+    let Some(walked_paths) = paths_walked_clear_of_the_app_folder(path, &resolve, is_network_drive)
+    else {
+        return true;
+    };
+    // Windows can read a link target more literally than the walk does, so it resolves every walked
+    // path too, after the walk. Only hops that both read alike are sure to be checked before that.
+    walked_paths
+        .iter()
+        .any(|walked| lies_in_a_notes_app_folder_once_resolved(walked, &resolve))
+}
+
+/// Every path the walk visited, or nothing when the walk refused one of them.
+fn paths_walked_clear_of_the_app_folder(
+    path: &Path,
+    resolve: impl Fn(&Path) -> io::Result<PathBuf>,
+    is_network_drive: impl Fn(u8) -> bool,
+) -> Option<Vec<PathBuf>> {
     let mut walked = path.to_path_buf();
+    let mut walked_paths = Vec::new();
     let mut followed_length = 0;
     for _ in 0..=MAX_LINK_HOPS {
         followed_length += walked.as_os_str().len();
         if followed_length > MAX_FOLLOWED_PATH_LENGTH {
-            return true;
+            return None;
         }
         let Ok(absolute) = std::path::absolute(dunce::simplified(&walked)) else {
-            return true;
+            return None;
         };
         if names_a_stream(&absolute)
             || names_a_notes_app_folder(&absolute)
-            || lies_in_a_notes_app_folder_on_disk(&absolute)
-            || strays_past_an_unresolved_folder(&absolute, resolved_place)
+            || lies_in_a_notes_app_folder_on_disk(&absolute, &resolve)
+            || strays_past_an_unresolved_folder(&absolute, &resolve)
         {
-            return true;
+            return None;
         }
-        let Some((link, rest)) = first_link_on_the_way(&absolute) else {
-            return false;
+        let next_link = first_link_on_the_way(&absolute);
+        walked_paths.push(absolute);
+        let Some((link, rest)) = next_link else {
+            return Some(walked_paths);
         };
         let Ok(link_target) = fs::read_link(&link) else {
-            return true;
+            return None;
         };
         if leads_where_the_app_folder_beside_it_leads(&link, &link_target)
-            || is_hop_between_network_places(&link, &link_target, is_network_drive)
+            || is_hop_between_network_places(&link, &link_target, &is_network_drive)
         {
-            return true;
+            return None;
         }
         walked = link.parent().unwrap_or(&link).join(link_target);
         walked.extend(rest.components());
     }
-    true
+    None
 }
 
 /// A stream name on a link opens the link itself, which would hide it from the walk. Only Windows
@@ -194,13 +222,38 @@ fn is_volume_name(name: &str) -> bool {
 
 /// Whether any folder of the path that exists is, once resolved on disk, inside a notes location's
 /// app folder, so a missing file or a file or folder link there is refused like any other file.
-/// Folders are read from the root down and no further than the first one that cannot be resolved.
-fn lies_in_a_notes_app_folder_on_disk(path: &Path) -> bool {
-    let folders: Vec<&Path> = path.ancestors().skip(1).collect();
+/// Folders are read from the root down and no further than the first link that can be seen, which
+/// is left to the walk, or the first folder that cannot be resolved.
+fn lies_in_a_notes_app_folder_on_disk(
+    path: &Path,
+    resolve: impl Fn(&Path) -> io::Result<PathBuf>,
+) -> bool {
+    let folders = folders_from_the_root(path)
+        .into_iter()
+        .take_while(|folder| !is_left_to_the_walk(folder, is_link));
+    leads_into_a_notes_app_folder(folders, resolve)
+}
+
+fn lies_in_a_notes_app_folder_once_resolved(
+    path: &Path,
+    resolve: impl Fn(&Path) -> io::Result<PathBuf>,
+) -> bool {
+    leads_into_a_notes_app_folder(folders_from_the_root(path), resolve)
+}
+
+fn folders_from_the_root(path: &Path) -> Vec<&Path> {
+    let mut folders: Vec<&Path> = path.ancestors().skip(1).collect();
+    folders.reverse();
+    folders
+}
+
+fn leads_into_a_notes_app_folder<'a>(
+    folders: impl IntoIterator<Item = &'a Path>,
+    resolve: impl Fn(&Path) -> io::Result<PathBuf>,
+) -> bool {
     folders
         .into_iter()
-        .rev()
-        .map_while(|folder| dunce::canonicalize(folder).ok())
+        .map_while(|folder| resolve(folder).ok())
         .any(|folder| names_a_notes_app_folder(&folder))
 }
 
@@ -349,6 +402,7 @@ fn is_safe_address_character(character: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::fs;
 
     use super::*;
@@ -889,15 +943,99 @@ mod tests {
         crate::spec_projects::test_support::link_folder(&shortcut, &folder.path().join("target"));
 
         for path in [shortcut.clone(), shortcut.join("kept.md")] {
-            let asked = std::cell::RefCell::new(Vec::new());
-            let strays = strays_past_an_unresolved_folder(&path, |step| {
-                asked.borrow_mut().push(step.to_path_buf());
-                resolved_place(step)
-            });
+            let asked = RefCell::new(Vec::new());
+            let lies_inside = lies_in_a_notes_app_folder_on_disk(&path, recording(&asked));
+            let strays = strays_past_an_unresolved_folder(&path, recording(&asked));
 
+            assert!(!lies_inside);
             assert!(!strays);
             assert!(!asked.into_inner().iter().any(|step| is_link(step)));
         }
+    }
+
+    /// Resolves like the disk does and notes every path it was asked about.
+    fn recording(asked: &RefCell<Vec<PathBuf>>) -> impl Fn(&Path) -> io::Result<PathBuf> {
+        |step| {
+            asked.borrow_mut().push(step.to_path_buf());
+            resolved_place(step)
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_refused_hop_between_network_places_is_never_resolved_through() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir_all(folder.path().join("target").join("deep")).unwrap();
+        let shortcut = folder.path().join("shortcut");
+        crate::spec_projects::test_support::link_folder(&shortcut, &folder.path().join("target"));
+        let asked = RefCell::new(Vec::new());
+
+        let is_refused = passes_through_with(
+            &shortcut.join("deep").join("kept.md"),
+            recording(&asked),
+            |_| true,
+        );
+
+        assert!(is_refused);
+        let asked = asked.into_inner();
+        assert!(!asked.is_empty());
+        assert!(
+            !asked.iter().any(|step| step.starts_with(&shortcut)),
+            "{asked:?}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_missing_file_where_windows_reads_a_link_target_more_literally_than_the_walk() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        let guide = folder.path().join("guide");
+        crate::spec_projects::test_support::link_folder(&guide.join("hop"), &trash);
+        // Only a verbatim path can name something with a trailing dot.
+        let verbatim = fs::canonicalize(&guide).unwrap();
+        fs::rename(verbatim.join("hop"), verbatim.join("hop.")).unwrap();
+        // Windows makes relative links only with developer mode or administrator rights.
+        if std::os::windows::fs::symlink_dir("hop.", guide.join("shortcut")).is_err() {
+            eprintln!("skipped: this account cannot make folder links");
+            return;
+        }
+
+        assert_eq!(
+            inspected_link(&intro, "shortcut/missing.md", &access),
+            Err(DocumentError::AccessDenied)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_link_whose_later_hop_windows_reads_into_the_notes_app_folder() {
+        let (folder, intro, access) = folder_with_documents();
+        let trash = folder.path().join(".mdx-notes").join("trash");
+        fs::create_dir_all(&trash).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("kept.md"), "# Kept").unwrap();
+        crate::spec_projects::test_support::link_folder(&trash.join("out"), outside.path());
+        let guide = folder.path().join("guide");
+        crate::spec_projects::test_support::link_folder(&guide.join("hop"), &trash);
+        // Only a verbatim path can name something with a trailing dot.
+        let verbatim = fs::canonicalize(&guide).unwrap();
+        fs::rename(verbatim.join("hop"), verbatim.join("hop.")).unwrap();
+        // Windows makes relative links only with developer mode or administrator rights.
+        if std::os::windows::fs::symlink_dir("hop.", guide.join("m")).is_err() {
+            eprintln!("skipped: this account cannot make folder links");
+            return;
+        }
+        crate::spec_projects::test_support::link_folder(
+            &guide.join("a"),
+            &guide.join("m").join("out"),
+        );
+
+        assert_eq!(
+            inspected_link(&intro, "a/kept.md", &access),
+            Err(DocumentError::AccessDenied)
+        );
     }
 
     #[test]
