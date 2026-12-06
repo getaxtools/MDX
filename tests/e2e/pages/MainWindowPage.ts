@@ -428,24 +428,6 @@ export class MainWindowPage {
     await this.browser.$(`.//li[@role="option"][contains(normalize-space(.), "${name}")]`).waitForExist();
   }
 
-  async focusExplorerFolder(name: string): Promise<void> {
-    const folder = await this.explorerFolderButton(name);
-    await this.browser.execute((row) => {
-      row.focus();
-    }, folder);
-  }
-
-  async focusedTreeItemName(): Promise<string> {
-    return this.browser.execute(() => document.activeElement?.textContent.trim() ?? '');
-  }
-
-  async waitForSelectedExplorerEntry(expectedName: string): Promise<void> {
-    const section = await this.sidebarSection('explorer.folders.title');
-    await section
-      .$(`.//div[@role="treeitem"][@aria-selected="true"][contains(normalize-space(.), "${expectedName}")]`)
-      .waitForExist();
-  }
-
   async recentFileNames(): Promise<string[]> {
     return this.sidebarEntryNames('recentFiles.title');
   }

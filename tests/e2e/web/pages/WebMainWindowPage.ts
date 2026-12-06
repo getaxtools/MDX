@@ -171,6 +171,24 @@ export class WebMainWindowPage {
     await expect.poll(async () => trimmed(await entries.allInnerTexts())).toEqual(expectedNames);
   }
 
+  async focusExplorerFolder(name: string): Promise<void> {
+    await this.treeItem('explorer.folders.title', name).first().focus();
+  }
+
+  async focusedTreeItemName(): Promise<string> {
+    return this.page.evaluate(() => document.activeElement?.textContent.trim() ?? '');
+  }
+
+  selectedExplorerEntry(name: string): Locator {
+    return this.sidebarSection('explorer.folders.title')
+      .locator('div[role="treeitem"][aria-selected="true"]', { hasText: name })
+      .first();
+  }
+
+  async waitForSelectedExplorerEntry(name: string): Promise<void> {
+    await this.selectedExplorerEntry(name).waitFor();
+  }
+
   async toggleExplorerSection(titleKey: MessageKey): Promise<void> {
     await this.sidebarSection(titleKey).locator('h2 button').click();
   }
