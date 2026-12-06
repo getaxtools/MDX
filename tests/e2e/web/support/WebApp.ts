@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { inject } from 'vitest';
-import type { ClipboardContents, HarnessSeed } from '../harness/HarnessSeed';
+import {
+  DEFAULT_NOTES_FOLDER,
+  type ClipboardContents,
+  type HarnessSeed,
+  type ProtectedSectionStatus,
+  type SeededProtectedSection,
+} from '../harness/HarnessSeed';
 
 const FIXTURE_DOCUMENTS_FOLDER = join(import.meta.dirname, '..', '..', '..', 'fixtures', 'documents');
 /** What the documents folder lists, in the order the Explorer shows it. */
@@ -60,6 +66,14 @@ export interface WebLaunchOptions {
   readonly forcedColors?: 'active' | 'none';
   readonly reducedMotion?: 'reduce' | 'no-preference';
   readonly colorScheme?: 'light' | 'dark';
+  /** Starts with the first Notes workspace's protected section set up, as an earlier session left it. */
+  readonly protectedSection?: {
+    readonly password: string;
+    readonly notes?: readonly { readonly title: string; readonly text: string }[];
+    /** Whether the section is unlocked at start; it starts locked by default. */
+    readonly isUnlocked?: boolean;
+    readonly isRememberedOnThisPc?: boolean;
+  };
   /** Starts with the page's clock under the test's control; `advanceTime` moves it on. */
   readonly fakeClock?: { readonly startsAt?: Date };
 }
@@ -174,6 +188,13 @@ export class WebApp {
     if (!remembered) throw new Error('The page has no harness to restart from');
     await this.quit();
     return WebApp.open(this.started.options, withStartupDocuments(remembered, startWith));
+  }
+
+  /** What the first Notes workspace's protected section is now: set up or not, locked or not. */
+  async protectedSectionStatus(): Promise<ProtectedSectionStatus> {
+    const status = await this.page.evaluate(() => window.mdxHarness?.protectedSectionStatus());
+    if (!status) throw new Error('The page has no harness to read the protected section from');
+    return status;
   }
 
   /** The state the app has saved so far, as a restarted app would read it. */
@@ -324,7 +345,19 @@ function seedFor(options: WebLaunchOptions): HarnessSeed {
     startupPaths,
     ...earlier,
     ...(savedState === undefined ? {} : { savedState }),
+    ...(options.protectedSection
+      ? { protectedSections: [protectedSectionOf(options.protectedSection)] }
+      : {}),
   };
+}
+
+function protectedSectionOf({
+  password,
+  notes = [],
+  isUnlocked = false,
+  isRememberedOnThisPc = false,
+}: NonNullable<WebLaunchOptions['protectedSection']>): SeededProtectedSection {
+  return { location: DEFAULT_NOTES_FOLDER, password, notes, isUnlocked, isRememberedOnThisPc };
 }
 
 function withStartupDocuments(

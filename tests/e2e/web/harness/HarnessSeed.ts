@@ -10,6 +10,25 @@ export interface WorkspaceStoreSnapshot {
   readonly appValues: Readonly<Record<string, unknown>>;
 }
 
+/** Where the first Notes workspace keeps its notes, and so its protected section. */
+export const DEFAULT_NOTES_FOLDER = String.raw`C:\Users\Ana\Documents\MDX Notes`;
+
+/** A protected section of a notes location, as an earlier session left it. */
+export interface SeededProtectedSection {
+  readonly location: string;
+  readonly password: string;
+  readonly notes: readonly { readonly title: string; readonly text: string }[];
+  readonly isUnlocked: boolean;
+  readonly isRememberedOnThisPc: boolean;
+}
+
+/** What a protected section reports about itself, without opening any note. */
+export interface ProtectedSectionStatus {
+  readonly isSetUp: boolean;
+  readonly isUnlocked: boolean;
+  readonly canUnlockOnThisPc: boolean;
+}
+
 /** What the fake back ends hold when the page starts. */
 export interface HarnessSeed {
   readonly textByPath: Readonly<Record<string, string>>;
@@ -20,6 +39,8 @@ export interface HarnessSeed {
   readonly documentsByFolder?: Readonly<Record<string, readonly string[]>>;
   /** The workspaces an earlier launch stored; none for a first launch. */
   readonly workspaceStore?: WorkspaceStoreSnapshot;
+  /** The protected sections an earlier launch set up; none for a first launch. */
+  readonly protectedSections?: readonly SeededProtectedSection[];
 }
 
 /** What the system clipboard holds, as text and as HTML. */
@@ -51,6 +72,8 @@ export interface HarnessProbe {
   requestDocuments(paths: readonly string[]): void;
   /** Asks the app to show a workspace, as another window does, and to open documents in it. */
   askToShowWorkspace(workspaceName: string, documentPaths: readonly string[]): Promise<boolean>;
+  /** What the protected section of the default Notes folder holds, as the app finds it now. */
+  protectedSectionStatus(): Promise<ProtectedSectionStatus>;
   /** What a restarted app finds: the state saved at a clean quit, every document and every folder. */
   seedForRestart(): Promise<HarnessSeed>;
 }

@@ -29,9 +29,10 @@ import { createCodeHighlighter, createMarkdownRenderer, createRichBlockRenderer 
 import { translatedAlertTitles, ViewerApp, ViewerController, type AppInfo } from '@mdx/ui';
 import { prepareDisplayLanguage } from '@mdx/ui/startup';
 import { mount } from 'svelte';
-import type { HarnessSeed } from './HarnessSeed';
+import { DEFAULT_NOTES_FOLDER, type HarnessSeed } from './HarnessSeed';
 import { FoldersOverDocuments } from './FoldersOverDocuments';
 import { NoteFilesOnDocuments } from './NoteFilesOnDocuments';
+import { seedProtectedSections } from './seedProtectedSections';
 import { fillWorkspaceStore, snapshotOfWorkspaceStore } from './WorkspaceStoreSnapshot';
 
 const APP_INFO: AppInfo = { version: '0.0.0', dataFolder: 'C:\\MdxTest\\profile' };
@@ -47,6 +48,7 @@ interface SharedFakes {
   readonly folderWatcher: InMemoryFolderWatcher;
   readonly requests: InMemoryDocumentRequests;
   readonly appWindows: InMemoryAppWindows;
+  readonly protectedNotes: InMemoryProtectedNotes;
 }
 
 async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
@@ -54,6 +56,8 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
   if (seed.workspaceStore) await fillWorkspaceStore(workspaceStore, seed.workspaceStore);
   const documentFiles = new InMemoryDocumentFiles(seed.textByPath);
   for (const folderPath of Object.keys(seed.documentsByFolder ?? {})) documentFiles.addFolder(folderPath);
+  const protectedNotes = new InMemoryProtectedNotes();
+  await seedProtectedSections(protectedNotes, seed.protectedSections ?? []);
   return {
     documentFiles,
     appState: new InMemoryAppState(seed.savedState),
@@ -64,6 +68,7 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
     folderWatcher: new InMemoryFolderWatcher(),
     requests: new InMemoryDocumentRequests([...seed.startupPaths]),
     appWindows: new InMemoryAppWindows('main'),
+    protectedNotes,
   };
 }
 
@@ -110,7 +115,7 @@ function createController(fakes: SharedFakes, translator: Translator): ViewerCon
     noteTransfer: new InMemoryNoteTransfer(),
     notesIndex: new InMemoryNotesIndex(),
     specProjects: new InMemorySpecProjects(),
-    protectedNotes: new InMemoryProtectedNotes(),
+    protectedNotes: fakes.protectedNotes,
     protectedDocuments: { isProtected: isProtectedLocation },
   });
 }
@@ -170,7 +175,14 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
       fakes.appWindows.askToShow(workspace.id, documentPaths);
       return true;
     },
+    protectedSectionStatus: async () => {
+      const { isSetUp, isUnlocked, canUnlockOnThisPc } =
+        await fakes.protectedNotes.status(DEFAULT_NOTES_FOLDER);
+      return { isSetUp, isUnlocked, canUnlockOnThisPc };
+    },
     seedForRestart: async () => {
+      if ((await fakes.protectedNotes.status(DEFAULT_NOTES_FOLDER)).isSetUp)
+        throw new Error('A protected section does not survive a restart of the harness');
       await controller.saveNow();
       return {
         textByPath: fakes.documentFiles.textsByPath(),

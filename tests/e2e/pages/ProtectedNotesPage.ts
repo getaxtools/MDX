@@ -118,15 +118,6 @@ export class ProtectedNotesPage {
     await this.waitForState('protectedNotes.section.unlocked');
   }
 
-  /** The problem the unlock panel reports, once it reports one. */
-  async unlockProblem(): Promise<string> {
-    const problem = this.section().$('#protected-unlock-problem');
-    await this.browser.waitUntil(async () => (await problem.getText()) !== '', {
-      timeout: PASSWORD_CHECK_LIMIT_MS,
-    });
-    return problem.getText();
-  }
-
   async hasPasswordField(): Promise<boolean> {
     return this.section().$('#protected-unlock-password').isDisplayed();
   }
