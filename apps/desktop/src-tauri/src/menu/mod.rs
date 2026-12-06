@@ -378,11 +378,15 @@ pub fn update_menu_shortcuts(
         return Err(DocumentError::InvalidRequest);
     }
     let mut parts = menu.0.lock().map_err(|_| DocumentError::InvalidRequest)?;
-    parts.shortcut_texts.extend(shortcuts);
+    merge_shortcuts(&mut parts.shortcut_texts, shortcuts);
     if let Some(items) = app.menu().and_then(|menu| menu.items().ok()) {
         relabel_command_items(&items, &parts);
     }
     Ok(())
+}
+
+fn merge_shortcuts(known: &mut HashMap<String, String>, sent: HashMap<String, String>) {
+    known.extend(sent);
 }
 
 fn are_valid_menu_shortcuts(shortcuts: &HashMap<String, String>) -> bool {
@@ -400,9 +404,7 @@ fn spoils_a_menu_label(character: char) -> bool {
 
 fn relabel_command_items(items: &[MenuItemKind<Wry>], parts: &MainMenuParts) {
     for item in items {
-        let label = command_items()
-            .find(|(id, _)| *id == item.id().as_ref())
-            .map(|command| item_label(&parts.labels, command, &parts.shortcut_texts));
+        let label = relabeled_text(item.id().as_ref(), &parts.labels, &parts.shortcut_texts);
         match (item, label) {
             (MenuItemKind::Submenu(submenu), _) => {
                 if let Ok(children) = submenu.items() {
@@ -418,6 +420,17 @@ fn relabel_command_items(items: &[MenuItemKind<Wry>], parts: &MainMenuParts) {
             _ => {}
         }
     }
+}
+
+/// The text a live menu item gets, or nothing for an item that is not a command (such as an Open Recent entry).
+fn relabeled_text(
+    item_id: &str,
+    labels: &MenuLabels,
+    shortcut_texts: &HashMap<String, String>,
+) -> Option<String> {
+    command_items()
+        .find(|(id, _)| *id == item_id)
+        .map(|command| item_label(labels, command, shortcut_texts))
 }
 
 fn item_label(
