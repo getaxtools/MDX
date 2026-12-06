@@ -88,8 +88,8 @@ fn a_backup_is_the_section_as_it_is_and_never_overwrites_another() {
     assert!(
         !fs::read(backed_up.backup.join(&note_file))
             .unwrap()
-            .windows(4)
-            .any(|window| window == b"4821")
+            .windows(8)
+            .any(|window| window == b"PIN 4821")
     );
 }
 

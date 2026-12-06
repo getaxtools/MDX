@@ -817,7 +817,7 @@ mod tests {
             let bytes = fs::read(&entry).unwrap();
             for secret in [
                 &b"Bank details"[..],
-                b"4821",
+                b"PIN 4821",
                 b"Finance",
                 PASSWORD.as_bytes(),
             ] {

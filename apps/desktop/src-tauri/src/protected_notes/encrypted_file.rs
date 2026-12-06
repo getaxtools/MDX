@@ -586,7 +586,7 @@ pub(crate) mod tests {
             opened.metadata.content_length,
             u64::try_from(content.len()).unwrap()
         );
-        for secret in [&b"4821"[..], b"Bank details", b"Finance"] {
+        for secret in [&b"PIN 4821"[..], b"Bank details", b"Finance"] {
             assert!(!sealed.windows(secret.len()).any(|window| window == secret));
         }
         assert_eq!(

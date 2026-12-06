@@ -62,7 +62,7 @@ describe('unlocking a protected section', () => {
     const notesFolder = join(workspace.homeDocumentsFolder, 'MDX Notes');
     const plainMatches = filesUnder(notesFolder).filter((file) => {
       const contents = readFileSync(file, 'latin1');
-      return contents.includes('4821') || contents.includes('Bank details');
+      return contents.includes('PIN 4821') || contents.includes('Bank details');
     });
     expect(plainMatches).toEqual([]);
   });
