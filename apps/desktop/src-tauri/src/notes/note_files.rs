@@ -3,8 +3,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::documents::{
-    DocumentError, DocumentLocation, canonical_key_of, is_markdown_path, is_reserved_device_name,
-    locate_document, location_of_resolved_path,
+    DocumentError, DocumentLocation, canonical_key_of, is_lexically_inside, is_markdown_path,
+    is_reserved_device_name, locate_document, location_of_resolved_path,
 };
 
 const NEW_NOTE_EXTENSION: &str = "md";
@@ -32,6 +32,9 @@ impl NotesRoot {
 
     /// An existing path inside the location, and not inside a dot entry such as the app folder.
     pub(crate) fn resolve_inside(&self, path: &Path) -> Result<PathBuf, DocumentError> {
+        if !is_lexically_inside(path, &self.folder) {
+            return Err(DocumentError::AccessDenied);
+        }
         let resolved = dunce::canonicalize(path)?;
         let relative = resolved
             .strip_prefix(&self.folder)
@@ -271,6 +274,29 @@ mod tests {
             fs::write(&path, text).unwrap();
             path
         }
+    }
+
+    #[test]
+    fn a_path_outside_the_location_is_refused_before_the_disk_is_asked() {
+        let location = Location::new();
+        let other = tempfile::tempdir().unwrap();
+        let escaping = location.path("..").join("missing.md");
+        let mut outside = vec![other.path().join("missing.md"), escaping];
+        if cfg!(windows) {
+            outside.push(PathBuf::from(r"\\mdx-unreachable.invalid\share\a.md"));
+        }
+
+        for path in outside {
+            assert_eq!(
+                location.root.resolve_inside(&path),
+                Err(DocumentError::AccessDenied),
+                "{path:?}"
+            );
+        }
+        assert_eq!(
+            location.root.resolve_inside(&location.path("missing.md")),
+            Err(DocumentError::NotFound)
+        );
     }
 
     #[test]

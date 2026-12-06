@@ -55,6 +55,7 @@ fn trees_of(project: &WatchedProject, access: &DocumentAccessList) -> Vec<Watche
 }
 
 fn granted_folder(path: &Path, access: &DocumentAccessList) -> Option<PathBuf> {
+    access.check_before_io(path).ok()?;
     let location = locate_document(path).ok()?;
     let folder = location.path();
     (folder.is_dir() && access.is_folder_allowed(&location)).then_some(folder)
@@ -91,6 +92,23 @@ mod tests {
         assert_eq!(trees.len(), 2);
         assert_eq!(trees[1].path, dunce::canonicalize(outside.path()).unwrap());
         assert_eq!(trees[1].place_in_project, PathBuf::from("openspec"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn leaves_out_a_share_nobody_granted_without_asking_for_it() {
+        let root = tempfile::tempdir().unwrap();
+        let access = granted(root.path());
+
+        let trees = watched_trees(
+            &[project(
+                Path::new(r"\\mdx-unreachable.invalid\share\x"),
+                &[],
+            )],
+            &access,
+        );
+
+        assert!(trees.is_empty());
     }
 
     #[test]

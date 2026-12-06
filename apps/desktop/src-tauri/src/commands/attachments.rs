@@ -195,7 +195,9 @@ fn attachment_place(
     notes_folder: Option<&str>,
     access: &DocumentAccessList,
 ) -> Result<AttachmentPlace, DocumentError> {
-    let location = locate_document(&validated_path(document_path)?)?;
+    let document_path = validated_path(document_path)?;
+    access.check_before_io(&document_path)?;
+    let location = locate_document(&document_path)?;
     if !access.is_allowed(&location)
         || !access.was_opened(&location)
         || access.is_read_only(&location)
@@ -245,7 +247,9 @@ fn notes_folder_holding(
     notes_folder: &str,
     access: &DocumentAccessList,
 ) -> Result<PathBuf, DocumentError> {
-    let folder = locate_document(&validated_path(notes_folder)?)?;
+    let notes_folder = validated_path(notes_folder)?;
+    access.check_before_io(&notes_folder)?;
+    let folder = locate_document(&notes_folder)?;
     let is_inside = note
         .canonical_key
         .strip_prefix(&folder.canonical_key)

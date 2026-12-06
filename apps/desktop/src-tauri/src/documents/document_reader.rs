@@ -36,6 +36,7 @@ pub fn open_allowed_document(
     path: &Path,
     access: &DocumentAccessList,
 ) -> Result<OpenedDocument, DocumentError> {
+    access.check_before_io(path)?;
     let location = locate_document(path)?;
     if !access.is_allowed(&location) {
         return Err(DocumentError::AccessDenied);
@@ -50,6 +51,7 @@ pub fn open_allowed_document_as(
     access: &DocumentAccessList,
     encoding: &'static Encoding,
 ) -> Result<OpenedDocument, DocumentError> {
+    access.check_before_io(path)?;
     let location = locate_document(path)?;
     if !access.is_allowed(&location) {
         return Err(DocumentError::AccessDenied);

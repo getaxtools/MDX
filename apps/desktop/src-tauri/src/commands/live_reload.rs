@@ -81,6 +81,7 @@ fn allowed_folders(paths: Vec<String>, access: &DocumentAccessList) -> Vec<Watch
     paths
         .into_iter()
         .filter_map(|requested_path| {
+            access.check_before_io(Path::new(&requested_path)).ok()?;
             let location = locate_document(Path::new(&requested_path)).ok()?;
             let path = location.path();
             (path.is_dir() && access.is_folder_allowed(&location)).then_some(WatchedFolder {
@@ -94,6 +95,7 @@ fn allowed_folders(paths: Vec<String>, access: &DocumentAccessList) -> Vec<Watch
 fn allowed_display_paths(paths: &[String], access: &DocumentAccessList) -> Vec<String> {
     paths
         .iter()
+        .filter(|path| access.check_before_io(Path::new(path)).is_ok())
         .filter_map(|path| locate_document(Path::new(path)).ok())
         .filter(|location| access.is_allowed(location))
         .map(|location| location.display_path)

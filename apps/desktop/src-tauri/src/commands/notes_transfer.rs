@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use crate::commands::documents::{run_blocking, validated_path};
 use crate::commands::folders::pick_folder_in_dialog;
 use crate::commands::notes::allowed_root;
-use crate::documents::{DocumentAccessList, DocumentError, locate_document};
+use crate::documents::{DocumentAccessList, DocumentError, lexical_key, locate_document};
 use crate::notes_index::ExcludedPaths;
 use crate::notes_transfer::{
     ExportItem, ExportOptions, ExportOutcome, ExportRequest, ImportControl, ImportProgress,
@@ -186,8 +186,13 @@ fn validated_languages(languages: &[String]) -> Result<HashSet<String>, Document
 
 /// Only the folder the user picked for this import may be read.
 fn require_picked_source(source: &Path, picked: Option<&Path>) -> Result<(), DocumentError> {
-    let source = dunce::canonicalize(source)?;
-    if picked.is_some_and(|picked| picked == source) {
+    let Some(picked) = picked else {
+        return Err(DocumentError::AccessDenied);
+    };
+    if lexical_key(source).is_none_or(|key| lexical_key(picked) != Some(key)) {
+        return Err(DocumentError::AccessDenied);
+    }
+    if dunce::canonicalize(source)? == picked {
         Ok(())
     } else {
         Err(DocumentError::AccessDenied)
@@ -298,6 +303,7 @@ pub async fn export_notes_to_folder(
 }
 
 fn require_granted_folder(folder: &Path, access: &DocumentAccessList) -> Result<(), DocumentError> {
+    access.check_before_io(folder)?;
     if access.is_folder_allowed(&locate_document(folder)?) {
         Ok(())
     } else {
@@ -340,6 +346,13 @@ mod tests {
         );
         assert_eq!(
             require_picked_source(picked.path(), None),
+            Err(DocumentError::AccessDenied)
+        );
+        assert_eq!(
+            require_picked_source(
+                Path::new(r"\\mdx-unreachable.invalid\share\Vault"),
+                Some(&picked_path)
+            ),
             Err(DocumentError::AccessDenied)
         );
     }

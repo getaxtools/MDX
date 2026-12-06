@@ -8,7 +8,8 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::commands::documents::{run_blocking, validated_path};
 use crate::documents::{
-    DocumentAccessList, DocumentError, DocumentLocation, canonical_key_of, locate_document,
+    DocumentAccessList, DocumentError, DocumentLocation, canonical_key_of, lexical_key,
+    locate_document,
 };
 use crate::notes_location::{
     DEFAULT_NOTES_FOLDER_NAME, NotesFolderInspection, canonical_folder, inspect_folder,
@@ -104,14 +105,18 @@ pub(crate) fn claimable_path(
     access: &DocumentAccessList,
 ) -> Result<PathBuf, DocumentError> {
     let path = validated_path(path)?;
-    let is_picked = |folder: &Path| {
-        locate_document(folder).is_ok_and(|location| access.is_folder_allowed(&location))
-    };
+    let is_picked = |folder: &Path| is_granted_folder(folder, access);
     if may_claim(&path, documents_folder(app).as_deref(), is_picked) {
         Ok(canonical_folder(&path))
     } else {
         Err(DocumentError::AccessDenied)
     }
+}
+
+/// The folder is granted; a path that cannot be a granted one is refused before the disk is asked.
+fn is_granted_folder(folder: &Path, access: &DocumentAccessList) -> bool {
+    access.check_before_io(folder).is_ok()
+        && locate_document(folder).is_ok_and(|location| access.is_folder_allowed(&location))
 }
 
 pub(crate) fn user_folder(app: &AppHandle) -> Option<PathBuf> {
@@ -126,7 +131,7 @@ pub fn may_claim(path: &Path, documents: Option<&Path>, is_picked: impl Fn(&Path
     if !path.is_absolute() {
         return false;
     }
-    is_default_place(path, documents) || (path.is_dir() && is_picked(path))
+    is_default_place(path, documents) || (is_picked(path) && path.is_dir())
 }
 
 /// Whether a Notes workspace's folder is there and is still the same location.
@@ -143,7 +148,11 @@ pub fn check_notes_location(
     path: String,
     location_id: String,
 ) -> Result<LocationCheck, DocumentError> {
-    Ok(location_check(&validated_path(&path)?, &location_id))
+    let path = validated_path(&path)?;
+    if lexical_key(&path).is_none() {
+        return Ok(LocationCheck::NotAvailable);
+    }
+    Ok(location_check(&path, &location_id))
 }
 
 pub fn location_check(path: &Path, location_id: &str) -> LocationCheck {
@@ -165,6 +174,7 @@ pub fn locate_notes_location(
     access: State<'_, Arc<DocumentAccessList>>,
 ) -> Result<Option<DocumentLocation>, DocumentError> {
     let path = validated_path(&path)?;
+    access.check_before_io(&path)?;
     let location = locate_document(&path)?;
     if !access.is_folder_allowed(&location) {
         return Err(DocumentError::AccessDenied);
@@ -265,6 +275,25 @@ mod tests {
             |_| false
         ));
         assert!(!may_claim(Path::new(r"MDX Notes"), documents, |_| true));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_share_nobody_granted_is_not_claimed_and_not_checked() {
+        let share = Path::new(r"\\mdx-unreachable.invalid\share\Notes");
+
+        assert!(!is_granted_folder(share, &DocumentAccessList::default()));
+        assert!(!may_claim(share, None, |folder| is_granted_folder(
+            folder,
+            &DocumentAccessList::default()
+        )));
+        for path in [r"\\.\pipe\mdx", r"C:Notes", "Notes"] {
+            assert_eq!(
+                check_notes_location(path.to_owned(), "location-1".to_owned()),
+                Ok(LocationCheck::NotAvailable),
+                "{path}"
+            );
+        }
     }
 
     #[test]

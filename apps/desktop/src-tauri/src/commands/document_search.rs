@@ -62,6 +62,9 @@ pub fn documents_in_folders(
         seen_keys: HashSet::new(),
     };
     for folder in folders {
+        if access.check_before_io(Path::new(folder)).is_err() {
+            continue;
+        }
         let Ok(location) = locate_document(Path::new(folder)) else {
             continue;
         };

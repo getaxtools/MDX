@@ -15,6 +15,7 @@ pub fn linked_folder_target(
     access: &DocumentAccessList,
 ) -> Result<DocumentLocation, DocumentError> {
     let relative = validated_link_path(link_path)?;
+    access.check_before_io(root)?;
     let root_location = locate_document(root)?;
     if !access.is_folder_allowed(&root_location) {
         return Err(DocumentError::AccessDenied);

@@ -31,6 +31,9 @@ pub fn serve_image(
     else {
         return empty_response(StatusCode::BAD_REQUEST);
     };
+    if access.check_before_io(Path::new(&document)).is_err() {
+        return empty_response(StatusCode::FORBIDDEN);
+    }
     let Ok(location) = locate_document(Path::new(&document)) else {
         return empty_response(StatusCode::NOT_FOUND);
     };
@@ -153,6 +156,22 @@ mod tests {
         let access = Arc::new(DocumentAccessList::default());
         access.grant_folder(folder.path()).unwrap();
         (folder, document, access)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_a_document_on_a_share_nobody_granted_without_asking_for_it() {
+        let (_folder, _document, access) = folder_with_document();
+
+        let response = serve_image(
+            &request_for(
+                Path::new(r"\\mdx-unreachable.invalid\share\guide.md"),
+                "a.png",
+            ),
+            &access,
+        );
+
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 
     #[test]

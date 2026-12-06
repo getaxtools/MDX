@@ -84,6 +84,7 @@ fn linked_location(
     href: &str,
     access: &DocumentAccessList,
 ) -> Result<DocumentLocation, DocumentError> {
+    access.check_before_io(Path::new(document))?;
     let source = locate_document(Path::new(document))?;
     if !access.is_allowed(&source) {
         return Err(DocumentError::AccessDenied);

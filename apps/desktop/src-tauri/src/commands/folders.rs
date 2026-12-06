@@ -119,6 +119,7 @@ fn folder_listing(
     folder: &Path,
     access: &DocumentAccessList,
 ) -> Result<FolderListing, DocumentError> {
+    access.check_before_io(folder)?;
     let location = locate_document(folder)?;
     if !access.is_folder_allowed(&location) {
         return Err(DocumentError::AccessDenied);

@@ -192,7 +192,11 @@ pub(crate) fn allowed_root(
     location: &str,
     access: &DocumentAccessList,
 ) -> Result<NotesRoot, DocumentError> {
-    let root = NotesRoot::new(&validated_path(location)?)?;
+    let location = validated_path(location)?;
+    if !access.is_lexically_allowed(&location) {
+        return Err(DocumentError::AccessDenied);
+    }
+    let root = NotesRoot::new(&location)?;
     if !access.is_folder_allowed(&locate_document(root.folder())?) {
         return Err(DocumentError::AccessDenied);
     }
@@ -281,11 +285,100 @@ mod tests {
     }
 
     #[test]
+    fn a_location_outside_every_granted_folder_is_refused_the_same_whether_it_exists_or_not() {
+        let granted = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let access = DocumentAccessList::default();
+        access.grant_folder(granted.path()).unwrap();
+
+        for location in [
+            other.path().to_path_buf(),
+            other.path().join("missing"),
+            granted.path().join("..").join("missing"),
+            granted
+                .path()
+                .join("..")
+                .join(other.path().file_name().unwrap()),
+        ] {
+            assert_eq!(
+                allowed_root(&location.to_string_lossy(), &access).err(),
+                Some(DocumentError::AccessDenied),
+                "{location:?}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_network_location_nobody_granted_is_refused_without_reaching_for_the_network() {
+        let granted = tempfile::tempdir().unwrap();
+        let access = DocumentAccessList::default();
+        access.grant_folder(granted.path()).unwrap();
+
+        for location in [
+            r"\\mdx-unreachable.invalid\share\Notes",
+            r"\\?\UNC\mdx-unreachable.invalid\share\Notes",
+            "//mdx-unreachable.invalid/share/Notes",
+            r"\\.\pipe\mdx",
+        ] {
+            assert_eq!(
+                allowed_root(location, &access).err(),
+                Some(DocumentError::AccessDenied),
+                "{location}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn letter_case_and_the_extended_length_prefix_do_not_change_the_verdict() {
+        let folder = tempfile::tempdir().unwrap();
+        let access = DocumentAccessList::default();
+        access.grant_folder(folder.path()).unwrap();
+        let path = dunce::canonicalize(folder.path()).unwrap();
+        let text = path.to_string_lossy().into_owned();
+
+        for spelling in [
+            text.to_uppercase(),
+            text.to_lowercase(),
+            format!(r"\\?\{text}"),
+            text.replace('\\', "/"),
+            format!(r"{text}\.\"),
+        ] {
+            assert!(allowed_root(&spelling, &access).is_ok(), "{spelling}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_inside_a_granted_folder_that_leads_outside_is_refused_after_resolving() {
+        let granted = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let junction = granted.path().join("Elsewhere");
+        let made_junction = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(outside.path())
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(made_junction.success());
+        let access = DocumentAccessList::default();
+        access.grant_folder(granted.path()).unwrap();
+
+        let result = allowed_root(&junction.to_string_lossy(), &access);
+
+        assert_eq!(result.err(), Some(DocumentError::AccessDenied));
+    }
+
+    #[test]
     fn a_missing_location_is_not_found() {
         let folder = tempfile::tempdir().unwrap();
         let missing = folder.path().join("gone");
+        let access = DocumentAccessList::default();
+        access.grant_folder(folder.path()).unwrap();
 
-        let result = allowed_root(&missing.to_string_lossy(), &DocumentAccessList::default());
+        let result = allowed_root(&missing.to_string_lossy(), &access);
 
         assert_eq!(result.err(), Some(DocumentError::NotFound));
         assert!(!missing.exists());

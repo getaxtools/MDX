@@ -59,15 +59,33 @@ pub async fn pick_documents(
 }
 
 #[tauri::command]
-pub async fn check_path_statuses(paths: Vec<String>) -> Result<Vec<PathStatus>, DocumentError> {
+pub async fn check_path_statuses(
+    paths: Vec<String>,
+    access: State<'_, Arc<DocumentAccessList>>,
+) -> Result<Vec<PathStatus>, DocumentError> {
+    let access = Arc::clone(&access);
+    run_blocking(move || statuses_of(&paths, &access)).await?
+}
+
+fn statuses_of(
+    paths: &[String],
+    access: &DocumentAccessList,
+) -> Result<Vec<PathStatus>, DocumentError> {
     if paths.len() > MAX_STATUS_CHECKS {
         return Err(DocumentError::InvalidRequest);
     }
-    let paths = paths
+    paths
         .iter()
-        .map(|path| validated_path(path))
-        .collect::<Result<Vec<_>, _>>()?;
-    run_blocking(move || paths.iter().map(|path| status_of_path(path)).collect()).await
+        .map(|path| Ok(status_of_reachable_path(&validated_path(path)?, access)))
+        .collect()
+}
+
+/// A path that cannot be a granted one, such as a share nobody granted, is not asked at all.
+fn status_of_reachable_path(path: &Path, access: &DocumentAccessList) -> PathStatus {
+    if access.check_before_io(path).is_err() {
+        return PathStatus::Unreachable;
+    }
+    status_of_path(path)
 }
 
 /// When a file the app may read was last changed, in milliseconds since 1970, without reading it.
@@ -85,6 +103,7 @@ fn modified_time_of_allowed(
     path: &Path,
     access: &DocumentAccessList,
 ) -> Result<u64, DocumentError> {
+    access.check_before_io(path)?;
     let location = locate_document(path)?;
     if !access.is_allowed(&location) {
         return Err(DocumentError::AccessDenied);
@@ -151,7 +170,9 @@ impl SaveRequest {
     fn validated(source: SaveSource, access: &DocumentAccessList) -> Result<Self, DocumentError> {
         match source {
             SaveSource::Copy { path } => {
-                let location = locate_document(&validated_path(&path)?)?;
+                let path = validated_path(&path)?;
+                access.check_before_io(&path)?;
+                let location = locate_document(&path)?;
                 if !access.is_allowed(&location) {
                     return Err(DocumentError::AccessDenied);
                 }
@@ -355,7 +376,7 @@ mod tests {
     fn rejects_too_many_status_checks() {
         let paths = vec!["a.md".to_owned(); MAX_STATUS_CHECKS + 1];
 
-        let result = tauri::async_runtime::block_on(check_path_statuses(paths));
+        let result = statuses_of(&paths, &DocumentAccessList::default());
 
         assert_eq!(result, Err(DocumentError::InvalidRequest));
     }
@@ -369,8 +390,22 @@ mod tests {
             folder.path().join("gone.md").to_string_lossy().into_owned(),
         ];
 
-        let statuses = tauri::async_runtime::block_on(check_path_statuses(paths)).unwrap();
+        let statuses = statuses_of(&paths, &DocumentAccessList::default()).unwrap();
 
         assert_eq!(statuses, vec![PathStatus::Available, PathStatus::Missing]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_share_nobody_granted_or_a_device_is_unreachable_without_being_asked() {
+        let paths = vec![
+            r"\\mdx-unreachable.invalid\share\a.md".to_owned(),
+            r"\\.\pipe\mdx".to_owned(),
+            r"C:\a.md:stream".to_owned(),
+        ];
+
+        let statuses = statuses_of(&paths, &DocumentAccessList::default()).unwrap();
+
+        assert_eq!(statuses, vec![PathStatus::Unreachable; 3]);
     }
 }

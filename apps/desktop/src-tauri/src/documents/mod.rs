@@ -4,6 +4,7 @@ mod document_error;
 mod document_location;
 mod document_reader;
 mod document_writer;
+mod lexical_path;
 mod path_status;
 mod text_decoding;
 mod text_encoding;
@@ -22,6 +23,7 @@ pub use document_writer::{
     copy_document, validated_file_name, with_markdown_extension, write_bytes_atomically,
     write_text_atomically,
 };
+pub use lexical_path::{is_lexically_inside, lexical_key, names_network_location};
 pub use path_status::{PathStatus, status_of_path};
 pub use text_decoding::{
     LineEnding, decode_document_bytes, detect_line_ending, encoding_for_label,

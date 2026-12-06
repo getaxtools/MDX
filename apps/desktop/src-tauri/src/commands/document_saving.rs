@@ -40,7 +40,9 @@ fn save_edited_document(
     document: &EditedDocument,
     access: &DocumentAccessList,
 ) -> Result<u64, DocumentError> {
-    let location = locate_document(&validated_path(&document.path)?)?;
+    let path = validated_path(&document.path)?;
+    access.check_before_io(&path)?;
+    let location = locate_document(&path)?;
     // Writing needs more than a granted folder: the app must have opened this very document.
     if !access.is_allowed(&location) || !access.was_opened(&location) {
         return Err(DocumentError::AccessDenied);

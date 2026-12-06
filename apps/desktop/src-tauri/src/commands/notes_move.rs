@@ -178,7 +178,9 @@ fn movable_source(
     location_id: &str,
     access: &DocumentAccessList,
 ) -> Result<PathBuf, MoveError> {
-    let location = locate_document(&validated_path(path)?)?;
+    let path = validated_path(path)?;
+    access.check_before_io(&path)?;
+    let location = locate_document(&path)?;
     let is_own_location = access.is_folder_allowed(&location)
         && location_check(&location.path(), location_id) == LocationCheck::Available;
     if is_own_location {

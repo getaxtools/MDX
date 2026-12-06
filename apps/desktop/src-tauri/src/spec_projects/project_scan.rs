@@ -107,6 +107,7 @@ fn scan_granted_project_within(
     access: &DocumentAccessList,
     limits: ScanLimits,
 ) -> Result<SpecProjectManifest, DocumentError> {
+    access.check_before_io(root)?;
     let root_location = locate_document(root)?;
     if !root_location.path().is_dir() {
         return Err(DocumentError::NotFound);

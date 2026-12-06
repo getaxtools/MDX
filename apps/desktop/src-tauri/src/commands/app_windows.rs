@@ -179,6 +179,7 @@ fn granted_display_paths(paths: &[String], access: &DocumentAccessList) -> Vec<S
     paths
         .iter()
         .filter(|path| path.chars().count() <= MAX_PATH_CHARACTERS && !path.contains('\0'))
+        .filter(|path| access.check_before_io(std::path::Path::new(path)).is_ok())
         .filter_map(|path| locate_document(std::path::Path::new(path)).ok())
         .filter(|location| access.is_allowed(location))
         .map(|location| location.display_path)

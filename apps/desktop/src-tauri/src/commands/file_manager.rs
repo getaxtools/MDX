@@ -47,6 +47,7 @@ pub fn open_language_settings(app: AppHandle) -> Result<(), DocumentError> {
 }
 
 fn revealable_path(path: &Path, access: &DocumentAccessList) -> Result<PathBuf, DocumentError> {
+    access.check_before_io(path)?;
     let location = locate_document(path)?;
     if access.is_allowed(&location) || access.is_folder_allowed(&location) {
         Ok(location.path())

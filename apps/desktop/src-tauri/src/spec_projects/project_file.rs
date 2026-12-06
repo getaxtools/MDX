@@ -20,6 +20,7 @@ pub fn read_granted_project_file(
     access: &DocumentAccessList,
 ) -> Result<OpenedDocument, DocumentError> {
     let relative = validated_relative_path(relative_path)?;
+    access.check_before_io(root)?;
     let root_location = locate_document(root)?;
     if !access.is_folder_allowed(&root_location) {
         return Err(DocumentError::AccessDenied);
@@ -49,6 +50,7 @@ pub fn granted_project_documents(
         .iter()
         .map(|path| validated_relative_path(path))
         .collect::<Result<Vec<_>, _>>()?;
+    access.check_before_io(root)?;
     let root_location = locate_document(root)?;
     if !access.is_folder_allowed(&root_location) {
         return Err(DocumentError::AccessDenied);

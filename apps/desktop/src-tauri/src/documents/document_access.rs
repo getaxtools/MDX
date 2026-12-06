@@ -4,7 +4,10 @@ use std::sync::{Mutex, PoisonError};
 
 #[cfg(test)]
 use super::location_of_resolved_path;
-use super::{DocumentError, DocumentLocation, canonical_key_of, locate_document};
+use super::{
+    DocumentError, DocumentLocation, canonical_key_of, lexical_key, locate_document,
+    names_network_location,
+};
 use crate::notes_location::NOTES_APP_FOLDER;
 
 #[derive(Debug, Default)]
@@ -13,6 +16,9 @@ pub struct DocumentAccessList {
     /// Documents granted one by one, where granting their folder would grant too much.
     granted_document_keys: Mutex<HashSet<String>>,
     opened_document_keys: Mutex<HashSet<String>>,
+    /// The same grants as their text reads, the form a path is compared in before any disk access.
+    lexical_folder_keys: Mutex<Vec<String>>,
+    lexical_document_keys: Mutex<HashSet<String>>,
     /// Notes folders being moved: readable, but nothing in them may be written until the move ends.
     read_only_folder_keys: Mutex<HashSet<String>>,
 }
@@ -20,19 +26,19 @@ pub struct DocumentAccessList {
 impl DocumentAccessList {
     pub fn grant_folder(&self, folder: &Path) -> Result<(), DocumentError> {
         let location = locate_document(folder)?;
-        self.grant_folder_key(location.canonical_key);
+        self.grant_folder_key(location.canonical_key, Path::new(&location.display_path));
         Ok(())
     }
 
     /// Grants a folder already located, by exactly its canonical key.
     pub fn grant_located_folder(&self, folder: &DocumentLocation) {
-        self.grant_folder_key(folder.canonical_key.clone());
+        self.grant_folder_key(folder.canonical_key.clone(), &folder.path());
     }
 
     pub fn grant_folder_of(&self, document: &Path) -> Result<DocumentLocation, DocumentError> {
         let location = locate_document(document)?;
         if let Some(folder) = location.path().parent() {
-            self.grant_folder_key(canonical_key_of(&folder.to_string_lossy()));
+            self.grant_folder_key(canonical_key_of(&folder.to_string_lossy()), folder);
         }
         Ok(location)
     }
@@ -42,9 +48,15 @@ impl DocumentAccessList {
     pub fn grant_linked_document(&self, document: &DocumentLocation) {
         match document.path().parent() {
             Some(folder) if !is_too_broad_to_grant(folder) => {
-                self.grant_folder_key(canonical_key_of(&folder.to_string_lossy()));
+                self.grant_folder_key(canonical_key_of(&folder.to_string_lossy()), folder);
             }
             _ => {
+                if let Some(key) = lexical_key(&document.path()) {
+                    self.lexical_document_keys
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(key);
+                }
                 self.granted_document_keys
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -85,6 +97,37 @@ impl DocumentAccessList {
             })
     }
 
+    /// Whether the path, read by its text alone, is a granted folder or lies inside one; nothing on
+    /// the disk or the network is touched to tell.
+    pub fn is_lexically_allowed(&self, path: &Path) -> bool {
+        let Some(key) = lexical_key(path) else {
+            return false;
+        };
+        let is_granted_alone = self
+            .lexical_document_keys
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&key);
+        is_granted_alone
+            || self
+                .lexical_folder_keys
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .any(|folder_key| key == *folder_key || is_inside_folder(&key, folder_key))
+    }
+
+    /// Refuses before any disk or network access a path that cannot be a granted one: it is not a
+    /// plain absolute path, or it names a network share or a device that no grant covers.
+    pub fn check_before_io(&self, path: &Path) -> Result<(), DocumentError> {
+        let is_plain_local = lexical_key(path).is_some() && !names_network_location(path);
+        if is_plain_local || self.is_lexically_allowed(path) {
+            Ok(())
+        } else {
+            Err(DocumentError::AccessDenied)
+        }
+    }
+
     /// The folder no longer belongs to the window, as after its notes moved elsewhere.
     pub fn revoke_folder(&self, folder: &Path) {
         let key = canonical_key_of(&folder.to_string_lossy());
@@ -92,6 +135,12 @@ impl DocumentAccessList {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|granted| *granted != key);
+        if let Some(key) = lexical_key(folder) {
+            self.lexical_folder_keys
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|granted| *granted != key);
+        }
     }
 
     pub fn make_folder_read_only(&self, folder: &Path) {
@@ -148,7 +197,16 @@ impl DocumentAccessList {
             .contains(&location.canonical_key)
     }
 
-    fn grant_folder_key(&self, folder_key: String) {
+    fn grant_folder_key(&self, folder_key: String, folder: &Path) {
+        if let Some(key) = lexical_key(folder) {
+            let mut lexical_keys = self
+                .lexical_folder_keys
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if !lexical_keys.contains(&key) {
+                lexical_keys.push(key);
+            }
+        }
         let mut folder_keys = self
             .granted_folder_keys
             .lock()
@@ -330,6 +388,103 @@ mod tests {
 
         assert!(!access.is_folder_allowed(&location(&root, "Linked trash/entry-1")));
         assert!(!access.is_allowed(&location(&root, "Linked trash/entry-1/Deleted plan.md")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_granted_network_folder_covers_its_own_notes_and_no_other_host() {
+        let access = DocumentAccessList::default();
+        // The spelling the system returns when a share, or a mapped drive on one, is resolved.
+        access.grant_located_folder(&location_of_resolved_path(Path::new(
+            r"\\?\UNC\host\share\Notes",
+        )));
+
+        for inside in [
+            r"\\host\share\Notes",
+            r"\\HOST\Share\notes\Inbox.md",
+            r"\\?\UNC\host\share\Notes\b.md",
+            "//host/share/Notes/b.md",
+        ] {
+            assert!(access.is_lexically_allowed(Path::new(inside)), "{inside}");
+            assert_eq!(access.check_before_io(Path::new(inside)), Ok(()));
+        }
+        for outside in [
+            r"\\evil\share\Notes\a.md",
+            r"\\host\other\Notes\a.md",
+            r"\\host\share\Notes\..\Other\a.md",
+            r"\\host\share\Notes2\a.md",
+            r"\\host\share2\Notes\a.md",
+            r"\\host\sharefoo\Notes\a.md",
+            r"\\?\UNC\evil\share\Notes",
+            r"\\?\UNC\host\share\Notes\..\Other\a.md",
+            r"C:\Notes\a.md",
+        ] {
+            assert!(
+                !access.is_lexically_allowed(Path::new(outside)),
+                "{outside}"
+            );
+        }
+        for network in [r"\\evil\share\a.md", r"\\.\pipe\a", r"\\?\UNC\evil\share"] {
+            assert_eq!(
+                access.check_before_io(Path::new(network)),
+                Err(DocumentError::AccessDenied),
+                "{network}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_granted_share_with_a_non_ascii_name_covers_its_notes() {
+        let access = DocumentAccessList::default();
+        access.grant_located_folder(&location_of_resolved_path(Path::new(
+            "\\\\?\\UNC\\host\\Donn\u{e9}es\\Notes",
+        )));
+
+        assert!(access.is_lexically_allowed(Path::new("\\\\host\\donn\u{e9}es\\Notes\\a.md")));
+        assert!(!access.is_lexically_allowed(Path::new(r"\\h\con\Notes\a.md")));
+        assert!(!access.is_lexically_allowed(Path::new(r"\\h\sh?\Notes\a.md")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_granted_as_the_system_resolves_it_covers_its_notes_in_any_spelling() {
+        let base = tempfile::tempdir().unwrap();
+        let long_folder = base.path().join("n".repeat(130)).join("m".repeat(130));
+        fs::create_dir_all(&long_folder).unwrap();
+        let short_folder = base.path().join("short");
+        fs::create_dir_all(&short_folder).unwrap();
+        let access = DocumentAccessList::default();
+        access.grant_folder(&long_folder).unwrap();
+        access.grant_folder(&short_folder).unwrap();
+
+        for folder in [&long_folder, &short_folder] {
+            let resolved = dunce::canonicalize(folder).unwrap();
+            let text = resolved.to_string_lossy().into_owned();
+            let plain = text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned();
+            for spelling in [text.clone(), plain.clone(), format!(r"\\?\{plain}")] {
+                let note = format!(r"{spelling}\Inbox.md");
+                assert!(
+                    access.is_lexically_allowed(Path::new(&spelling)),
+                    "{spelling}"
+                );
+                assert!(access.is_lexically_allowed(Path::new(&note)), "{note}");
+            }
+            assert!(!access.is_lexically_allowed(&base.path().join("other.md")));
+        }
+    }
+
+    #[test]
+    fn a_local_path_outside_every_grant_is_left_to_the_later_check() {
+        let access = DocumentAccessList::default();
+
+        assert!(!access.is_lexically_allowed(Path::new("relative.md")));
+        assert_eq!(
+            access.check_before_io(Path::new("relative.md")),
+            Err(DocumentError::AccessDenied)
+        );
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(access.check_before_io(folder.path()), Ok(()));
     }
 
     #[test]
