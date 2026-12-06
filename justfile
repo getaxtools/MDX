@@ -44,6 +44,10 @@ build:
 build-ui-test-app:
     pnpm --filter @mdx/desktop tauri build --debug --no-bundle --features webdriver --config src-tauri/tauri.ui-test.conf.json
 
+# Build the release-like UI test app: release optimisations with the UI test driver and identity, which keeps to the profile a test gives it
+build-ui-test-app-release:
+    pnpm --filter @mdx/desktop tauri build --no-bundle --features webdriver --config src-tauri/tauri.ui-test.conf.json
+
 # Run the interface UI tests headless in the installed Edge, on in-memory back ends
 test-web:
     pnpm test:web

@@ -21,6 +21,7 @@
   "scripts": {
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "build:ui-test-app:release": "pnpm --filter @mdx/desktop tauri build --no-bundle --features webdriver --config src-tauri/tauri.ui-test.conf.json",
     "test:ui": "vitest run --config tests/e2e/vitest.desktop.config.ts",
     "test:budgets": "vitest run --config tests/e2e/vitest.budget.config.ts",
     "test:web": "vitest run --config tests/e2e/vitest.web.config.ts",
