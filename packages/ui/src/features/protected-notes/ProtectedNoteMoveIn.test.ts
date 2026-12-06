@@ -559,4 +559,34 @@ describe('a move in that ends after the section locked', () => {
     expect(snapshot().notice ?? '').not.toContain('Bank');
     expect(snapshot().notice).toBeDefined();
   });
+
+  it.each([
+    {
+      leftBehind: 'the plain file',
+      end: () => Promise.resolve({ noteId: 'n1', isPlainCopyKept: true }),
+      notice:
+        'A move ended after the protected notes were closed, and a plain copy of a note could not be removed. Delete it from the notes folder, or it stays readable.',
+    },
+    {
+      leftBehind: 'a protected copy',
+      end: () => Promise.reject(new ProtectedNotesError('plainNoteChangedCopyKept')),
+      notice:
+        'A move ended after the protected notes were closed, and a protected copy of a note could not be removed. It stays in Protected Notes.',
+    },
+  ])('still says that $leftBehind was left behind', async ({ end, notice }) => {
+    const { controller, protectedNotes, snapshot } = await startWithPlainNote();
+    let finish: () => void = () => undefined;
+    const moveIn = vi
+      .spyOn(protectedNotes, 'moveIn')
+      .mockImplementation(() => new Promise((resolve) => (finish = () => resolve(end()))));
+    const { moving } = await startMove(controller);
+    await vi.waitFor(() => expect(moveIn).toHaveBeenCalled());
+    await protectedNotes.lock(JOURNAL);
+    await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('locked'));
+
+    finish();
+    await moving;
+
+    expect(snapshot().notice).toBe(notice);
+  });
 });

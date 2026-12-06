@@ -121,6 +121,13 @@ const RECOVERY_PROBLEMS: ProblemKeys = {
   passwordTooShort: 'protectedNotes.setUp.tooShort',
 };
 const OPEN_PROBLEMS: ProblemKeys = { tampered: 'protectedNotes.open.damaged' };
+/** Said instead of a notice naming a note that a lock overtook, when the user still has a copy to remove. */
+const NAMELESS_COPY_NOTICES: Partial<Record<MessageKey, MessageKey>> = {
+  'protectedNotes.moveIn.plainCopyKept': 'protectedNotes.lock.plainCopyLeft',
+  'protectedNotes.moveOut.changedCopyKept': 'protectedNotes.lock.plainCopyLeft',
+  'protectedNotes.moveIn.changedCopyKept': 'protectedNotes.lock.protectedCopyLeft',
+  'protectedNotes.moveOut.protectedCopyKept': 'protectedNotes.lock.protectedCopyLeft',
+};
 
 /**
  * Set-up, unlock and the notes of the shown Notes workspace's protected section. Its notes open only
@@ -696,7 +703,8 @@ export class ProtectedNotesActions {
     const lockCountAtStart = this.lockCount;
     return (key, values) => {
       const isStale = values !== undefined && lockCountAtStart !== this.lockCount;
-      if (isStale) this.dependencies.showNotice('protectedNotes.lock.unfinished');
+      if (isStale)
+        this.dependencies.showNotice(NAMELESS_COPY_NOTICES[key] ?? 'protectedNotes.lock.unfinished');
       else this.dependencies.showNotice(key, values);
     };
   }

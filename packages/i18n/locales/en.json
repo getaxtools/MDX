@@ -1602,6 +1602,8 @@
   "protectedNotes.status.unlocked": "Protected notes unlocked",
   "protectedNotes.lock.leftUnlocked": "The protected notes you asked to lock could not be locked after you left them, so they stay unlocked. Show them again to lock them.",
   "protectedNotes.lock.unfinished": "Something being done with a protected note ended after it was closed. Check that it did what you wanted.",
+  "protectedNotes.lock.plainCopyLeft": "A move ended after the protected notes were closed, and a plain copy of a note could not be removed. Delete it from the notes folder, or it stays readable.",
+  "protectedNotes.lock.protectedCopyLeft": "A move ended after the protected notes were closed, and a protected copy of a note could not be removed. It stays in Protected Notes.",
   "protectedNotes.lock.editsLost": "Some edits to protected notes could not be saved before the section locked.",
   "protectedNotes.lock.unsavedTitle": "Lock without the unsaved edits?",
   "protectedNotes.lock.unsavedMessage": "Some edits to protected notes could not be saved. If the section locks now, those edits are lost.",
