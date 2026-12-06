@@ -19,6 +19,7 @@ const DOCUMENTS_FOLDER_PATH = 'C:\\MdxTest\\documents';
 /** The size the desktop app opens its first window at. */
 const WINDOW_SIZE = { width: 1200, height: 800 };
 const ACTION_TIMEOUT_MS = 10_000;
+const DEFAULT_FAKE_CLOCK_START = new Date('2026-03-02T09:00:00Z');
 /** As long as the desktop specs give the app to start: a loaded machine can be slow to start it. */
 const APP_START_TIMEOUT_MS = 30_000;
 // The policy also refuses a handler that is only parsed, as the sanitizer does to remove it: once to
@@ -59,6 +60,8 @@ export interface WebLaunchOptions {
   readonly forcedColors?: 'active' | 'none';
   readonly reducedMotion?: 'reduce' | 'no-preference';
   readonly colorScheme?: 'light' | 'dark';
+  /** Starts with the page's clock under the test's control; `advanceTime` moves it on. */
+  readonly fakeClock?: { readonly startsAt?: Date };
 }
 
 /** What a restart opens at start-up, apart from the documents the app remembers. */
@@ -124,6 +127,8 @@ export class WebApp {
       window.mdxHarnessSeed = seed;
     }, seed);
     const page = await context.newPage();
+    if (options.fakeClock)
+      await page.clock.install({ time: options.fakeClock.startsAt ?? DEFAULT_FAKE_CLOCK_START });
     page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
     await openStartedApp(page, harnessUrl).catch(async (error: unknown) => {
       await context.close();
@@ -147,6 +152,12 @@ export class WebApp {
   loadedUrlsOutsideTheApp(): readonly string[] {
     const { requestedUrls, harnessOrigin } = this.started;
     return requestedUrls.filter((url) => /^https?:/.test(url) && new URL(url).origin !== harnessOrigin);
+  }
+
+  /** Moves the page's clock on, running every timer that falls due on the way; needs `fakeClock`. */
+  async advanceTime(durationMs: number): Promise<void> {
+    if (!this.started.options.fakeClock) throw new Error('The app was launched without a fake clock');
+    await this.page.clock.runFor(durationMs);
   }
 
   /** The title the app asks the system to give its window. */
