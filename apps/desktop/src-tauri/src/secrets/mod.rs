@@ -11,6 +11,9 @@ pub use crate::platform::CredentialManagerSecrets;
 pub use in_memory_secrets::InMemoryDeviceSecrets;
 use zeroize::Zeroizing;
 
+#[cfg(windows)]
+use crate::ui_test_identity::is_ui_test_identity;
+
 use crate::protected_notes::{VAULT_ID_BYTES, hex_of};
 
 const PROTECTED_SECTION_PREFIX: &str = "getaxtools.MDX/protected/";
@@ -78,10 +81,13 @@ impl DeviceSecretStore for UnavailableSecrets {
     }
 }
 
-/// The store this PC uses: Credential Manager on Windows, none elsewhere yet.
-pub fn device_secret_store() -> Box<dyn DeviceSecretStore> {
+/// The store this PC uses: Credential Manager on Windows, none elsewhere yet. The UI test app has
+/// names of its own in it, so no test touches the user's remembered sections.
+pub fn device_secret_store(
+    #[cfg_attr(not(windows), allow(unused_variables))] identifier: &str,
+) -> Box<dyn DeviceSecretStore> {
     #[cfg(windows)]
-    if let Ok(store) = CredentialManagerSecrets::new() {
+    if let Ok(store) = CredentialManagerSecrets::new(is_ui_test_identity(identifier)) {
         return Box::new(store);
     }
     Box::new(UnavailableSecrets)

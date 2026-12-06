@@ -79,7 +79,7 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
 fn manage_protected_notes(app: &App, data_folder: &std::path::Path) {
     app.manage(Arc::new(LockRequests::default()));
     app.manage(Arc::new(ProtectedNotes::new(
-        device_secret_store(),
+        device_secret_store(&app.config().identifier),
         data_folder.join(PROTECTED_SECTION_RECORDS_FILE),
     )));
     app.manage(Arc::new(ProtectedIdleLock::new(Instant::now())));
