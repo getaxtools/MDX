@@ -122,7 +122,7 @@ fn no_plain_title_on_disk_for_an_attachment_name_or_its_bytes() {
         )
         .unwrap();
     assert_no_file_name_or_content_has(&opened.notes_folder, &secrets);
-    assert!(opened.notes.lock(&opened.place.lock_target()));
+    assert!(opened.notes.lock(&opened.place.lock_target()).is_some());
 
     assert_eq!(added.file_name, "Bank statement.png");
     assert_no_file_name_or_content_has(&opened.notes_folder, &secrets);

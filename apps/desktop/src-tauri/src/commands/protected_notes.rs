@@ -73,6 +73,9 @@ pub struct ProtectedNotes {
     /// Counted under the sections, so an unlock that began before every section locked keeps
     /// nothing.
     times_every_section_locked: AtomicU64,
+    /// Goes up with every lock and unlock, counted under the sections, so a window can tell which of
+    /// two answers about a section is the newer one.
+    generation: AtomicU64,
 }
 
 /// When an unlock began, against the times every section has locked.
@@ -88,6 +91,7 @@ impl ProtectedNotes {
             pending_recovery_passwords: Mutex::new(HashMap::new()),
             copies: RwLock::new(()),
             times_every_section_locked: AtomicU64::new(0),
+            generation: AtomicU64::new(0),
         }
     }
 
@@ -129,7 +133,7 @@ impl ProtectedNotes {
         start: &UnlockStart,
     ) -> Answer<UnlockAnswer> {
         let seen = section.record()?;
-        let folder_warning = {
+        let (folder_warning, generation) = {
             let mut sections = self.sections();
             if self.has_every_section_locked_since(start) {
                 return Err(ProtectedCommandError::Locked);
@@ -141,13 +145,25 @@ impl ProtectedNotes {
                 self.records.remember(&section.vault_id(), &seen);
             }
             sections.insert(place.location_key.clone(), section);
-            folder_warning
+            (folder_warning, self.next_generation())
         };
         if folder_warning.is_none() {
             self.finish_stopped_password_change(place)?;
         }
         self.note_this_pc_device_slot(place)?;
-        Ok(UnlockAnswer { folder_warning })
+        Ok(UnlockAnswer {
+            folder_warning,
+            generation,
+        })
+    }
+
+    /// Taken while holding the sections, so the order of generations is the order of the changes.
+    fn next_generation(&self) -> u64 {
+        self.generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn current_generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
     }
 
     /// Read while holding the sections, so no lock of every section can run before what follows.
@@ -233,24 +249,29 @@ impl ProtectedNotes {
     }
 
     /// Locks every section, as on sleep, session lock or quit; returns the locations that were open.
-    pub fn lock_all(&self) -> Vec<String> {
+    pub fn lock_all(&self) -> LockedSections {
         let mut sections = self.sections();
         self.times_every_section_locked
             .fetch_add(1, Ordering::SeqCst);
         self.awaiting().clear();
         self.pending_recovery_passwords().clear();
-        sections.drain().map(|(location, _)| location).collect()
+        let location_keys = sections.drain().map(|(location, _)| location).collect();
+        LockedSections {
+            location_keys,
+            generation: self.next_generation(),
+        }
     }
 }
 
 /// Sent to every window when sections lock, so each closes their notes; it names the notes
-/// locations by their canonical keys and holds nothing of the notes.
+/// locations by their canonical keys and the generation of the lock, and holds nothing of the notes.
 pub const PROTECTED_NOTES_LOCKED_EVENT: &str = "protected-notes-locked";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LockedSections {
     location_keys: Vec<String>,
+    generation: u64,
 }
 
 /// Sends an event to one window by its label.
@@ -268,21 +289,20 @@ impl WindowEmitter for AppHandle {
 pub fn broadcast_locked(
     emitter: &impl WindowEmitter,
     window_labels: &[String],
-    location_keys: Vec<String>,
+    locked: &LockedSections,
 ) {
-    if location_keys.is_empty() {
+    if locked.location_keys.is_empty() {
         return;
     }
-    let locked = LockedSections { location_keys };
     for label in window_labels {
-        emitter.emit_to_window(label, &locked);
+        emitter.emit_to_window(label, locked);
     }
 }
 
-fn broadcast_from(app: &AppHandle, location_keys: Vec<String>) {
-    clear_clipboard_after_lock(app, &location_keys);
+fn broadcast_from(app: &AppHandle, locked: &LockedSections) {
+    clear_clipboard_after_lock(app, &locked.location_keys);
     let labels = app.state::<Arc<OpenWindows>>().labels();
-    broadcast_locked(app, &labels, location_keys);
+    broadcast_locked(app, &labels, locked);
 }
 
 /// Locks every section once every window has saved what it could of their notes; edits a window
@@ -290,14 +310,14 @@ fn broadcast_from(app: &AppHandle, location_keys: Vec<String>) {
 pub async fn lock_every_section(app: &AppHandle, save_timeout: Duration) {
     let notes = Arc::clone(&app.state::<Arc<ProtectedNotes>>());
     save_everywhere_before_lock(app, notes.unlocked_location_keys(), save_timeout).await;
-    broadcast_from(app, notes.lock_all());
+    broadcast_from(app, &notes.lock_all());
 }
 
 /// Locks every section as the app quits, so their keys are wiped before the process ends. It saves
 /// nothing: a normal quit has closed every window, and a Windows shutdown asks none of them.
 pub fn lock_every_section_on_quit(app: &AppHandle) {
     if let Some(notes) = app.try_state::<Arc<ProtectedNotes>>() {
-        clear_clipboard_after_lock(app, &notes.lock_all());
+        clear_clipboard_after_lock(app, &notes.lock_all().location_keys);
     }
 }
 
@@ -401,6 +421,9 @@ pub struct ProtectedStatus {
     can_unlock_on_this_pc: bool,
     /// A re-encryption is not finished; it goes on once the section is unlocked.
     is_reencrypting: bool,
+    /// Of the last lock or unlock of any section, read with the section's state, so a window ignores
+    /// an answer older than one it has applied.
+    generation: u64,
 }
 
 /// The current password, the new one, and whether every file is to be sealed again with a new key.
@@ -452,6 +475,8 @@ pub struct FinishReencryption {
 pub struct UnlockAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     folder_warning: Option<FolderWarning>,
+    /// Of this unlock, newer than every lock and unlock before it.
+    generation: u64,
 }
 
 #[derive(Serialize)]
@@ -638,9 +663,17 @@ fn calibrated_parameters() -> KdfParameters {
 
 impl ProtectedNotes {
     fn status(&self, place: &SectionPlace) -> ProtectedStatus {
+        let (is_unlocked, generation) = {
+            let sections = self.sections();
+            (
+                sections.contains_key(&place.location_key),
+                self.current_generation(),
+            )
+        };
         ProtectedStatus {
             is_set_up: place.folder.is_set_up(),
-            is_unlocked: self.sections().contains_key(&place.location_key),
+            is_unlocked,
+            generation,
             can_unlock_on_this_pc: has_this_pc_device_slot(&place.folder, |vault_id| {
                 self.records.this_pc_device_slot(vault_id)
             }),
@@ -862,12 +895,14 @@ impl ProtectedNotes {
         self.note_this_pc_device_slot(place)
     }
 
-    /// Returns whether the section was unlocked.
-    fn lock(&self, target: &LockTarget) -> bool {
+    /// Returns the generation of the lock when the section was unlocked.
+    fn lock(&self, target: &LockTarget) -> Option<u64> {
+        let mut sections = self.sections();
         self.awaiting().remove(&target.location_key);
         self.pending_recovery_passwords()
             .remove(&target.location_key);
-        self.sections().remove(&target.location_key).is_some()
+        sections.remove(&target.location_key)?;
+        Some(self.next_generation())
     }
 
     /// Runs work on an unlocked section; what this PC saw of it is updated afterwards, unless a folder
@@ -1432,8 +1467,12 @@ pub async fn protected_forget_this_pc(location: String, window: WebviewWindow) -
 #[tauri::command]
 pub async fn protected_lock(location: String, window: WebviewWindow) -> Answer<()> {
     let target = lockable_section_place(&window, &location)?;
-    if state_of(&window).lock(&target) {
-        broadcast_from(window.app_handle(), vec![target.location_key]);
+    if let Some(generation) = state_of(&window).lock(&target) {
+        let locked = LockedSections {
+            location_keys: vec![target.location_key],
+            generation,
+        };
+        broadcast_from(window.app_handle(), &locked);
     }
     Ok(())
 }
@@ -1848,7 +1887,7 @@ mod tests {
         assert!(written.contains(&folder.path().join("app-data-protected-sections.json")));
 
         assert_no_file_name_or_content_has(folder.path(), &["Bank details", "PIN 4821"]);
-        assert!(notes.lock(&place.lock_target()));
+        assert!(notes.lock(&place.lock_target()).is_some());
         assert_no_file_name_or_content_has(folder.path(), &["Bank details", "PIN 4821"]);
     }
 
@@ -1866,7 +1905,7 @@ mod tests {
 
         assert_eq!(notes.list(&place).unwrap()[0].folder, "Money matters");
         assert_no_file_name_or_content_has(folder.path(), &secrets);
-        assert!(notes.lock(&place.lock_target()));
+        assert!(notes.lock(&place.lock_target()).is_some());
         assert_no_file_name_or_content_has(folder.path(), &secrets);
     }
 
@@ -1990,8 +2029,16 @@ mod tests {
             "window-3".to_owned(),
         ];
 
-        broadcast_locked(&emitter, &windows, vec!["c:\\notes".to_owned()]);
-        broadcast_locked(&emitter, &windows, Vec::new());
+        let locked = LockedSections {
+            location_keys: vec!["c:\\notes".to_owned()],
+            generation: 7,
+        };
+        let none = LockedSections {
+            location_keys: Vec::new(),
+            generation: 8,
+        };
+        broadcast_locked(&emitter, &windows, &locked);
+        broadcast_locked(&emitter, &windows, &none);
 
         let sent = emitter.0.lock().unwrap();
         assert_eq!(
@@ -2002,7 +2049,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&sent[0].1).unwrap(),
-            r#"{"locationKeys":["c:\\notes"]}"#
+            r#"{"locationKeys":["c:\\notes"],"generation":7}"#
         );
     }
 
@@ -2011,7 +2058,10 @@ mod tests {
         let (_folder, notes, place) = start();
         notes.set_up(&place, PASSWORD, QUICK).unwrap();
 
-        assert_eq!(notes.lock_all(), std::slice::from_ref(&place.location_key));
+        assert_eq!(
+            notes.lock_all().location_keys,
+            std::slice::from_ref(&place.location_key)
+        );
         assert!(!notes.status(&place).is_unlocked);
     }
 
@@ -2119,3 +2169,6 @@ mod key_change_tests;
 
 #[cfg(test)]
 mod move_tests;
+
+#[cfg(test)]
+mod generation_tests;

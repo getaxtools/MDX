@@ -563,7 +563,7 @@ fn no_plain_title_on_disk_through_a_password_change_with_re_encryption() {
         .finish_reencryption(&place, NEW_PASSWORD, counted(Some(1)))
         .unwrap();
     assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
-    assert!(first_pc.lock(&place.lock_target()));
+    assert!(first_pc.lock(&place.lock_target()).is_some());
 
     assert_eq!((progress.remaining, progress.held_back), (0, 1));
     assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
@@ -572,7 +572,7 @@ fn no_plain_title_on_disk_through_a_password_change_with_re_encryption() {
 #[test]
 fn no_plain_title_on_disk_through_a_recovery_reset_and_a_new_recovery_key() {
     let (folder, place, first_pc, note, old_recovery) = section_with_bank_details();
-    assert!(first_pc.lock(&place.lock_target()));
+    assert!(first_pc.lock(&place.lock_target()).is_some());
 
     first_pc
         .unlock_with_recovery(&place, &recovery(&old_recovery, NEW_PASSWORD), QUICK)
@@ -585,7 +585,7 @@ fn no_plain_title_on_disk_through_a_recovery_reset_and_a_new_recovery_key() {
     let recovery_keys = [old_recovery.as_str(), new_recovery.as_str()];
     let opened = first_pc.open(&place, &note).unwrap();
     assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
-    assert!(first_pc.lock(&place.lock_target()));
+    assert!(first_pc.lock(&place.lock_target()).is_some());
 
     assert_eq!(opened.text, "PIN 4821");
     assert_no_title_text_password_or_recovery_key_under(folder.path(), &recovery_keys);
