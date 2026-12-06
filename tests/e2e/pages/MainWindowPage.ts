@@ -413,11 +413,6 @@ export class MainWindowPage {
     return this.sidebarEntryNames('recentFiles.title');
   }
 
-  async openRecentFile(fileName: string): Promise<void> {
-    const section = await this.sidebarSection('recentFiles.title');
-    await section.$(treeItemContaining(fileName)).click();
-  }
-
   private async waitForNames(
     what: string,
     currentNames: () => Promise<string[]>,
