@@ -446,3 +446,10 @@ export {
   protectedAttachmentPath,
 } from './protected-notes/protectedAttachments';
 export { searchProtectedNotes } from './protected-notes/searchProtectedNotes';
+export {
+  MAX_WEB_ADDRESS_LENGTH,
+  parseWebAddress,
+  type WebAddress,
+  type WebAddressRefusal,
+  type WebAddressResult,
+} from './remote-documents/parseWebAddress';
