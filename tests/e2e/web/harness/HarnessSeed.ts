@@ -45,6 +45,8 @@ export interface HarnessSeed {
   readonly specProjects?: Readonly<Record<string, InMemorySpecProject>>;
   /** The workspace file the app is started with, which it offers to open. */
   readonly startupWorkspaceFile?: WorkspaceFileContents;
+  /** The notes the first Notes workspace's folder holds, by their paths in it. */
+  readonly noteFiles?: Readonly<Record<string, string>>;
 }
 
 /** What the system clipboard holds, as text and as HTML. */

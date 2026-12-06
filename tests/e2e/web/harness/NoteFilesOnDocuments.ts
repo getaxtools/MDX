@@ -6,10 +6,19 @@ import {
   type NoteInFolder,
 } from '@mdx/platform';
 
-/** A created note can be opened as a document; other changes to notes do not reach the document fake. */
+/** Notes that open as documents: what a note holds is what the document of the same path holds. */
 export class NoteFilesOnDocuments extends InMemoryNoteFiles {
-  constructor(private readonly documentFiles: InMemoryDocumentFiles) {
-    super();
+  constructor(
+    private readonly documentFiles: InMemoryDocumentFiles,
+    seededNotes: Readonly<Record<string, string>> = {},
+    notesFolder = '',
+  ) {
+    super({ texts: seededNotes, folders: foldersAbove(Object.keys(seededNotes), notesFolder) });
+    for (const [path, text] of Object.entries(seededNotes)) documentFiles.write(path, text);
+  }
+
+  override textOf(path: string): string | undefined {
+    return super.textOf(path) === undefined ? undefined : this.documentFiles.textOf(path);
   }
 
   override async createNote(creation: NoteCreation): Promise<DocumentLocation> {
@@ -23,4 +32,17 @@ export class NoteFilesOnDocuments extends InMemoryNoteFiles {
     this.documentFiles.write(note.displayPath, creation.text);
     return note;
   }
+}
+
+/** The folders between the notes folder and each note, outermost first. */
+function foldersAbove(notePaths: readonly string[], notesFolder: string): string[] {
+  const folders = new Set<string>();
+  for (const path of notePaths) {
+    const parts = path
+      .slice(notesFolder.length + 1)
+      .split('\\')
+      .slice(0, -1);
+    parts.forEach((_, index) => folders.add([notesFolder, ...parts.slice(0, index + 1)].join('\\')));
+  }
+  return [...folders];
 }

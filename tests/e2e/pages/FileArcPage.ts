@@ -1,7 +1,6 @@
 import { createTranslator } from '@mdx/i18n';
 
 const translator = createTranslator();
-const ARC_LABEL_KEYS = { files: 'fileArc.label', notes: 'fileArc.notes.label' } as const;
 /** Longer than any open, so an arc that never shows fails the test instead of hanging it. */
 const OPEN_WAIT_LIMIT_MS = 2000;
 
@@ -14,12 +13,8 @@ export class FileArcPage {
   private readonly openArcSelector: string;
   private readonly highlightedSelector: string;
 
-  /** The arc of a Markdown viewer workspace moves between files, a Notes workspace's between notes. */
-  constructor(
-    private readonly browser: WebdriverIO.Browser,
-    wording: keyof typeof ARC_LABEL_KEYS = 'files',
-  ) {
-    this.arcSelector = `[role="listbox"][aria-label="${translator.translate(ARC_LABEL_KEYS[wording])}"]`;
+  constructor(private readonly browser: WebdriverIO.Browser) {
+    this.arcSelector = `[role="listbox"][aria-label="${translator.translate('fileArc.label')}"]`;
     this.openArcSelector = `${this.arcSelector}:not([inert])`;
     this.highlightedSelector = `${this.openArcSelector} [role="option"][aria-selected="true"]`;
   }

@@ -3,6 +3,7 @@ import type { Locator, Page } from 'playwright-core';
 import { expect } from 'vitest';
 
 const translator = createTranslator();
+const ARC_LABEL_KEYS = { files: 'fileArc.label', notes: 'fileArc.notes.label' } as const;
 const DOCUMENT_AREA_SELECTOR = '.reading-area main';
 /** Longer than any open, so an arc that never shows fails the test instead of hanging it. */
 const OPEN_WAIT_LIMIT_MS = 2000;
@@ -15,8 +16,14 @@ export class WebFileArcPage {
   private readonly arc: Locator;
   private readonly openArc: Locator;
 
-  constructor(private readonly page: Page) {
-    this.arc = page.locator(`[role="listbox"][aria-label="${translator.translate('fileArc.label')}"]`);
+  /** The arc of a Markdown viewer workspace moves between files, a Notes workspace's between notes. */
+  constructor(
+    private readonly page: Page,
+    wording: keyof typeof ARC_LABEL_KEYS = 'files',
+  ) {
+    this.arc = page.locator(
+      `[role="listbox"][aria-label="${translator.translate(ARC_LABEL_KEYS[wording])}"]`,
+    );
     this.openArc = this.arc.and(page.locator(':not([inert])'));
   }
 

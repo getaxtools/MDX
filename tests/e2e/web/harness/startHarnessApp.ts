@@ -44,6 +44,8 @@ const APP_INFO: AppInfo = { version: '0.0.0', dataFolder: 'C:\\MdxTest\\profile'
 /** The fakes a test reads, or that another fake stands on. */
 interface SharedFakes {
   readonly documentFiles: InMemoryDocumentFiles;
+  readonly noteFiles: NoteFilesOnDocuments;
+  readonly notesLocations: InMemoryNotesLocations;
   readonly appState: InMemoryAppState;
   readonly desktopShell: InMemoryDesktopShell;
   readonly documentWatcher: InMemoryDocumentWatcher;
@@ -69,8 +71,11 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
   workspaceFiles.startupFile = seed.startupWorkspaceFile;
   const protectedNotes = new ProtectedNotesWithUnlockEvents();
   await seedProtectedSections(protectedNotes, seed.protectedSections ?? []);
+  const noteFiles = new NoteFilesOnDocuments(documentFiles, seed.noteFiles, DEFAULT_NOTES_FOLDER);
   return {
     documentFiles,
+    noteFiles,
+    notesLocations: notesLocationsOf(seed),
     appState: new InMemoryAppState(seed.savedState),
     desktopShell: new InMemoryDesktopShell(),
     documentWatcher: new InMemoryDocumentWatcher(),
@@ -83,6 +88,13 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
     workspaceFiles,
     specProjects: new InMemorySpecProjects(seed.specProjects),
   };
+}
+
+function notesLocationsOf({ noteFiles = {} }: HarnessSeed): InMemoryNotesLocations {
+  const notesLocations = new InMemoryNotesLocations();
+  if (Object.keys(noteFiles).length > 0)
+    notesLocations.inspections.set(DEFAULT_NOTES_FOLDER.toLowerCase(), 'existingFiles');
+  return notesLocations;
 }
 
 function createSession({ documentFiles, appState, workspaceStore }: SharedFakes): ViewerSession {
@@ -126,15 +138,19 @@ function createController(
     documentExport: new InMemoryDocumentExport(),
     attachments: new InMemoryAttachments(),
     workspaceFiles: fakes.workspaceFiles,
-    notesLocations: new InMemoryNotesLocations(),
+    notesLocations: fakes.notesLocations,
     notesMoves: new InMemoryNotesMoves(),
-    noteFiles: new NoteFilesOnDocuments(fakes.documentFiles),
+    noteFiles: fakes.noteFiles,
     noteTransfer: new InMemoryNoteTransfer(),
     notesIndex: new InMemoryNotesIndex(),
     specProjects: fakes.specProjects,
     protectedNotes: fakes.protectedNotes,
     protectedDocuments: { isProtected: isProtectedLocation },
   });
+}
+
+function notesOf(noteFiles: NoteFilesOnDocuments): Record<string, string> {
+  return Object.fromEntries(noteFiles.notePaths().map((path) => [path, noteFiles.textOf(path) ?? '']));
 }
 
 function documentsByFolderOf(folders: InMemoryFolders): Record<string, readonly string[]> {
@@ -223,6 +239,7 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
         savedState: await fakes.appState.load(),
         documentsByFolder: documentsByFolderOf(fakes.folders),
         workspaceStore: await snapshotOfWorkspaceStore(fakes.workspaceStore),
+        noteFiles: notesOf(fakes.noteFiles),
       };
     },
   };

@@ -223,10 +223,20 @@ export class WebMainWindowPage {
    * files in a folder without any.
    */
   async waitForEmptyNotesFolder(): Promise<void> {
+    await this.confirmNotesFolder({ holdsFiles: false });
+  }
+
+  /**
+   * Waits until New Workspace has looked into the Notes folder, checks that it asks about the files the
+   * folder holds exactly when it holds any, and agrees to keep them.
+   */
+  async confirmNotesFolder({ holdsFiles }: { readonly holdsFiles: boolean }): Promise<void> {
     const step = this.page.locator('[role="dialog"] [role="group"][aria-labelledby="notes-location-label"]');
     await step.locator('code').waitFor();
     await expect.poll(() => step.getAttribute('aria-busy')).not.toBe('true');
-    expect(await step.getByLabel(translator.translate('workspaces.notes.useExistingFiles')).count()).toBe(0);
+    const agreement = step.getByLabel(translator.translate('workspaces.notes.useExistingFiles'));
+    expect(await agreement.count()).toBe(holdsFiles ? 1 : 0);
+    if (holdsFiles) await agreement.check();
   }
 
   async chooseTheme(label: string, themeId: string): Promise<void> {

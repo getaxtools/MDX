@@ -90,6 +90,8 @@ export interface WebLaunchOptions {
   readonly specProjectFixture?: SpecProjectFixture;
   /** Starts with the page's clock under the test's control; `advanceTime` moves it on. */
   readonly fakeClock?: { readonly startsAt?: Date };
+  /** Notes the first Notes workspace's folder already holds, by path inside it with `/` between the parts. */
+  readonly notes?: Readonly<Record<string, string>>;
 }
 
 /** What a restart opens at start-up, apart from the documents the app remembers. */
@@ -233,6 +235,11 @@ export class WebApp {
   /** What the document holds now, saved by the app or written by the test; none if it was deleted. */
   async documentText(fileName: string): Promise<string | undefined> {
     return this.page.evaluate((path) => window.mdxHarness?.documentText(path), documentPathOf(fileName));
+  }
+
+  /** What a note holds now, by its path inside the Notes folder; none if there is no such note. */
+  async noteText(notePath: string): Promise<string | undefined> {
+    return this.page.evaluate((path) => window.mdxHarness?.documentText(path), notePathOf(notePath));
   }
 
   /** Writes a document as another program would; the app learns of it only through `reportChange`. */
@@ -396,7 +403,14 @@ function seedFor(options: WebLaunchOptions): HarnessSeed {
       : {}),
     ...startupWorkspaceFileOf(options.workspaceFile),
     ...specProjectsOf(options.specProjectFixture),
+    ...notesOf(options.notes),
   };
+}
+
+function notesOf(notes: WebLaunchOptions['notes']) {
+  if (!notes) return {};
+  const noteFiles = Object.fromEntries(Object.entries(notes).map(([path, text]) => [notePathOf(path), text]));
+  return { noteFiles };
 }
 
 function specProjectsOf(fixtureName: SpecProjectFixture | undefined) {
@@ -458,6 +472,10 @@ function earlierLaunchOf(
     savedState: savedStateWith({ explorerFolders, favourites, ...view }),
     documentsByFolder: { [DOCUMENTS_FOLDER_PATH]: folderFileNames.map(documentPathOf) },
   };
+}
+
+function notePathOf(notePath: string): string {
+  return `${DEFAULT_NOTES_FOLDER}\\${notePath.replaceAll('/', '\\')}`;
 }
 
 function documentPathOf(fileName: string): string {
