@@ -142,6 +142,8 @@ export class ProtectedNotesActions {
   private isAskingToLock = false;
   /** Goes up whenever the section locks or is left. */
   private lockCount = 0;
+  /** Unlocks answered, by section; what was asked of a section before one cannot tell of it. */
+  private readonly answeredUnlocks = new Map<string, number>();
   /** The newest read still under way; an older one ending, even of the same section, leaves it. */
   private pendingRead: symbol | undefined;
   private forgettingRenders: Promise<void> = Promise.resolve();
@@ -363,26 +365,32 @@ export class ProtectedNotesActions {
     this.moveOut.forget();
   }
 
-  /** A section that cannot be read stays unknown and is read again on the next change. */
-  private async readSection(section: ShownSection): Promise<void> {
+  /**
+   * A section that cannot be read stays unknown and is read again on the next change. Resolves to
+   * whether the answer is now shown.
+   */
+  private async readSection(section: ShownSection): Promise<boolean> {
     // Reading a section that was left would lose track of the shown section's pending read.
-    if (this.section !== section) return;
+    if (this.section !== section) return false;
     const read = Symbol('section read');
     this.pendingRead = read;
     const { lockCount } = this;
-    // A lock or switch meanwhile reads again, so an answer or a failure from before it is thrown away.
-    const isOutdated = () => this.section !== section || lockCount !== this.lockCount;
+    const wasUnlockedSince = this.watchForUnlocks(section);
+    // A lock, switch or unlock meanwhile reads again, so what was asked before it is thrown away.
+    const isOutdated = () => this.section !== section || lockCount !== this.lockCount || wasUnlockedSince();
     try {
       await this.dependencies.whenWindowReported();
       const status = await this.dependencies.protectedNotes.status(section.path);
       const notes = status.isUnlocked ? await this.listNotes(section) : [];
-      if (isOutdated()) return;
+      if (isOutdated()) return false;
       const shownStatus = this.statusToShow(section, status);
       this.showStatus(shownStatus);
       this.showListing(shownStatus.isUnlocked ? notes : []);
       if (!status.isUnlocked) this.folderWarnings.delete(section.key);
+      return true;
     } catch {
       if (!isOutdated() && this.status === undefined) this.section = undefined;
+      return false;
     } finally {
       if (this.pendingRead === read) this.pendingRead = undefined;
     }
@@ -502,10 +510,21 @@ export class ProtectedNotesActions {
     this.unlockingKey = section.key;
     try {
       const { folderWarning } = await attempt(section.path);
+      this.answeredUnlocks.set(section.key, this.answeredUnlocksOf(section) + 1);
       if (folderWarning !== undefined) this.folderWarnings.set(section.key, folderWarning);
     } finally {
       this.unlockingKey = undefined;
     }
+  }
+
+  private answeredUnlocksOf({ key }: ShownSection): number {
+    return this.answeredUnlocks.get(key) ?? 0;
+  }
+
+  /** Tells whether an unlock of the section has answered since this call. */
+  private watchForUnlocks(section: ShownSection): () => boolean {
+    const answeredBefore = this.answeredUnlocksOf(section);
+    return () => this.answeredUnlocksOf(section) !== answeredBefore;
   }
 
   /** Only the folder warning's own button keeps the folder, which updates what this PC saw of it. */
@@ -672,10 +691,15 @@ export class ProtectedNotesActions {
 
   /** Locks and closes the section's tabs, which forgets their text. */
   private async lockNow(section: ShownSection): Promise<void> {
+    const wasUnlockedSince = this.watchForUnlocks(section);
+    let hasLocked = false;
     try {
       await this.dependencies.protectedNotes.lock(section.path);
+      hasLocked = true;
     } finally {
-      await this.closeNotesOf(section);
+      // An unlock answered meanwhile is newer than this lock, and so is its folder warning.
+      const isStillLocked = hasLocked && !wasUnlockedSince();
+      await (isStillLocked ? this.closeAsLocked(section) : this.closeNotesOf(section));
       await this.readShownAgain(section);
       this.dependencies.onChange();
     }
@@ -692,9 +716,19 @@ export class ProtectedNotesActions {
     for (const key of locationKeys) this.folderWarnings.delete(key);
     const { section } = this;
     if (!section) return;
-    if (locationKeys.includes(section.key)) await this.closeNotesOf(section);
-    await this.readSection(section);
-    if (this.section === section && this.status?.isUnlocked === false) await this.closeNotesOf(section);
+    if (locationKeys.includes(section.key)) await this.closeAsLocked(section);
+    const isAnswerShown = await this.readSection(section);
+    if (isAnswerShown && this.section === section && this.status?.isUnlocked === false)
+      await this.closeNotesOf(section);
+    this.dependencies.onChange();
+  }
+
+  /** A section known to have locked shows so at once, as reading it again may take long or fail. */
+  private async closeAsLocked(section: ShownSection): Promise<void> {
+    this.folderWarnings.delete(section.key);
+    if (this.section?.key === section.key && this.status)
+      this.showStatus({ ...this.status, isUnlocked: false });
+    await this.closeNotesOf(section);
     this.dependencies.onChange();
   }
 
