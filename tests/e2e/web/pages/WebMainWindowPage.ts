@@ -91,6 +91,15 @@ export class WebMainWindowPage {
     await this.pressShortcut('Enter');
   }
 
+  /** Opens the command palette, waits for a command to be offered and closes the palette again. */
+  async waitForPaletteCommand(commandName: string): Promise<void> {
+    await this.pressShortcut('Ctrl+Shift+P');
+    const palette = this.page.getByRole('dialog');
+    await palette.getByRole('combobox').fill(`>${commandName}`);
+    await palette.getByRole('option', { name: commandName }).first().waitFor();
+    await this.pressShortcut('Escape');
+  }
+
   sidebarSection(titleKey: MessageKey): Locator {
     const title = translator.translate(titleKey);
     return this.page
