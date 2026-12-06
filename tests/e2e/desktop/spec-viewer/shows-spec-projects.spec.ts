@@ -6,7 +6,7 @@ import { DesktopApp } from '../../support/DesktopApp';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
-const FIXTURE_PROJECTS_FOLDER = join(
+const FIXTURE_PROJECT_FOLDER = join(
   import.meta.dirname,
   '..',
   '..',
@@ -14,6 +14,7 @@ const FIXTURE_PROJECTS_FOLDER = join(
   'fixtures',
   'spec-projects',
   'ui',
+  'change-based',
 );
 const WORKSPACE_FILE = 'plans.mdxworkspace';
 const SECTION_TITLE = 'specViewer.sidebar.title';
@@ -27,10 +28,10 @@ interface OpenedWorkspace {
   readonly mainWindow: MainWindowPage;
 }
 
-/** Copies a fixture project into a new temporary folder and opens it as a Spec viewer workspace. */
-async function openSpecWorkspace(fixture: 'change-based' | 'feature-numbered'): Promise<OpenedWorkspace> {
+/** Copies the change-based fixture project into a new temporary folder and opens it as a Spec viewer workspace. */
+async function openSpecWorkspace(): Promise<OpenedWorkspace> {
   const workspace = TestWorkspace.create();
-  cpSync(join(FIXTURE_PROJECTS_FOLDER, fixture), workspace.documentsFolder, { recursive: true });
+  cpSync(FIXTURE_PROJECT_FOLDER, workspace.documentsFolder, { recursive: true });
   const file = { format: 'mdx-workspace', formatVersion: 1, name: 'Plans', kind: 'specViewer', roots: ['.'] };
   writeFileSync(workspace.documentPath(WORKSPACE_FILE), JSON.stringify(file));
   const app = await DesktopApp.launch({ workspace, documentFileNames: [WORKSPACE_FILE] });
@@ -61,62 +62,8 @@ describe('a Spec viewer workspace', () => {
   });
 
   describe('with a change-based project', () => {
-    it('shows its spec projects in place of Folders, with task progress', async () => {
-      opened = await openSpecWorkspace('change-based');
-      const { app, mainWindow } = opened;
-      await (await mainWindow.treeItem(SECTION_TITLE, 'add-pins')).waitForExist();
-
-      expect(await mainWindow.hasSidebarSection('explorer.folders.title')).toBe(false);
-      expect(await (await mainWindow.treeItem(SECTION_TITLE, 'add-pins')).getAttribute('aria-label')).toBe(
-        'add-pins, 1 of 2 tasks done',
-      );
-      expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-    });
-
-    it('opens the dashboard and a change page with its problems', async () => {
-      opened = await openSpecWorkspace('change-based');
-      const { app, mainWindow } = opened;
-      await (await mainWindow.treeItem(SECTION_TITLE, 'Dashboard')).click();
-      await mainWindow.waitForActiveTab(DASHBOARD_TAB);
-      await dashboardRow(opened, 'add-pins').waitForExist();
-      expect(await rowText(opened, 'add-pins')).toContain('1 of 2');
-      expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-
-      await dashboardRow(opened, 'add-pins').$('button=add-pins').click();
-
-      await mainWindow.waitForActiveTab('Change: add-pins');
-      await app.browser
-        .$(
-          './/*[normalize-space(.)=\'Requirement "Pin tabs" must include at least one scenario with text.\']',
-        )
-        .waitForExist();
-      expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-    });
-
-    it('previews the spec after a change and labels the delta sections of the delta', async () => {
-      opened = await openSpecWorkspace('change-based');
-      const { app, mainWindow } = opened;
-      await (await mainWindow.treeItem(SECTION_TITLE, 'add-pins')).click();
-      await mainWindow.waitForActiveTab('Change: add-pins');
-
-      await app.browser.$('button=Spec after this change: tabs').click();
-
-      await mainWindow.waitForActiveTab('After add-pins: tabs');
-      const added = app.browser.$(
-        './/li[contains(normalize-space(.), "Pin tabs") and .//span[normalize-space(.)="Added"]]',
-      );
-      await added.waitForExist();
-      expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-
-      await mainWindow.activateTab('Change: add-pins');
-      await app.browser.$('button=Spec delta: tabs').click();
-      await mainWindow.waitForActiveTab('spec.md');
-      await app.browser.$('section.mdx-spec-delta-added[aria-label="Added"]').waitForExist();
-      expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-    });
-
     it('shows a ticked task on the dashboard and in the sidebar after another program saves it', async () => {
-      opened = await openSpecWorkspace('change-based');
+      opened = await openSpecWorkspace();
       const { app, mainWindow, workspace } = opened;
       await (await mainWindow.treeItem(SECTION_TITLE, 'Dashboard')).click();
       await mainWindow.waitForActiveTab(DASHBOARD_TAB);
@@ -133,28 +80,6 @@ describe('a Spec viewer workspace', () => {
       expect(await (await mainWindow.treeItem(SECTION_TITLE, 'add-pins')).getAttribute('aria-label')).toBe(
         'add-pins, 2 of 2 tasks done',
       );
-      expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-    });
-  });
-
-  describe('with a feature-numbered project', () => {
-    it('opens a feature page and links the story labels of its tasks to the feature spec', async () => {
-      opened = await openSpecWorkspace('feature-numbered');
-      const { app, mainWindow } = opened;
-      await (await mainWindow.treeItem(SECTION_TITLE, '001-photo-albums')).click();
-      await mainWindow.waitForActiveTab('Feature: 001-photo-albums');
-      await app.browser.$('.//article//h1[normalize-space(.)="001-photo-albums"]').waitForExist();
-      expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-
-      await app.browser.$('.//article//button[normalize-space(.)="Tasks"]').click();
-      await mainWindow.waitForActiveTab('tasks.md');
-      const storyLink = app.browser.$('.//a[@data-mdx-link="document"][normalize-space(.)="[US1]"]');
-      await storyLink.waitForExist();
-      expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-
-      await storyLink.click();
-
-      await mainWindow.waitForActiveTab('spec.md');
       expect(await findAccessibilityViolations(app.browser)).toEqual([]);
     });
   });

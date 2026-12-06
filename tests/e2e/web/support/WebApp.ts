@@ -9,6 +9,7 @@ import {
   type ProtectedSectionStatus,
   type SeededProtectedSection,
 } from '../harness/HarnessSeed';
+import { readSpecProjectFixture } from './readSpecProjectFixture';
 
 const FIXTURE_DOCUMENTS_FOLDER = join(import.meta.dirname, '..', '..', '..', 'fixtures', 'documents');
 /** What the documents folder lists, in the order the Explorer shows it. */
@@ -46,6 +47,9 @@ export async function closeBrowserOfThisWorker(): Promise<void> {
   await (await browser)?.close();
 }
 
+/** The spec project folders of the fixtures that a launch can hold in the documents folder. */
+export type SpecProjectFixture = 'change-based' | 'feature-numbered';
+
 /** A workspace file of the documents folder that the app is started with. */
 export interface WorkspaceFileOption {
   readonly fileName: string;
@@ -82,6 +86,8 @@ export interface WebLaunchOptions {
   };
   /** Starts with this workspace file, as if it had been double-clicked; the app asks before opening it. */
   readonly workspaceFile?: WorkspaceFileOption;
+  /** Starts with this spec project folder of the fixtures as the contents of the documents folder. */
+  readonly specProjectFixture?: SpecProjectFixture;
   /** Starts with the page's clock under the test's control; `advanceTime` moves it on. */
   readonly fakeClock?: { readonly startsAt?: Date };
 }
@@ -261,6 +267,22 @@ export class WebApp {
     );
   }
 
+  /** Writes a file of the spec project as another program would; the app learns of it only through `reportSpecProjectChange`. */
+  async writeSpecProjectFile(relativePath: string, text: string): Promise<void> {
+    await this.page.evaluate(
+      ({ root, path, content }) => window.mdxHarness?.writeSpecProjectFile(root, path, content),
+      { root: DOCUMENTS_FOLDER_PATH, path: relativePath, content: text },
+    );
+  }
+
+  /** Tells the app, as its project watcher does, that the spec project changed on disk. */
+  async reportSpecProjectChange(): Promise<void> {
+    await this.page.evaluate(
+      (root) => window.mdxHarness?.reportSpecProjectChange(root),
+      DOCUMENTS_FOLDER_PATH,
+    );
+  }
+
   /** Asks the running app to open documents, as a second launch of the program would. */
   async requestDocuments(fileNames: readonly string[]): Promise<void> {
     await this.page.evaluate(
@@ -365,7 +387,13 @@ function seedFor(options: WebLaunchOptions): HarnessSeed {
       ? { protectedSections: [protectedSectionOf(options.protectedSection)] }
       : {}),
     ...startupWorkspaceFileOf(options.workspaceFile),
+    ...specProjectsOf(options.specProjectFixture),
   };
+}
+
+function specProjectsOf(fixtureName: SpecProjectFixture | undefined) {
+  if (!fixtureName) return {};
+  return { specProjects: { [DOCUMENTS_FOLDER_PATH]: { files: readSpecProjectFixture(fixtureName) } } };
 }
 
 function startupWorkspaceFileOf(workspaceFile: WorkspaceFileOption | undefined) {

@@ -1,4 +1,4 @@
-import type { StoredWorkspace, WorkspaceFileContents } from '@mdx/platform';
+import type { InMemorySpecProject, StoredWorkspace, WorkspaceFileContents } from '@mdx/platform';
 
 /** The workspaces the store holds, as a restart finds them. */
 export interface WorkspaceStoreSnapshot {
@@ -41,6 +41,8 @@ export interface HarnessSeed {
   readonly workspaceStore?: WorkspaceStoreSnapshot;
   /** The protected sections an earlier launch set up; none for a first launch. */
   readonly protectedSections?: readonly SeededProtectedSection[];
+  /** The spec projects the folders hold, by the path of the folder each is scanned from. */
+  readonly specProjects?: Readonly<Record<string, InMemorySpecProject>>;
   /** The workspace file the app is started with, which it offers to open. */
   readonly startupWorkspaceFile?: WorkspaceFileContents;
 }
@@ -70,6 +72,10 @@ export interface HarnessProbe {
   clipboard(): ClipboardContents;
   /** Puts text or HTML on the clipboard as another program would; what is left out stays as it was. */
   setClipboard(contents: Partial<ClipboardContents>): void;
+  /** Writes a file of a spec project as another program would, without telling the app. */
+  writeSpecProjectFile(root: string, relativePath: string, text: string): void;
+  /** Tells the app, as the project watcher does, that a spec project changed on disk. */
+  reportSpecProjectChange(root: string): void;
   /** Asks the running app to open documents, as a second launch or a file association does. */
   requestDocuments(paths: readonly string[]): void;
   /** Asks the app to show a workspace, as another window does, and to open documents in it. */

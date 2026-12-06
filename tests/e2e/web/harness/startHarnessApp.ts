@@ -35,6 +35,7 @@ import { IdleLockWatch } from './IdleLockWatch';
 import { FoldersOverDocuments } from './FoldersOverDocuments';
 import { NoteFilesOnDocuments } from './NoteFilesOnDocuments';
 import { ProtectedNotesWithUnlockEvents } from './ProtectedNotesWithUnlockEvents';
+import { specProjectFilePath } from './specProjectFilePath';
 import { seedProtectedSections } from './seedProtectedSections';
 import { fillWorkspaceStore, snapshotOfWorkspaceStore } from './WorkspaceStoreSnapshot';
 
@@ -53,6 +54,7 @@ interface SharedFakes {
   readonly appWindows: InMemoryAppWindows;
   readonly protectedNotes: ProtectedNotesWithUnlockEvents;
   readonly workspaceFiles: InMemoryWorkspaceFiles;
+  readonly specProjects: InMemorySpecProjects;
 }
 
 async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
@@ -60,6 +62,9 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
   if (seed.workspaceStore) await fillWorkspaceStore(workspaceStore, seed.workspaceStore);
   const documentFiles = new InMemoryDocumentFiles(seed.textByPath);
   for (const folderPath of Object.keys(seed.documentsByFolder ?? {})) documentFiles.addFolder(folderPath);
+  for (const [root, { files }] of Object.entries(seed.specProjects ?? {}))
+    for (const [relativePath, text] of Object.entries(files))
+      documentFiles.write(specProjectFilePath(root, relativePath), text);
   const workspaceFiles = new InMemoryWorkspaceFiles();
   workspaceFiles.startupFile = seed.startupWorkspaceFile;
   const protectedNotes = new ProtectedNotesWithUnlockEvents();
@@ -76,6 +81,7 @@ async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
     appWindows: new InMemoryAppWindows('main'),
     protectedNotes,
     workspaceFiles,
+    specProjects: new InMemorySpecProjects(seed.specProjects),
   };
 }
 
@@ -125,7 +131,7 @@ function createController(
     noteFiles: new NoteFilesOnDocuments(fakes.documentFiles),
     noteTransfer: new InMemoryNoteTransfer(),
     notesIndex: new InMemoryNotesIndex(),
-    specProjects: new InMemorySpecProjects(),
+    specProjects: fakes.specProjects,
     protectedNotes: fakes.protectedNotes,
     protectedDocuments: { isProtected: isProtectedLocation },
   });
@@ -180,6 +186,13 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
       if (text !== undefined) fakes.desktopShell.clipboardText = text;
       if (html !== undefined) fakes.desktopShell.clipboardHtml = html;
     },
+    writeSpecProjectFile: (root, relativePath, text) => {
+      fakes.specProjects.writeFile(root, relativePath, text);
+      fakes.documentFiles.write(specProjectFilePath(root, relativePath), text);
+    },
+    reportSpecProjectChange: (root) => {
+      fakes.specProjects.reportChanges([root]);
+    },
     requestDocuments: (paths) => {
       fakes.requests.requestDocuments(paths);
     },
@@ -202,6 +215,7 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
     seedForRestart: async () => {
       if ((await fakes.protectedNotes.status(DEFAULT_NOTES_FOLDER)).isSetUp)
         throw new Error('A protected section does not survive a restart of the harness');
+      if (seed.specProjects) throw new Error('A spec project does not survive a restart of the harness');
       await controller.saveNow();
       return {
         textByPath: fakes.documentFiles.textsByPath(),
