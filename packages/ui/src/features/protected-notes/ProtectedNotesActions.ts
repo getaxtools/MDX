@@ -67,8 +67,8 @@ export interface ProtectedNotesActionsDependencies {
   readonly showSetUpDialog: () => void;
   readonly closeSetUpDialog: () => void;
   readonly showNotice: (key: MessageKey, values?: Readonly<Record<string, string>>) => void;
-  /** Takes away a notice raised while the section was unlocked, which may name its notes. */
-  readonly dismissSectionNotice: () => void;
+  /** Takes away a notice that may name notes of the section, answering which one went. */
+  readonly dismissSectionNotice: () => MessageKey | undefined;
   /** Saves the unsaved edits of this window's protected notes before a lock; false when one was not saved. */
   readonly saveProtectedEdits: () => Promise<boolean>;
   /** Whether this window still has unsaved edits of protected notes. */
@@ -121,7 +121,7 @@ const RECOVERY_PROBLEMS: ProblemKeys = {
   passwordTooShort: 'protectedNotes.setUp.tooShort',
 };
 const OPEN_PROBLEMS: ProblemKeys = { tampered: 'protectedNotes.open.damaged' };
-/** Said instead of a notice naming a note that a lock overtook, when the user still has a copy to remove. */
+/** Said instead of a notice naming a note once a lock or leave forbids it, so a copy left is not missed. */
 const NAMELESS_COPY_NOTICES: Partial<Record<MessageKey, MessageKey>> = {
   'protectedNotes.moveIn.plainCopyKept': 'protectedNotes.lock.plainCopyLeft',
   'protectedNotes.moveOut.changedCopyKept': 'protectedNotes.lock.plainCopyLeft',
@@ -712,7 +712,10 @@ export class ProtectedNotesActions {
   /** What was shown while the section was unlocked goes; a section already seen as locked showed none. */
   private leaveContent(): void {
     this.lockCount += 1;
-    if (this.status?.isUnlocked === true) this.dependencies.dismissSectionNotice();
+    if (this.status?.isUnlocked !== true) return;
+    const dismissed = this.dependencies.dismissSectionNotice();
+    const nameless = dismissed && NAMELESS_COPY_NOTICES[dismissed];
+    if (nameless) this.dependencies.showNotice(nameless);
   }
 
   /** Closes the section's tabs and drops whatever was rendered of them. */

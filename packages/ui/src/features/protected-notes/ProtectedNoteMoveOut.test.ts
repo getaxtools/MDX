@@ -441,13 +441,12 @@ describe('a move out that ends after the section locked', () => {
       leftBehind: 'a plain copy',
       end: () => Promise.reject(new ProtectedNotesError('protectedNoteChangedCopyKept')),
       notice:
-        'A move ended after the protected notes were closed, and a plain copy of a note could not be removed. Delete it from the notes folder, or it stays readable.',
+        'A move could not remove a plain copy of a note. Delete it from the notes folder, or it stays readable.',
     },
     {
       leftBehind: 'the protected copy',
       end: () => Promise.resolve({ note: PLAIN, isProtectedCopyKept: true }),
-      notice:
-        'A move ended after the protected notes were closed, and a protected copy of a note could not be removed. It stays in Protected Notes.',
+      notice: 'A move could not remove a protected copy of a note. It stays in Protected Notes.',
     },
   ])('still says that $leftBehind was left behind', async ({ end, notice }) => {
     const { controller, protectedNotes, snapshot, noteId } = await startWithProtectedNote();
@@ -464,5 +463,25 @@ describe('a move out that ends after the section locked', () => {
     await moving;
 
     expect(snapshot().notice).toBe(notice);
+  });
+
+  it('says without a name that a copy was left when the section locks before the move is over', async () => {
+    const { controller, protectedNotes, snapshot, noteId } = await startWithProtectedNote();
+    let finish: (() => void) | undefined;
+    const list = vi.spyOn(protectedNotes, 'list');
+    vi.spyOn(protectedNotes, 'moveOut').mockImplementation(() => {
+      list.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve([]))));
+      return Promise.resolve({ note: PLAIN, isProtectedCopyKept: true });
+    });
+    const { moving } = await startMove(controller, noteId);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+    finish?.();
+    await moving;
+
+    expect(snapshot().notice).toBe(
+      'A move could not remove a protected copy of a note. It stays in Protected Notes.',
+    );
   });
 });

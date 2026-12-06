@@ -565,13 +565,12 @@ describe('a move in that ends after the section locked', () => {
       leftBehind: 'the plain file',
       end: () => Promise.resolve({ noteId: 'n1', isPlainCopyKept: true }),
       notice:
-        'A move ended after the protected notes were closed, and a plain copy of a note could not be removed. Delete it from the notes folder, or it stays readable.',
+        'A move could not remove a plain copy of a note. Delete it from the notes folder, or it stays readable.',
     },
     {
       leftBehind: 'a protected copy',
       end: () => Promise.reject(new ProtectedNotesError('plainNoteChangedCopyKept')),
-      notice:
-        'A move ended after the protected notes were closed, and a protected copy of a note could not be removed. It stays in Protected Notes.',
+      notice: 'A move could not remove a protected copy of a note. It stays in Protected Notes.',
     },
   ])('still says that $leftBehind was left behind', async ({ end, notice }) => {
     const { controller, protectedNotes, snapshot } = await startWithPlainNote();
@@ -588,5 +587,80 @@ describe('a move in that ends after the section locked', () => {
     await moving;
 
     expect(snapshot().notice).toBe(notice);
+  });
+});
+
+describe('a copy notice still shown when the section locks or is left', () => {
+  const PLAIN_COPY_LEFT =
+    'A move could not remove a plain copy of a note. Delete it from the notes folder, or it stays readable.';
+
+  async function moveLeavingThePlainFile() {
+    const viewer = await startWithPlainNote();
+    vi.spyOn(viewer.protectedNotes, 'moveIn').mockResolvedValue({ noteId: 'n1', isPlainCopyKept: true });
+    return viewer;
+  }
+
+  it('says without a name that a plain copy was left when the section locks during the move', async () => {
+    const { controller, session, snapshot } = await moveLeavingThePlainFile();
+    let finish: () => void = () => undefined;
+    const forget = vi
+      .spyOn(session, 'forgetDocument')
+      .mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    const { moving } = await startMove(controller);
+    await vi.waitFor(() => expect(forget).toHaveBeenCalled());
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+    finish();
+    await moving;
+
+    expect(snapshot().protectedNotes?.state).toBe('locked');
+    expect(snapshot().notice).toBe(PLAIN_COPY_LEFT);
+  });
+
+  it('says without a name that a plain copy was left when the user locks after the move', async () => {
+    const { controller, snapshot } = await moveLeavingThePlainFile();
+    await (
+      await startMove(controller)
+    ).moving;
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(snapshot().protectedNotes?.state).toBe('locked');
+    expect(snapshot().notice).toBe(PLAIN_COPY_LEFT);
+  });
+
+  it('says without a name that a plain copy was left when the section is left after the move', async () => {
+    const { controller, snapshot } = await moveLeavingThePlainFile();
+    await (
+      await startMove(controller)
+    ).moving;
+
+    await controller.execute({ kind: 'switchWorkspace', workspaceId: 'default' });
+
+    await vi.waitFor(() => expect(snapshot().notice).toBe(PLAIN_COPY_LEFT));
+  });
+
+  it('does not bring back a copy notice the user had dismissed', async () => {
+    const { controller, snapshot } = await moveLeavingThePlainFile();
+    await (
+      await startMove(controller)
+    ).moving;
+    controller.dismissNotice();
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(snapshot().notice).toBeUndefined();
+  });
+
+  it('only takes away a notice naming a note when no copy was left behind', async () => {
+    const { controller, protectedNotes, snapshot } = await startWithPlainNote();
+    vi.spyOn(protectedNotes, 'moveIn').mockRejectedValue(new ProtectedNotesError('accessDenied'));
+    await (
+      await startMove(controller)
+    ).moving;
+
+    await controller.execute({ kind: 'lockProtectedNotes' });
+
+    expect(snapshot().notice).toBeUndefined();
   });
 });

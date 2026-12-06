@@ -492,7 +492,8 @@ export class ViewerController {
   private externalLinkRequest: string | undefined;
   /** The document the web link asked about was in. */
   private externalLinkSourceKey: string | undefined;
-  private isNoticeFilledIn = false;
+  /** The key of the shown notice, only while it has values filled in. */
+  private filledInNoticeKey: MessageKey | undefined;
   private outsideLinkRequest: OutsideLinkRequest | undefined;
   private linkedHeadingRequest: LinkedHeadingRequest | undefined;
   private isSourceView = false;
@@ -2196,7 +2197,7 @@ export class ViewerController {
     values?: Readonly<Record<string, string | number>>,
     actions: readonly NoticeAction[] = [],
   ): void {
-    this.isNoticeFilledIn = values !== undefined;
+    this.filledInNoticeKey = values === undefined ? undefined : key;
     this.noticeActions = actions;
     this.publish(this.composeSnapshot(this.dependencies.translator.translate(key, values)));
   }
@@ -2208,12 +2209,14 @@ export class ViewerController {
   }
 
   /** A notice with nothing filled in names nothing the section held; any other one goes. */
-  private dismissSectionNotice(): void {
-    if (this.isNoticeFilledIn) this.dismissNotice();
+  private dismissSectionNotice(): MessageKey | undefined {
+    const key = this.filledInNoticeKey;
+    if (key !== undefined) this.dismissNotice();
+    return key;
   }
 
   dismissNotice(): void {
-    this.isNoticeFilledIn = false;
+    this.filledInNoticeKey = undefined;
     this.noticeActions = [];
     this.publish(this.composeSnapshot(undefined));
   }
