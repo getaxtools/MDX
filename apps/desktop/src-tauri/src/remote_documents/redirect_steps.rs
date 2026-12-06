@@ -46,6 +46,19 @@ impl<'policy> RedirectChain<'policy> {
         &self.current
     }
 
+    /// The checked target of a `Location` header before any lookup, so the caller knows which host to
+    /// look up for `follow`.
+    pub fn target_of(&self, location: &str) -> Result<CheckedAddress, RedirectRefusal> {
+        if self.followed >= MAX_REDIRECTS {
+            return Err(RedirectRefusal::TooManyRedirects);
+        }
+        let target = absolute_location(&self.current, location)?;
+        Ok(self
+            .policy
+            .check_address(&target)
+            .map_err(ResolveError::Refused)?)
+    }
+
     /// Checks and resolves the target of a `Location` header; on refusal the chain stays where it was.
     pub fn follow(
         &mut self,
@@ -476,6 +489,41 @@ mod tests {
         assert_eq!(chain.current().url(), "https://example.org/a");
         chain.follow("next.md", &public_lookup).unwrap();
         assert_eq!(chain.current().url(), "https://example.org/next.md");
+    }
+
+    #[test]
+    fn names_the_checked_target_of_a_location_without_looking_it_up() {
+        let policy = open();
+        let (chain, _) =
+            RedirectChain::start(&policy, &public_lookup, "https://example.org/a/b.md").unwrap();
+
+        let target = chain.target_of("//Other.example:8443/c.md").unwrap();
+
+        assert_eq!(target.url(), "https://other.example:8443/c.md");
+        assert_eq!(
+            chain.target_of("https://localhost/").err(),
+            Some(refused(AddressRefusal::LocalNetwork))
+        );
+        assert_eq!(
+            chain.target_of("#top").err(),
+            Some(RedirectRefusal::InvalidLocation)
+        );
+        assert_eq!(chain.current().url(), "https://example.org/a/b.md");
+    }
+
+    #[test]
+    fn names_no_target_after_five_redirects() {
+        let policy = open();
+        let (mut chain, _) =
+            RedirectChain::start(&policy, &public_lookup, "https://example.org/0").unwrap();
+        for step in 1..=MAX_REDIRECTS {
+            chain.follow(&format!("/{step}"), &public_lookup).unwrap();
+        }
+
+        assert_eq!(
+            chain.target_of("/6").err(),
+            Some(RedirectRefusal::TooManyRedirects)
+        );
     }
 
     #[test]
