@@ -33,9 +33,6 @@ const NOTES_INDEX_FOLDER_NAME: &str = "notes-index";
 /// What this PC last saw of each protected section, kept apart from the sections themselves.
 const PROTECTED_SECTION_RECORDS_FILE: &str = "protected-sections.json";
 const NOTES_MOVES_FOLDER_NAME: &str = "notes-moves";
-/// UI tests slow a move down, so they can try to type while it runs.
-#[cfg(debug_assertions)]
-const MOVE_PAUSE_OVERRIDE_VARIABLE: &str = "MDX_MOVE_FILE_PAUSE_MS";
 
 pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     let data_folder = data_folder(app)?;
@@ -89,26 +86,9 @@ fn manage_protected_notes(app: &App, data_folder: &std::path::Path) {
 }
 
 fn notes_moves(data_folder: &std::path::Path, access: &DocumentAccessList) -> Arc<NotesMoves> {
-    let moves = NotesMoves::new(
-        data_folder.join(NOTES_MOVES_FOLDER_NAME),
-        pause_after_each_moved_file(),
-    );
+    let moves = NotesMoves::new(data_folder.join(NOTES_MOVES_FOLDER_NAME), Duration::ZERO);
     moves.keep_unfinished_moves_read_only(access);
     Arc::new(moves)
-}
-
-#[cfg(debug_assertions)]
-fn pause_after_each_moved_file() -> Duration {
-    let pause_ms = std::env::var(MOVE_PAUSE_OVERRIDE_VARIABLE)
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(0);
-    Duration::from_millis(pause_ms)
-}
-
-#[cfg(not(debug_assertions))]
-const fn pause_after_each_moved_file() -> Duration {
-    Duration::ZERO
 }
 
 /// Each window hears only of the changed documents it watches.

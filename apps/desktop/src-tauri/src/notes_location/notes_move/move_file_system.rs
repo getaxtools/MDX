@@ -19,7 +19,7 @@ pub trait MoveFileSystem: Send + Sync {
     fn pause_after_file(&self) {}
 }
 
-/// The real disk; `pause_after_each_file` is zero outside UI tests.
+/// The real disk; `pause_after_each_file` is always zero now that no test slows a move.
 #[derive(Debug, Default)]
 pub struct DiskFileSystem {
     pub pause_after_each_file: Duration,
