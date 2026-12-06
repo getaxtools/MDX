@@ -18,6 +18,7 @@ function lineEndingOf(text: string): LineEnding {
 
 export class InMemoryDocumentFiles implements DocumentFilePort {
   private readonly textByKey = new Map<string, string>();
+  private readonly displayPathByKey = new Map<string, string>();
   private readonly modifiedAtByKey = new Map<string, number>();
   private writeCount = 0;
   private readonly unreachableKeys = new Set<string>();
@@ -42,6 +43,7 @@ export class InMemoryDocumentFiles implements DocumentFilePort {
     const { canonicalKey } = InMemoryDocumentFiles.locationOf(path);
     this.writeCount += 1;
     this.textByKey.set(canonicalKey, text);
+    this.displayPathByKey.set(canonicalKey, path);
     this.modifiedAtByKey.set(canonicalKey, this.writeCount);
   }
 
@@ -49,8 +51,17 @@ export class InMemoryDocumentFiles implements DocumentFilePort {
     return this.textByKey.get(InMemoryDocumentFiles.locationOf(path).canonicalKey);
   }
 
+  /** Every document that exists, by the path it was last written under. */
+  textsByPath(): Record<string, string> {
+    const texts: Record<string, string> = {};
+    for (const [key, text] of this.textByKey) texts[this.displayPathByKey.get(key) ?? key] = text;
+    return texts;
+  }
+
   delete(path: string): void {
-    this.textByKey.delete(InMemoryDocumentFiles.locationOf(path).canonicalKey);
+    const { canonicalKey } = InMemoryDocumentFiles.locationOf(path);
+    this.textByKey.delete(canonicalKey);
+    this.displayPathByKey.delete(canonicalKey);
   }
 
   makeUnreachable(path: string): void {

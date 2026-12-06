@@ -31,6 +31,7 @@ import { prepareDisplayLanguage } from '@mdx/ui/startup';
 import { mount } from 'svelte';
 import type { HarnessSeed } from './HarnessSeed';
 import { NoteFilesOnDocuments } from './NoteFilesOnDocuments';
+import { fillWorkspaceStore, snapshotOfWorkspaceStore } from './WorkspaceStoreSnapshot';
 
 const APP_INFO: AppInfo = { version: '0.0.0', dataFolder: 'C:\\MdxTest\\profile' };
 
@@ -40,18 +41,26 @@ interface SharedFakes {
   readonly appState: InMemoryAppState;
   readonly desktopShell: InMemoryDesktopShell;
   readonly documentWatcher: InMemoryDocumentWatcher;
+  readonly workspaceStore: InMemoryWorkspaceStore;
+  readonly folders: InMemoryFolders;
+  readonly folderWatcher: InMemoryFolderWatcher;
 }
 
-function createSharedFakes(seed: HarnessSeed): SharedFakes {
+async function createSharedFakes(seed: HarnessSeed): Promise<SharedFakes> {
+  const workspaceStore = new InMemoryWorkspaceStore();
+  if (seed.workspaceStore) await fillWorkspaceStore(workspaceStore, seed.workspaceStore);
   return {
     documentFiles: new InMemoryDocumentFiles(seed.textByPath),
     appState: new InMemoryAppState(seed.savedState),
     desktopShell: new InMemoryDesktopShell(),
     documentWatcher: new InMemoryDocumentWatcher(),
+    workspaceStore,
+    folders: foldersOf(seed),
+    folderWatcher: new InMemoryFolderWatcher(),
   };
 }
 
-function createSession({ documentFiles, appState }: SharedFakes): ViewerSession {
+function createSession({ documentFiles, appState, workspaceStore }: SharedFakes): ViewerSession {
   return new ViewerSession({
     documentFiles,
     appState,
@@ -59,7 +68,7 @@ function createSession({ documentFiles, appState }: SharedFakes): ViewerSession 
     // As the desktop UI test build does, so planned kinds can be turned on.
     kindRegistry: workspaceKindsFor({ allowsPlannedKindPreview: true }),
     appVersion: APP_INFO.version,
-    workspaceStore: new InMemoryWorkspaceStore(),
+    workspaceStore,
     windowId: 'main',
   });
 }
@@ -81,8 +90,8 @@ function createController(seed: HarnessSeed, fakes: SharedFakes, translator: Tra
     jumpList: new InMemoryJumpList(),
     watcher: fakes.documentWatcher,
     links: new InMemoryDocumentLinks(),
-    folders: foldersOf(seed),
-    folderWatcher: new InMemoryFolderWatcher(),
+    folders: fakes.folders,
+    folderWatcher: fakes.folderWatcher,
     favouritesFile: new InMemoryFavouritesFile(),
     desktopShell: fakes.desktopShell,
     documentExport: new InMemoryDocumentExport(),
@@ -99,11 +108,17 @@ function createController(seed: HarnessSeed, fakes: SharedFakes, translator: Tra
   });
 }
 
+function documentsByFolderOf(folders: InMemoryFolders): Record<string, readonly string[]> {
+  return Object.fromEntries(
+    Object.entries(folders.contentsOfFolders()).map(([path, { documents = [] }]) => [path, documents]),
+  );
+}
+
 /** The desktop app's interface on in-memory back ends, for tests that need only a browser. */
 export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
   const target = document.getElementById('app');
   if (!target) throw new Error('The #app element is missing from the harness page');
-  const fakes = createSharedFakes(seed);
+  const fakes = await createSharedFakes(seed);
   const { translator } = await prepareDisplayLanguage({
     savedState: seed.savedState,
     systemLocales: navigator.languages,
@@ -122,6 +137,22 @@ export async function startHarnessApp(seed: HarnessSeed): Promise<void> {
     },
     deleteDocument: (path) => {
       fakes.documentFiles.delete(path);
+    },
+    setFolderDocuments: (folderPath, documentPaths) => {
+      fakes.folders.setContents(folderPath, { documents: documentPaths });
+    },
+    reportFolderChange: (folderPath) => {
+      fakes.folderWatcher.reportChanges([folderPath]);
+    },
+    seedForRestart: async () => {
+      await controller.saveNow();
+      return {
+        textByPath: fakes.documentFiles.textsByPath(),
+        startupPaths: [],
+        savedState: await fakes.appState.load(),
+        documentsByFolder: documentsByFolderOf(fakes.folders),
+        workspaceStore: await snapshotOfWorkspaceStore(fakes.workspaceStore),
+      };
     },
   };
   mount(ViewerApp, {

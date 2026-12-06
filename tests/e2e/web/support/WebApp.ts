@@ -1,10 +1,20 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { inject } from 'vitest';
 import type { HarnessSeed } from '../harness/HarnessSeed';
 
 const FIXTURE_DOCUMENTS_FOLDER = join(import.meta.dirname, '..', '..', '..', 'fixtures', 'documents');
+/** What the documents folder lists, in the order the Explorer shows it. */
+const DOCUMENTS_FOLDER_FILE_NAMES = [
+  'extended-syntax.md',
+  'getting-started.md',
+  'gfm-showcase.md',
+  'math.md',
+  'README.md',
+  'release-notes.md',
+  'script-in-document.md',
+];
 const DOCUMENTS_FOLDER_PATH = 'C:\\MdxTest\\documents';
 /** The size the desktop app opens its first window at. */
 const WINDOW_SIZE = { width: 1200, height: 800 };
@@ -31,6 +41,8 @@ export async function closeBrowserOfThisWorker(): Promise<void> {
 
 export interface WebLaunchOptions {
   readonly documentFileNames?: readonly string[];
+  /** Fixture documents that exist in the documents folder without being opened at start-up. */
+  readonly storedDocumentFileNames?: readonly string[];
   /** Documents a spec writes itself, by file name; each opens after the fixtures. */
   readonly writtenDocuments?: Readonly<Record<string, string>>;
   /** Starts in this display language, as if it had been chosen in Settings. */
@@ -39,23 +51,56 @@ export interface WebLaunchOptions {
   readonly showsDocumentsFolder?: boolean;
   /** Refusals the documents are meant to cause, written as `directive blocked sample`. */
   readonly expectedRefusals?: readonly string[];
+  /** The state an earlier launch saved, as the app finds it; none for a first launch. */
+  readonly savedState?: unknown;
 }
 
-interface SavedKinds {
-  readonly workspaceKinds?: { readonly activeKindId: string };
+/** What a restart opens at start-up, apart from the documents the app remembers. */
+export type RestartOptions = Pick<WebLaunchOptions, 'documentFileNames' | 'writtenDocuments'>;
+
+interface SavedLocation {
+  readonly canonicalKey: string;
+  readonly fileName: string;
+}
+
+/** The parts of the saved state the specs read. */
+export interface SavedAppState {
+  readonly tabs: {
+    readonly tabs: readonly { readonly location: SavedLocation; readonly scrollRatio?: number }[];
+    readonly activeKey?: string;
+  };
+  readonly favourites: readonly { readonly location: SavedLocation }[];
+  readonly workspaceKinds?: { readonly enabledKindIds: readonly string[]; readonly activeKindId: string };
+  readonly shortcutOverrides?: Readonly<Record<string, readonly string[]>>;
+  readonly view?: {
+    readonly wheelDock?: string;
+    readonly collapsedExplorerSections?: readonly string[];
+    readonly explorerSectionHeights?: Readonly<Record<string, number>>;
+    readonly panelWidths?: Readonly<Record<string, number>>;
+  };
 }
 
 export class WebApp {
   private constructor(
     readonly page: Page,
-    private readonly context: BrowserContext,
-    private readonly problems: readonly string[],
+    private readonly started: {
+      readonly context: BrowserContext;
+      readonly problems: readonly string[];
+      readonly options: WebLaunchOptions;
+    },
   ) {}
 
-  static async launch(options: WebLaunchOptions = {}): Promise<WebApp> {
+  static launch(options: WebLaunchOptions = {}): Promise<WebApp> {
+    return WebApp.open(options, seedFor(options));
+  }
+
+  private static async open(options: WebLaunchOptions, seed: HarnessSeed): Promise<WebApp> {
     const harnessUrl = inject('harnessUrl');
     const browser = await browserOfThisWorker();
-    const context = await browser.newContext({ viewport: WINDOW_SIZE, locale: 'en-US' });
+    const context = await browser.newContext({
+      viewport: WINDOW_SIZE,
+      locale: 'en-US',
+    });
     context.setDefaultTimeout(ACTION_TIMEOUT_MS);
     context.setDefaultNavigationTimeout(APP_START_TIMEOUT_MS);
     const problems: string[] = [];
@@ -63,14 +108,14 @@ export class WebApp {
     await reportUnexpectedRefusals(context, options, problems);
     await context.addInitScript((seed: HarnessSeed) => {
       window.mdxHarnessSeed = seed;
-    }, seedFor(options));
+    }, seed);
     const page = await context.newPage();
     page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
     await openStartedApp(page, harnessUrl).catch(async (error: unknown) => {
       await context.close();
       throw startFailureOf(error, problems);
     });
-    return new WebApp(page, context, problems);
+    return new WebApp(page, { context, problems, options });
   }
 
   /** The title the app asks the system to give its window. */
@@ -78,10 +123,25 @@ export class WebApp {
     return this.page.evaluate(() => window.mdxHarness?.windowTitle() ?? '');
   }
 
+  /**
+   * Closes the app as the user would and starts it again on what it saved: the state, every document
+   * and folder, and the workspaces. Documents opened from the command line are the only new input.
+   */
+  async restart(startWith: RestartOptions = {}): Promise<WebApp> {
+    const remembered = await this.page.evaluate(() => window.mdxHarness?.seedForRestart());
+    if (!remembered) throw new Error('The page has no harness to restart from');
+    await this.quit();
+    return WebApp.open(this.started.options, withStartupDocuments(remembered, startWith));
+  }
+
+  /** The state the app has saved so far, as a restarted app would read it. */
+  async savedState(): Promise<SavedAppState | undefined> {
+    return (await this.page.evaluate(() => window.mdxHarness?.savedState())) as SavedAppState | undefined;
+  }
+
   /** The kind the saved state names as shown, once the app has saved one. */
   async savedActiveKindId(): Promise<string | undefined> {
-    const state = await this.page.evaluate(() => window.mdxHarness?.savedState());
-    return (state as SavedKinds | undefined)?.workspaceKinds?.activeKindId;
+    return (await this.savedState())?.workspaceKinds?.activeKindId;
   }
 
   /** What the document holds now, saved by the app or written by the test; none if it was deleted. */
@@ -106,6 +166,22 @@ export class WebApp {
     await this.page.evaluate((path) => window.mdxHarness?.deleteDocument(path), documentPathOf(fileName));
   }
 
+  /** Makes the documents folder list these documents, as another program adding or removing files would. */
+  async setDocumentsFolderContents(fileNames: readonly string[]): Promise<void> {
+    await this.page.evaluate(({ folder, paths }) => window.mdxHarness?.setFolderDocuments(folder, paths), {
+      folder: DOCUMENTS_FOLDER_PATH,
+      paths: fileNames.map(documentPathOf),
+    });
+  }
+
+  /** Tells the app, as the folder watcher does, that the documents folder changed on disk. */
+  async reportDocumentsFolderChange(): Promise<void> {
+    await this.page.evaluate(
+      (folder) => window.mdxHarness?.reportFolderChange(folder),
+      DOCUMENTS_FOLDER_PATH,
+    );
+  }
+
   /**
    * Closes the page and fails the test if it threw, asked for anything outside the harness or did
    * anything the content security policy refuses.
@@ -113,8 +189,9 @@ export class WebApp {
   async quit(): Promise<void> {
     // A round trip, so reports the page has already sent arrive before it closes.
     await this.page.evaluate(() => undefined).catch(() => undefined);
-    await this.context.close();
-    if (this.problems.length > 0) throw new Error(this.problems.join('\n'));
+    const { context, problems } = this.started;
+    await context.close();
+    if (problems.length > 0) throw new Error(problems.join('\n'));
   }
 }
 
@@ -158,15 +235,42 @@ async function reportUnexpectedRefusals(
 }
 
 function seedFor(options: WebLaunchOptions): HarnessSeed {
-  const { documentFileNames = [], writtenDocuments = {} } = options;
-  const folderFileNames = options.showsDocumentsFolder ? readdirSync(FIXTURE_DOCUMENTS_FOLDER) : [];
+  const { documentFileNames = [], storedDocumentFileNames = [], writtenDocuments = {} } = options;
+  const folderFileNames = options.showsDocumentsFolder ? DOCUMENTS_FOLDER_FILE_NAMES : [];
   const documents = [
-    ...[...folderFileNames, ...documentFileNames].map((name) => [name, fixtureText(name)] as const),
+    ...[...folderFileNames, ...storedDocumentFileNames, ...documentFileNames].map(
+      (name) => [name, fixtureText(name)] as const,
+    ),
     ...Object.entries(writtenDocuments),
   ];
   const textByPath = Object.fromEntries(documents.map(([name, text]) => [documentPathOf(name), text]));
   const startupPaths = [...documentFileNames, ...Object.keys(writtenDocuments)].map(documentPathOf);
-  return { textByPath, startupPaths, ...earlierLaunchOf(options, folderFileNames) };
+  const earlier = earlierLaunchOf(options, folderFileNames);
+  const savedState = options.savedState ?? ('savedState' in earlier ? earlier.savedState : undefined);
+  return {
+    textByPath,
+    startupPaths,
+    ...earlier,
+    ...(savedState === undefined ? {} : { savedState }),
+  };
+}
+
+function withStartupDocuments(
+  remembered: HarnessSeed,
+  { documentFileNames = [], writtenDocuments = {} }: RestartOptions,
+): HarnessSeed {
+  const texts = [
+    ...documentFileNames.map((name) => [name, fixtureText(name)] as const),
+    ...Object.entries(writtenDocuments),
+  ];
+  return {
+    ...remembered,
+    textByPath: {
+      ...remembered.textByPath,
+      ...Object.fromEntries(texts.map(([name, text]) => [documentPathOf(name), text])),
+    },
+    startupPaths: texts.map(([name]) => documentPathOf(name)),
+  };
 }
 
 function fixtureText(fileName: string): string {
@@ -187,6 +291,12 @@ function earlierLaunchOf({ displayLanguage }: WebLaunchOptions, folderFileNames:
 
 function documentPathOf(fileName: string): string {
   return `${DOCUMENTS_FOLDER_PATH}\\${fileName}`;
+}
+
+/** How a saved state names a document of the documents folder. */
+export function savedLocationOf(fileName: string) {
+  const displayPath = documentPathOf(fileName);
+  return { canonicalKey: displayPath.toLowerCase(), displayPath, fileName };
 }
 
 function folderLocationOf(displayPath: string) {

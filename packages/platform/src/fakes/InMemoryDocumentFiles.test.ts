@@ -79,4 +79,12 @@ describe('InMemoryDocumentFiles', () => {
 
     expect([...statuses.values()]).toEqual(['available', 'unreachable', 'missing']);
   });
+
+  it('lists the documents that exist under the path they were last written with', () => {
+    const files = new InMemoryDocumentFiles({ 'C:/Docs/README.md': '# One', 'C:/Docs/gone.md': 'x' });
+    files.write('c:/docs/Readme.md', '# Two');
+    files.delete('C:/Docs/gone.md');
+
+    expect(files.textsByPath()).toEqual({ 'c:/docs/Readme.md': '# Two' });
+  });
 });
