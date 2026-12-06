@@ -25,6 +25,7 @@ use crate::open_requests::{
 };
 use crate::protected_clipboard::{ProtectedClipboard, SystemClipboard};
 use crate::protected_idle_lock::ProtectedIdleLock;
+use crate::remote_documents::{RemoteRequests, UrlPolicy, fetcher_for_app};
 use crate::secrets::device_secret_store;
 use crate::storage::{
     AppStateStore, OfferedWorkspaceFiles, PendingWorkspaceExport, WorkspaceDatabase,
@@ -72,6 +73,7 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Arc::new(NotesImports::default()));
     app.manage(Arc::new(PendingImportSource::default()));
     app.manage(Arc::new(OpenWindows::default()));
+    manage_remote_requests(app);
     manage_protected_notes(app, &data_folder);
     app.manage(StartupWorkspaceNotice::default());
     app.manage(WindowWatchSets::<String>::default());
@@ -87,6 +89,14 @@ fn grants_remembered_in_the_database(app: AppHandle) -> GrantRecorder {
             let _ = database.remember_granted_places(std::slice::from_ref(place));
         }
     })
+}
+
+/// Web documents are fetched from the network, or from fixtures in the UI test app only.
+fn manage_remote_requests(app: &App) {
+    app.manage(Arc::new(RemoteRequests::new(
+        fetcher_for_app(&app.config().identifier),
+        UrlPolicy::default(),
+    )));
 }
 
 fn manage_protected_notes(app: &App, data_folder: &std::path::Path) {

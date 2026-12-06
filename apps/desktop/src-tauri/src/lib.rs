@@ -21,10 +21,6 @@ mod protected_clipboard;
 mod protected_idle_lock;
 /// Public so a fuzz target outside the app can feed its parsers.
 pub mod protected_notes;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the fetcher that uses these rules comes next")
-)]
 mod remote_documents;
 pub mod secrets;
 mod spec_projects;
@@ -247,6 +243,8 @@ fn with_commands(builder: Builder<Wry>) -> Builder<Wry> {
         commands::links::resolve_document_link,
         commands::links::inspect_document_link,
         commands::links::open_external_link,
+        commands::remote_documents::fetch_remote_document,
+        commands::remote_documents::cancel_remote_request,
         commands::folders::pick_folder,
         commands::folders::list_folder_contents,
         commands::document_search::find_folder_documents,

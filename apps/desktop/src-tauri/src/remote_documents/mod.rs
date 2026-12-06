@@ -1,3 +1,10 @@
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the domain lists come from the organisation's policy, which is read later"
+    )
+)]
 mod address_policy;
 mod app_fetcher;
 mod checked_resolver;
@@ -9,5 +16,18 @@ mod public_ip;
 mod redirect_steps;
 mod remote_error;
 mod remote_fetcher;
+mod remote_requests;
+mod request_cancellation;
 mod response_limits;
 mod web_address;
+
+pub use address_policy::UrlPolicy;
+pub use app_fetcher::fetcher_for_app;
+#[cfg(test)]
+pub use document_fetch::MAX_VALIDATOR_LENGTH;
+pub use document_fetch::{DocumentRequest, FetchOutcome, is_sendable_validator};
+#[cfg(test)]
+pub use fixture_fetcher::FixtureFetcher;
+pub use remote_error::RemoteError;
+pub use remote_fetcher::{RemoteFetcher, Validators};
+pub use remote_requests::RemoteRequests;
