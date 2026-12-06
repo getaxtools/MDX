@@ -7,12 +7,15 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { remote } from 'webdriverio';
 import type { TestWorkspace } from './TestWorkspace';
+import {
+  PICKED_FOLDER_VARIABLES,
+  realAppFolders,
+  refusalToLaunch,
+  uiTestAppPath,
+  uiTestBuildFrom,
+  type UiTestBuild,
+} from './uiTestAppGuard';
 
-const UI_TEST_APP_NAME = process.platform === 'win32' ? 'mdx-ui-test.exe' : 'mdx-ui-test';
-const UI_TEST_APP_PATH = join(
-  import.meta.dirname,
-  ...['..', '..', '..', 'apps', 'desktop', 'src-tauri', 'target', 'debug', UI_TEST_APP_NAME],
-);
 const LOCALHOST = '127.0.0.1';
 const DRIVER_READY_TIMEOUT_MS = 30_000;
 const DRIVER_POLL_INTERVAL_MS = 100;
@@ -28,8 +31,10 @@ let launchCount = 0;
 
 export interface LaunchOptions {
   readonly workspace: TestWorkspace;
+  /** The debug UI test app by default; `MDX_UI_TEST_BUILD=release` picks the release-like one. */
+  readonly build?: UiTestBuild;
   readonly documentFileNames?: readonly string[];
-  /** More environment variables for the app, such as the folders a debug build answers its folder picker with. */
+  /** More environment variables for the app, such as the folders the UI test app answers its folder picker with. */
   readonly environment?: Readonly<Record<string, string>>;
 }
 
@@ -42,27 +47,31 @@ export class DesktopApp {
 
   static async launch({
     workspace,
+    build = uiTestBuildFrom(process.env),
     documentFileNames = [],
     environment = {},
   }: LaunchOptions): Promise<DesktopApp> {
+    const appPath = uiTestAppPath(build);
     const driverPort = await findFreePort();
     launchCount += 1;
     removeUnusedWebViewProfiles();
-    const appProcess = spawn(UI_TEST_APP_PATH, documentPaths(workspace, documentFileNames), {
-      env: {
-        // WebView2 lets go of its profile a little after the app exits, and an app started
-        // meanwhile on the same profile fails to start, so no two launches share one, unless the
-        // spec chose a profile itself.
-        WEBVIEW2_USER_DATA_FOLDER: join(
-          WEBVIEW_PROFILES_FOLDER,
-          `${String(process.pid)}-${String(launchCount)}`,
-        ),
-        ...process.env,
-        MDX_DATA_DIR: workspace.profileFolder,
-        MDX_DOCUMENTS_DIR: workspace.homeDocumentsFolder,
-        TAURI_WEBDRIVER_PORT: String(driverPort),
-        ...environment,
-      },
+    const env = {
+      // WebView2 lets go of its profile a little after the app exits, and an app started
+      // meanwhile on the same profile fails to start, so no two launches share one, unless the
+      // spec chose a profile itself.
+      WEBVIEW2_USER_DATA_FOLDER: join(
+        WEBVIEW_PROFILES_FOLDER,
+        `${String(process.pid)}-${String(launchCount)}`,
+      ),
+      ...process.env,
+      MDX_DATA_DIR: workspace.profileFolder,
+      MDX_DOCUMENTS_DIR: workspace.homeDocumentsFolder,
+      TAURI_WEBDRIVER_PORT: String(driverPort),
+      ...environment,
+    };
+    refuseUnsafeLaunch(appPath, env, environment);
+    const appProcess = spawn(appPath, documentPaths(workspace, documentFileNames), {
+      env,
       stdio: 'ignore',
       windowsHide: true,
     });
@@ -83,9 +92,20 @@ export class DesktopApp {
   }
 
   /** Starts a second copy of the app, the way Explorer does, and waits for it to hand over and exit. */
-  static async launchSecondInstance({ workspace, documentFileNames = [] }: LaunchOptions): Promise<void> {
-    const secondInstance = spawn(UI_TEST_APP_PATH, documentPaths(workspace, documentFileNames), {
-      env: { ...process.env, MDX_DATA_DIR: workspace.profileFolder },
+  static async launchSecondInstance({
+    workspace,
+    build = uiTestBuildFrom(process.env),
+    documentFileNames = [],
+  }: LaunchOptions): Promise<void> {
+    const appPath = uiTestAppPath(build);
+    const env = {
+      ...process.env,
+      MDX_DATA_DIR: workspace.profileFolder,
+      MDX_DOCUMENTS_DIR: workspace.homeDocumentsFolder,
+    };
+    refuseUnsafeLaunch(appPath, env, {});
+    const secondInstance = spawn(appPath, documentPaths(workspace, documentFileNames), {
+      env,
       stdio: 'ignore',
       windowsHide: true,
     });
@@ -111,6 +131,29 @@ export class DesktopApp {
     const windowUrl = `http://${LOCALHOST}:${String(this.driverPort)}/session/${this.browser.sessionId}/window`;
     await fetch(windowUrl, { method: 'DELETE' }).catch(() => undefined);
   }
+}
+
+function refuseUnsafeLaunch(
+  appPath: string,
+  env: NodeJS.ProcessEnv,
+  namedByTest: Readonly<Record<string, string>>,
+): void {
+  const refusal = refusalToLaunch({
+    appPath,
+    dataFolder: env.MDX_DATA_DIR,
+    documentsFolder: env.MDX_DOCUMENTS_DIR,
+    pickedFolders: pickedFoldersIn(env),
+    inheritedPickVariables: PICKED_FOLDER_VARIABLES.filter(
+      (variable) => env[variable] !== undefined && namedByTest[variable] === undefined,
+    ),
+    realFolders: realAppFolders(),
+  });
+  if (refusal !== undefined) throw new Error(`Refusing to start the app in a test: ${refusal}`);
+}
+
+function pickedFoldersIn(env: NodeJS.ProcessEnv): string[] {
+  const picks = [env.MDX_PICKED_FOLDER ?? '', ...(env.MDX_UI_TEST_PICKED_FOLDERS ?? '').split(';')];
+  return picks.filter((folder) => folder !== '');
 }
 
 function hasExited(appProcess: ChildProcess): boolean {
