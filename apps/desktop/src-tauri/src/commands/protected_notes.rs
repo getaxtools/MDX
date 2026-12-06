@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -61,8 +61,9 @@ pub struct ProtectedNotes {
     secrets: Box<dyn DeviceSecretStore>,
     /// What this PC last saw of each section, to tell when an older copy of a folder came back.
     records: SectionRecords,
-    /// Sections unlocked with a folder warning the user has not accepted yet; their records wait.
-    awaiting_acceptance: Mutex<HashSet<String>>,
+    /// Sections unlocked with a folder warning the user has not accepted yet, and the warning; their
+    /// records wait, and their notes stay closed. Taken after the sections, before the pending passwords.
+    awaiting_acceptance: Mutex<HashMap<String, FolderWarning>>,
     /// The new password given with a recovery key while a folder warning waited, written once the
     /// folder is accepted and dropped when the section locks.
     pending_recovery_passwords: Mutex<HashMap<String, (Zeroizing<String>, KdfParameters)>>,
@@ -87,7 +88,7 @@ impl ProtectedNotes {
             sections: Mutex::new(HashMap::new()),
             secrets,
             records: SectionRecords::new(records_file),
-            awaiting_acceptance: Mutex::new(HashSet::new()),
+            awaiting_acceptance: Mutex::new(HashMap::new()),
             pending_recovery_passwords: Mutex::new(HashMap::new()),
             copies: RwLock::new(()),
             times_every_section_locked: AtomicU64::new(0),
@@ -116,7 +117,7 @@ impl ProtectedNotes {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn awaiting(&self) -> MutexGuard<'_, HashSet<String>> {
+    fn awaiting(&self) -> MutexGuard<'_, HashMap<String, FolderWarning>> {
         self.awaiting_acceptance
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -139,10 +140,11 @@ impl ProtectedNotes {
                 return Err(ProtectedCommandError::Locked);
             }
             let folder_warning = self.records.warning_for(&section.vault_id(), &seen);
-            if folder_warning.is_some() {
-                self.awaiting().insert(place.location_key.clone());
-            } else {
-                self.records.remember(&section.vault_id(), &seen);
+            match folder_warning {
+                Some(warning) => {
+                    self.awaiting().insert(place.location_key.clone(), warning);
+                }
+                None => self.records.remember(&section.vault_id(), &seen),
             }
             sections.insert(place.location_key.clone(), section);
             (folder_warning, self.next_generation())
@@ -221,10 +223,12 @@ impl ProtectedNotes {
     /// The user accepts the folder as it is: what this PC saw of it is updated.
     /// Refused unless a folder warning waits for this location, so nothing else can update the record.
     fn accept_folder(&self, place: &SectionPlace) -> Answer<()> {
-        if !self.awaiting().remove(&place.location_key) {
-            return Err(ProtectedCommandError::InvalidRequest);
-        }
-        self.with_section(place, |_| Ok(()))?;
+        self.with_section(place, |_| {
+            match self.awaiting().remove(&place.location_key) {
+                Some(_) => Ok(()),
+                None => Err(ProtectedCommandError::InvalidRequest),
+            }
+        })?;
         let pending = self
             .pending_recovery_passwords()
             .remove(&place.location_key);
@@ -371,6 +375,8 @@ pub enum ProtectedCommandError {
     ProtectedNoteChanged,
     #[error("the protected note changed while it was moved out, and the plain copy stayed")]
     ProtectedNoteChangedCopyKept,
+    #[error("a folder warning waits for the user")]
+    FolderWarningPending,
 }
 
 impl From<ProtectedError> for ProtectedCommandError {
@@ -416,6 +422,10 @@ pub type Answer<T> = Result<T, ProtectedCommandError>;
 pub struct ProtectedStatus {
     is_set_up: bool,
     is_unlocked: bool,
+    /// The unlocked section's folder warning the user has not answered, the same for every window;
+    /// its notes stay closed until the folder is accepted or the section locks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder_warning: Option<FolderWarning>,
     /// The vault still has the device slot this PC noted when it was remembered; whether its key is
     /// still stored is known only on unlock.
     can_unlock_on_this_pc: bool,
@@ -663,16 +673,18 @@ fn calibrated_parameters() -> KdfParameters {
 
 impl ProtectedNotes {
     fn status(&self, place: &SectionPlace) -> ProtectedStatus {
-        let (is_unlocked, generation) = {
+        let (is_unlocked, folder_warning, generation) = {
             let sections = self.sections();
             (
                 sections.contains_key(&place.location_key),
+                self.awaiting().get(&place.location_key).copied(),
                 self.current_generation(),
             )
         };
         ProtectedStatus {
             is_set_up: place.folder.is_set_up(),
             is_unlocked,
+            folder_warning,
             generation,
             can_unlock_on_this_pc: has_this_pc_device_slot(&place.folder, |vault_id| {
                 self.records.this_pc_device_slot(vault_id)
@@ -790,10 +802,7 @@ impl ProtectedNotes {
         current_password: &str,
         work: impl FnOnce(&mut UnlockedSection) -> Answer<T>,
     ) -> Answer<T> {
-        if self.awaiting().contains(&place.location_key) {
-            return Err(ProtectedCommandError::InvalidRequest);
-        }
-        self.with_section(place, |section| {
+        self.with_accepted_section(place, |section| {
             if !section.is_current_password(current_password)? {
                 return Err(ProtectedCommandError::WrongPassword);
             }
@@ -838,10 +847,7 @@ impl ProtectedNotes {
 
     /// Refused while a folder warning waits: an older folder could end the re-encryption early.
     fn continue_reencryption(&self, place: &SectionPlace) -> Answer<ReencryptionProgress> {
-        if self.awaiting().contains(&place.location_key) {
-            return Err(ProtectedCommandError::InvalidRequest);
-        }
-        self.with_section(place, |section| {
+        self.with_accepted_section(place, |section| {
             let Reencryption {
                 remaining,
                 damaged,
@@ -918,7 +924,7 @@ impl ProtectedNotes {
             .get_mut(&place.location_key)
             .ok_or(ProtectedCommandError::Locked)?;
         let result = work(section)?;
-        if !self.awaiting().contains(&place.location_key)
+        if !self.awaiting().contains_key(&place.location_key)
             && let Ok(seen) = section.record()
         {
             self.records.remember(&section.vault_id(), &seen);
@@ -926,8 +932,24 @@ impl ProtectedNotes {
         Ok(result)
     }
 
-    fn list(&self, place: &SectionPlace) -> Answer<Vec<ProtectedNoteSummary>> {
+    /// Runs work on an unlocked section whose folder the user has accepted; refused while a folder
+    /// warning waits, checked under the same hold of the sections as the work, so an unlock that
+    /// finds a warning cannot slip in between.
+    fn with_accepted_section<T>(
+        &self,
+        place: &SectionPlace,
+        work: impl FnOnce(&mut UnlockedSection) -> Answer<T>,
+    ) -> Answer<T> {
         self.with_section(place, |section| {
+            if self.awaiting().contains_key(&place.location_key) {
+                return Err(ProtectedCommandError::FolderWarningPending);
+            }
+            work(section)
+        })
+    }
+
+    fn list(&self, place: &SectionPlace) -> Answer<Vec<ProtectedNoteSummary>> {
+        self.with_accepted_section(place, |section| {
             Ok(section
                 .notes()
                 .into_iter()
@@ -950,14 +972,14 @@ impl ProtectedNotes {
         if !is_valid {
             return Err(ProtectedCommandError::InvalidRequest);
         }
-        self.with_section(place, |section| {
+        self.with_accepted_section(place, |section| {
             Ok(section.create(&note.title, &note.folder, now_ms)?)
         })
     }
 
     fn open(&self, place: &SectionPlace, note_id: &str) -> Answer<ProtectedNoteText> {
         let note_id = validated_note_id(note_id)?;
-        self.with_section(place, |section| {
+        self.with_accepted_section(place, |section| {
             let opened = section.open(note_id)?;
             let decoded = decode_document_bytes(&opened.bytes);
             let mut text = Zeroizing::new(decoded.text);
@@ -985,7 +1007,7 @@ impl ProtectedNotes {
             encoding,
             edit.has_byte_order_mark,
         )?);
-        self.with_section(place, |section| Ok(section.save(note_id, &bytes, now_ms)?))
+        self.with_accepted_section(place, |section| Ok(section.save(note_id, &bytes, now_ms)?))
     }
 }
 
@@ -1055,16 +1077,13 @@ impl ProtectedNotes {
         request: &ProtectedMoveIn,
         delete_plain: &dyn Fn(&Path, &[u8]) -> std::io::Result<PlainDeletion>,
     ) -> Answer<MoveInAnswer> {
-        // An older folder put back may not be what the user thinks it is, so nothing moves in yet.
-        if self.awaiting().contains(&place.location_key) {
-            return Err(ProtectedCommandError::InvalidRequest);
-        }
         let (plain, bytes) = readable_plain_note(place, request)?;
         let title = plain
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let note_id = self.with_section(place, |section| {
+        // An older folder put back may not be what the user thinks it is, so nothing moves in yet.
+        let note_id = self.with_accepted_section(place, |section| {
             Ok(section.move_in(&NoteMovedIn {
                 title: &title,
                 folder: &request.into_folder,
@@ -1111,13 +1130,13 @@ impl ProtectedNotes {
         request: &ProtectedMoveOut,
         write_plain: &PlainWriter<'_>,
     ) -> Answer<MoveOutAnswer> {
-        if !request.confirmed || self.awaiting().contains(&place.location_key) {
+        if !request.confirmed {
             return Err(ProtectedCommandError::InvalidRequest);
         }
         let note_id = validated_note_id(&request.note_id)?;
         let root = NotesRoot::new(&place.notes_folder)?;
         let into = root.resolve_inside(Path::new(&request.into_folder))?;
-        let taken = self.with_section(place, |section| Ok(section.take_out(note_id)?))?;
+        let taken = self.with_accepted_section(place, |section| Ok(section.take_out(note_id)?))?;
         let written = write_plain(&root, &into, &taken.title, &taken.bytes)?;
         // Compared and removed under one hold of the section, so no save can slip in between.
         let removal = self.with_section(place, |section| {
@@ -2069,7 +2088,9 @@ mod tests {
     fn locking_every_section_keeps_no_section_folder_warning_or_new_password() {
         let (_folder, notes, place) = start();
         notes.set_up(&place, PASSWORD, QUICK).unwrap();
-        notes.awaiting().insert(place.location_key.clone());
+        notes
+            .awaiting()
+            .insert(place.location_key.clone(), FolderWarning::OlderNotes);
         notes.pending_recovery_passwords().insert(
             place.location_key.clone(),
             (Zeroizing::new("staple tuna lighthouse".to_owned()), QUICK),
@@ -2172,3 +2193,6 @@ mod move_tests;
 
 #[cfg(test)]
 mod generation_tests;
+
+#[cfg(test)]
+mod folder_warning_tests;

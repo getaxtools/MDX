@@ -205,3 +205,50 @@ fn a_note_is_never_served_as_a_picture() {
         Some(ProtectedCommandError::InvalidRequest)
     );
 }
+
+fn waiting_for_a_folder_warning(opened: &Opened) {
+    opened.notes.awaiting().insert(
+        opened.place.location_key.clone(),
+        crate::protected_notes::FolderWarning::OlderNotes,
+    );
+}
+
+#[test]
+fn no_picture_is_sealed_while_a_folder_warning_waits() {
+    let opened = opened();
+    waiting_for_a_folder_warning(&opened);
+    let before = every_file_in(&opened.notes_folder);
+
+    let added = opened.notes.add_attachment(
+        &opened.place,
+        pasted("Chart.png", picture()),
+        &DroppedImages::default(),
+    );
+
+    assert_eq!(
+        added.map(|_| ()).err(),
+        Some(ProtectedCommandError::FolderWarningPending)
+    );
+    assert_eq!(every_file_in(&opened.notes_folder), before);
+}
+
+#[test]
+fn no_picture_is_served_while_a_folder_warning_waits() {
+    let opened = opened();
+    let added = opened
+        .notes
+        .add_attachment(
+            &opened.place,
+            pasted("Chart.png", picture()),
+            &DroppedImages::default(),
+        )
+        .unwrap();
+    waiting_for_a_folder_warning(&opened);
+
+    let shown = opened.notes.open_attachment(&opened.place, &added.note_id);
+
+    assert_eq!(
+        shown.map(|_| ()).err(),
+        Some(ProtectedCommandError::FolderWarningPending)
+    );
+}

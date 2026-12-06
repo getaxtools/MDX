@@ -47,7 +47,7 @@ impl ProtectedNotes {
             return Err(ProtectedCommandError::TooLarge);
         }
         let kind = ImageKind::of(&bytes).ok_or(ProtectedCommandError::InvalidRequest)?;
-        self.with_section(place, |section| {
+        self.with_accepted_section(place, |section| {
             let added = section.add_attachment(&NewAttachment {
                 stem: &stem,
                 extension: kind.extension(),
@@ -64,7 +64,7 @@ impl ProtectedNotes {
 
     fn open_attachment(&self, place: &SectionPlace, note_id: &str) -> Answer<Zeroizing<Vec<u8>>> {
         let note_id = validated_note_id(note_id)?;
-        self.with_section(place, |section| Ok(section.open_attachment(note_id)?))
+        self.with_accepted_section(place, |section| Ok(section.open_attachment(note_id)?))
     }
 }
 

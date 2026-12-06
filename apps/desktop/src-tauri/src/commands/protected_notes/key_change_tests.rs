@@ -338,7 +338,10 @@ fn changes_wait_while_a_folder_warning_is_not_answered() {
     );
 
     assert_eq!(warned.folder_warning, Some(FolderWarning::ChangedVault));
-    assert_eq!(refused.err(), Some(ProtectedCommandError::InvalidRequest));
+    assert_eq!(
+        refused.err(),
+        Some(ProtectedCommandError::FolderWarningPending)
+    );
     assert!(accepted.is_ok());
 }
 
@@ -393,7 +396,10 @@ fn a_re_encryption_does_not_go_on_while_a_folder_warning_waits() {
     let progress = second_pc.continue_reencryption(&place).unwrap();
 
     assert_eq!(warned.folder_warning, Some(FolderWarning::ChangedVault));
-    assert_eq!(refused.err(), Some(ProtectedCommandError::InvalidRequest));
+    assert_eq!(
+        refused.err(),
+        Some(ProtectedCommandError::FolderWarningPending)
+    );
     assert_eq!(progress.remaining, 0);
 }
 

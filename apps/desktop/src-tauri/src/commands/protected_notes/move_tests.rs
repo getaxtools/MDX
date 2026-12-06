@@ -468,14 +468,17 @@ fn nothing_moves_out_while_a_folder_warning_waits() {
     opened
         .notes
         .awaiting()
-        .insert(opened.place.location_key.clone());
+        .insert(opened.place.location_key.clone(), FolderWarning::OlderNotes);
 
     let moved = opened.notes.move_out(
         &opened.place,
         &move_out_request(&note_id, &opened.notes_folder, true),
     );
 
-    assert_eq!(moved.err(), Some(ProtectedCommandError::InvalidRequest));
+    assert_eq!(
+        moved.err(),
+        Some(ProtectedCommandError::FolderWarningPending)
+    );
     assert!(!opened.notes_folder.join("Bank details.md").exists());
 }
 
@@ -510,7 +513,7 @@ fn nothing_moves_in_while_a_folder_warning_waits() {
     opened
         .notes
         .awaiting()
-        .insert(opened.place.location_key.clone());
+        .insert(opened.place.location_key.clone(), FolderWarning::OlderNotes);
 
     let moved = opened.notes.move_in(
         &opened.place,
@@ -518,6 +521,9 @@ fn nothing_moves_in_while_a_folder_warning_waits() {
         &|path, sealed| deletions.delete(path, sealed),
     );
 
-    assert_eq!(moved.err(), Some(ProtectedCommandError::InvalidRequest));
+    assert_eq!(
+        moved.err(),
+        Some(ProtectedCommandError::FolderWarningPending)
+    );
     assert_eq!(fs::read(&plain).unwrap(), BYTES);
 }
