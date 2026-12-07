@@ -28,12 +28,15 @@ import {
   withJumpListRemovals,
   NO_JUMP_LIST_REMOVALS,
   type SpecSearchFilter,
+  canonicalWebKey,
 } from '@mdx/core';
 import type { EmbedResolver, WikiLinkSuggester } from '@mdx/editor';
 import type { MessageKey, Translator } from '@mdx/i18n';
 import {
   DocumentOpenError,
+  RemoteDocumentError,
   hasFile,
+  isRemoteLocation,
   isProtectedNoteLocation,
   isProtectedNoteKey,
   isUntitledLocation,
@@ -511,6 +514,7 @@ export class ViewerController {
   private jumpListUpdate: Promise<void> = Promise.resolve();
   private pathStatuses: ReadonlyMap<string, PathStatus> = new Map();
   private checkedLocationKeys = '';
+  private webOpenCount = 0;
   private readonly liveReload: LiveReload | undefined;
   private readonly folderRefresh: FolderRefresh;
   private readonly explorerFolderActions: ExplorerFolderActions;
@@ -1268,15 +1272,29 @@ export class ViewerController {
   }
 
   async openFavourite(favourite: Favourite): Promise<void> {
-    if (favourite.kind === 'file') await this.openDocument(favourite.location.displayPath);
+    if (favourite.kind !== 'file') return;
+    if (isRemoteLocation(favourite.location)) await this.openWebEntry(favourite.location);
+    else await this.openDocument(favourite.location.displayPath);
   }
 
   async openRecentFile(recentFile: RecentFile): Promise<void> {
     const { canonicalKey, displayPath } = recentFile.location;
+    if (isRemoteLocation(recentFile.location)) return this.openWebEntry(recentFile.location);
     try {
       await this.dependencies.session.openDocument(displayPath);
     } catch (error) {
       this.showOpenFailure(error, displayPath, this.recoveryActionsFor(error, canonicalKey));
+    }
+  }
+
+  /** A web entry of recent files or favourites: its open tab, else what the web answers now. */
+  private async openWebEntry({ displayPath }: DocumentLocation): Promise<void> {
+    this.webOpenCount += 1;
+    try {
+      await this.dependencies.session.openWebDocument(displayPath, `web-open-${String(this.webOpenCount)}`);
+    } catch (error) {
+      if (error instanceof RemoteDocumentError && error.failure === 'cancelled') return;
+      this.showOpenFailure(error, displayPath);
     }
   }
 
@@ -1316,6 +1334,7 @@ export class ViewerController {
 
   private async locateRecentFile(canonicalKey: string): Promise<void> {
     const { requests, session } = this.dependencies;
+    if (this.isWebRecentFile(canonicalKey)) return;
     const [path] = await requests.pickDocuments();
     if (path === undefined) return;
     let located: OpenedDocument;
@@ -1328,6 +1347,14 @@ export class ViewerController {
     session.updateTabs((tabStrip) => tabStrip.replace(canonicalKey, located.location));
     session.updateRecentFiles((recentFiles) => recentFiles.relocate(canonicalKey, located.location));
     session.updateFavourites((favourites) => favourites.relocate(canonicalKey, located.location));
+  }
+
+  private isWebRecentFile(canonicalKey: string): boolean {
+    const recentFile = this.dependencies.session
+      .currentState()
+      .recentFiles.entries()
+      .find((entry) => entry.location.canonicalKey === canonicalKey);
+    return recentFile !== undefined && isRemoteLocation(recentFile.location);
   }
 
   activateTab(canonicalKey: string): void {
@@ -1948,6 +1975,7 @@ export class ViewerController {
   }
 
   private async copyPath(path: string): Promise<void> {
+    if (canonicalWebKey(path) !== undefined) return;
     try {
       await this.dependencies.desktopShell?.writeClipboardText(path);
     } catch {
@@ -2133,6 +2161,7 @@ export class ViewerController {
   }
 
   private async revealInFileManager(path: string): Promise<void> {
+    if (canonicalWebKey(path) !== undefined) return;
     try {
       await this.dependencies.desktopShell?.revealInFileManager(path);
     } catch {
@@ -2189,7 +2218,7 @@ export class ViewerController {
 
   private toggleActiveFavourite(): void {
     const activeTab = this.dependencies.session.currentState().tabStrip.activeTab();
-    if (!activeTab || !hasFile(activeTab.location)) return;
+    if (!activeTab || !(hasFile(activeTab.location) || isRemoteLocation(activeTab.location))) return;
     this.dependencies.session.updateFavourites((favourites) => favourites.toggle(activeTab.location, 'file'));
   }
 

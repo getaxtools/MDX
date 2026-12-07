@@ -111,6 +111,7 @@ pub fn places_listed_in(contents: &WorkspaceFileContents) -> Vec<GrantedPlace> {
     let favourites = entries("favourites")
         .into_iter()
         .flatten()
+        .filter(|favourite| favourite.get("web").is_none())
         .filter_map(|favourite| {
             let path = resolved_from(folder, favourite.get("path")?.as_str()?)?;
             match favourite.get("kind")?.as_str()? {
@@ -230,6 +231,25 @@ mod tests {
             places,
             folders.map(|path| GrantedPlace::folder(Path::new(path)))
         );
+    }
+
+    #[test]
+    fn a_favourite_with_a_web_field_grants_no_place_even_with_a_path() {
+        let contents = WorkspaceFileContents {
+            path: r"D:\team\handbook.mdxworkspace".to_owned(),
+            folder: r"D:\team".to_owned(),
+            text: serde_json::json!({
+                "format": "mdx-workspace",
+                "favourites": [
+                    { "kind": "file", "web": "https://example.com/a.md", "path": "guides/start.md" },
+                    { "kind": "folder", "web": "https://example.com/b", "path": "notes" },
+                    { "kind": "folder", "web": null, "path": "private" }
+                ]
+            })
+            .to_string(),
+        };
+
+        assert!(places_listed_in(&contents).is_empty());
     }
 
     #[test]

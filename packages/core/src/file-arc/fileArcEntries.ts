@@ -1,4 +1,4 @@
-import type { DocumentLocation } from '@mdx/platform';
+import { hasFile, type DocumentLocation } from '@mdx/platform';
 import { isProtectedLocation } from '../protected-notes/protectedLocations';
 
 /**
@@ -24,7 +24,7 @@ export interface FileArcEntry {
 export interface FileArcSource {
   /** The tree's roots in the order the side bar shows them. */
   readonly roots: readonly FileArcTreeRow[];
-  /** Listed, newest first, when the tree has no roots. */
+  /** Listed, newest first, when the tree has no roots; only those with a file, as the arc opens files. */
   readonly recentFiles: readonly DocumentLocation[];
   readonly openTabKeys: ReadonlySet<string>;
 }
@@ -44,7 +44,9 @@ export function fileArcEntries({ roots, recentFiles, openTabKeys }: FileArcSourc
     entries.push({ location, name, folderLabel, isOpenInTab: openTabKeys.has(location.canonicalKey) });
   };
   if (roots.length === 0) {
-    for (const location of recentFiles) add(location, location.fileName, folderOfPath(location.displayPath));
+    for (const location of recentFiles.filter((recentFile) => hasFile(recentFile))) {
+      add(location, location.fileName, folderOfPath(location.displayPath));
+    }
     return entries;
   }
   const visit = (rows: readonly FileArcTreeRow[], folders: readonly string[]) => {

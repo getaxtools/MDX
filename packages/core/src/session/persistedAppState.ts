@@ -3,7 +3,7 @@ import type { DocumentLocation } from '@mdx/platform';
 import { ExplorerFolders } from '../explorer/ExplorerFolders';
 import type { IgnoreEntry } from '../prompt-injection/ignoreFindings';
 import { InjectionIgnoreList } from '../prompt-injection/InjectionIgnoreList';
-import { restoredWebLocation } from '../remote-documents/webDocumentLocation';
+import { restoredDocumentLocation } from '../remote-documents/webDocumentLocation';
 import {
   NO_JUMP_LIST_REMOVALS,
   parseJumpListRemovals,
@@ -195,14 +195,15 @@ function emptyAppState({
 
 function parseTab(value: Record<string, unknown>): Tab | undefined {
   const saved = parseLocation(value.location);
-  const location = saved && isRemoteLocation(saved) ? restoredWebLocation(saved) : saved;
+  const location = saved && restoredDocumentLocation(saved);
   if (!location || typeof value.isPinned !== 'boolean' || typeof value.scrollRatio !== 'number')
     return undefined;
   return { location, isPinned: value.isPinned, scrollRatio: value.scrollRatio };
 }
 
 function parseRecentFile(value: Record<string, unknown>): RecentFile | undefined {
-  const location = parseLocation(value.location);
+  const saved = parseLocation(value.location);
+  const location = saved && restoredDocumentLocation(saved);
   if (!location || typeof value.isPinned !== 'boolean' || typeof value.lastOpenedAtMs !== 'number')
     return undefined;
   return { location, isPinned: value.isPinned, lastOpenedAtMs: value.lastOpenedAtMs };

@@ -120,9 +120,9 @@ pub fn recent_workspace_entries(workspaces: &[RecentWorkspaceInput]) -> Vec<Rece
 pub fn recent_menu_entries(display_paths: &[String]) -> Vec<RecentMenuEntry> {
     display_paths
         .iter()
-        .filter(|path| !path.trim().is_empty() && path.chars().count() <= MAX_LABEL_CHARACTERS)
-        .take(MAX_RECENT_MENU_ENTRIES)
         .enumerate()
+        .filter(|(_, path)| !path.trim().is_empty() && path.chars().count() <= MAX_LABEL_CHARACTERS)
+        .take(MAX_RECENT_MENU_ENTRIES)
         .map(|(index, path)| RecentMenuEntry {
             id: format!("{OPEN_RECENT_ITEM_PREFIX}{index}"),
             label: without_access_keys(path),
@@ -206,6 +206,20 @@ mod tests {
         let entries = recent_menu_entries(&paths(&["  ", &overlong, r"C:\ok.md"]));
 
         assert_eq!(labels_of(&entries), vec![r"C:\ok.md"]);
-        assert!(entries.iter().all(|entry| entry.id == "openRecent.0"));
+    }
+
+    #[test]
+    fn keeps_the_list_position_of_entries_after_a_skipped_one() {
+        let long_address = format!("https://example.org/{}.md", "x".repeat(2_000));
+
+        let entries = recent_menu_entries(&paths(&[&long_address, "https://example.org/b.md"]));
+
+        assert_eq!(
+            entries,
+            vec![RecentMenuEntry {
+                id: "openRecent.1".to_owned(),
+                label: "https://example.org/b.md".to_owned(),
+            }]
+        );
     }
 }

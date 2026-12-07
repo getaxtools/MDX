@@ -1,7 +1,7 @@
 <script lang="ts">
   import { displayNameOf, nextFavouriteGroupId, type Favourite, type FavouriteGroup } from '@mdx/core';
   import type { Translator } from '@mdx/i18n';
-  import type { FolderListing, PathStatus } from '@mdx/platform';
+  import { isRemoteLocation, type FolderListing, type PathStatus } from '@mdx/platform';
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import ContextMenu from '../../components/ContextMenu.svelte';
@@ -414,6 +414,7 @@
         groups,
         groupId: menuFavourite.groupId,
         isFolder: menuFavourite.kind === 'folder',
+        isWeb: isRemoteLocation(menuFavourite.location),
         isAvailable: (pathStatuses.get(menuFavourite.location.canonicalKey) ?? 'available') !== 'missing',
       },
       translator,

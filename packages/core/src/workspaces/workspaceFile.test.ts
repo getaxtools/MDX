@@ -1,5 +1,6 @@
 import { protectedNoteLocation } from '@mdx/platform';
 import { describe, expect, it } from 'vitest';
+import { webDocumentLocation } from '../remote-documents/webDocumentLocation';
 import { WORKSPACE_KINDS, workspaceKindsFor } from '../workspace-kinds/workspaceKinds';
 import { locationOfPath } from './windowsPaths';
 import {
@@ -195,6 +196,64 @@ describe('workspace file', () => {
     const text = '{"format":"mdx-workspace","formatVersion":1,"name":"Specs","kind":"specViewer"}';
 
     expect(readWorkspaceFile(text, { ...READ_OPTIONS, kindRegistry: kinds }).outcome).toBe('read');
+  });
+
+  it('a web favourite is written as a web entry, not counted as a path, and reads back the same', () => {
+    const guide = webDocumentLocation('https://Example.com/docs/Guide.md');
+    if (guide === undefined) throw new Error('the test address must be acceptable');
+    const withWebFavourite: PortableWorkspace = {
+      ...HANDBOOK,
+      roots: [],
+      favourites: [{ location: guide, kind: 'file', label: 'Web guide' }],
+    };
+
+    const { text, absolutePathCount } = writeWorkspaceFile(withWebFavourite, 'D:\\team');
+    const file = JSON.parse(text) as { favourites: Record<string, unknown>[] };
+
+    expect(absolutePathCount).toBe(0);
+    expect(file.favourites[0]).not.toHaveProperty('path');
+    expect(readWorkspaceFile(text, READ_OPTIONS)).toEqual({ outcome: 'read', workspace: withWebFavourite });
+  });
+
+  it('drops a web favourite whose key is not in its own form', () => {
+    const text = JSON.stringify({
+      format: 'mdx-workspace',
+      formatVersion: 1,
+      name: 'Handbook',
+      kind: 'markdownViewer',
+      favourites: [
+        { web: 'HTTPS://Example.com/a.md', key: 'HTTPS://Example.com/a.md', kind: 'file' },
+        { web: 'https://example.com/plans', key: 'https://example.com/plans', kind: 'folder' },
+        { path: 'docs/b.md', kind: 'file' },
+      ],
+    });
+
+    const reading = readWorkspaceFile(text, READ_OPTIONS);
+
+    expect(reading.outcome === 'read' && reading.workspace.favourites).toEqual([
+      { kind: 'file', location: locationOfPath('D:\\team\\docs\\b.md') },
+    ]);
+  });
+
+  it('reads no path favourite from an entry that also has a web field', () => {
+    const text = JSON.stringify({
+      format: 'mdx-workspace',
+      formatVersion: 1,
+      name: 'Handbook',
+      kind: 'markdownViewer',
+      favourites: [
+        { web: 'https://example.com/a.md', key: 'https://example.com/a.md', path: 'docs/a.md', kind: 'file' },
+        { web: 'https://example.com/b', path: 'docs', kind: 'folder' },
+        { web: null, path: 'private', kind: 'folder' },
+      ],
+    });
+
+    const reading = readWorkspaceFile(text, READ_OPTIONS);
+    const favourites = reading.outcome === 'read' ? reading.workspace.favourites : [];
+
+    expect(favourites.map((favourite) => favourite.location.canonicalKey)).toEqual([
+      'https://example.com/a.md',
+    ]);
   });
 
   it('drops entries it cannot read and keeps the rest', () => {

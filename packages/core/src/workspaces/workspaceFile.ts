@@ -1,6 +1,7 @@
-import type { DocumentLocation } from '@mdx/platform';
+import { isRemoteLocation, type DocumentLocation } from '@mdx/platform';
 import type { Favourite, FavouriteGroup } from '../favourites/FavouritesList';
 import { isProtectedLocation } from '../protected-notes/protectedLocations';
+import { restoredWebLocation } from '../remote-documents/webDocumentLocation';
 import { isRecord } from '../session/savedValues';
 import { parseWorkspaceOverrides, type WorkspaceOverrides } from '../view/viewSettingsScopes';
 import { isBuiltKind, type WorkspaceKind } from '../workspace-kinds/workspaceKinds';
@@ -37,7 +38,8 @@ export type WorkspaceFileReading =
   | { readonly outcome: 'refused'; readonly reason: WorkspaceFileRefusal };
 
 /**
- * Writes only the allowlisted fields; paths on the file's drive or share become relative. A protected
+ * Writes only the allowlisted fields; paths on the file's drive or share become relative, and a web
+ * favourite keeps its address and key. A protected
  * note or a file of a protected section is never written, so the file names no protected title or id.
  */
 export function writeWorkspaceFile(workspace: PortableWorkspace, fileFolder: string): WrittenWorkspaceFile {
@@ -61,7 +63,9 @@ export function writeWorkspaceFile(workspace: PortableWorkspace, fileFolder: str
     favourites: workspace.favourites
       .filter((favourite) => !isProtectedLocation(favourite.location))
       .map((favourite) => ({
-        path: portablePath(favourite.location.displayPath),
+        ...(isRemoteLocation(favourite.location)
+          ? { web: favourite.location.displayPath, key: favourite.location.canonicalKey }
+          : { path: portablePath(favourite.location.displayPath) }),
         kind: favourite.kind,
         ...(favourite.label === undefined ? {} : { label: favourite.label }),
         ...(favourite.groupId === undefined ? {} : { group: favourite.groupId }),
@@ -133,16 +137,23 @@ function pathLocation(path: string | undefined): DocumentLocation[] {
 
 function favouriteFrom(entry: unknown, resolve: (written: unknown) => string | undefined): Favourite[] {
   if (!isRecord(entry) || (entry.kind !== 'file' && entry.kind !== 'folder')) return [];
-  const path = resolve(entry.path);
-  if (path === undefined) return [];
+  const location = 'web' in entry ? webFavouriteLocation(entry) : pathLocation(resolve(entry.path))[0];
+  if (location === undefined) return [];
   return [
     {
-      location: locationOfPath(path),
+      location,
       kind: entry.kind,
       ...(typeof entry.label === 'string' ? { label: entry.label } : {}),
       ...(typeof entry.group === 'string' ? { groupId: entry.group } : {}),
     },
   ];
+}
+
+/** A web favourite rebuilt from its key as a saved list rebuilds one; a web address is never a folder. */
+function webFavouriteLocation(entry: Record<string, unknown>): DocumentLocation | undefined {
+  if (entry.kind !== 'file' || typeof entry.web !== 'string' || typeof entry.key !== 'string')
+    return undefined;
+  return restoredWebLocation({ canonicalKey: entry.key, displayPath: entry.web, fileName: '' });
 }
 
 function groupFrom(entry: unknown): FavouriteGroup[] {

@@ -392,8 +392,8 @@ export class ViewerSession {
   }
 
   /**
-   * Opens a web document in a read-only tab, kept out of recent files. One already shown under the
-   * same web key only gets its tab focused, without asking the web again.
+   * Opens a web document in a read-only tab and lists it first in recent files. One already shown under
+   * the same web key only gets its tab focused, without asking the web again.
    */
   async openWebDocument(address: string, requestId: string): Promise<OpenedDocument> {
     const location = webDocumentLocation(address);
@@ -406,7 +406,11 @@ export class ViewerSession {
         requestId,
         openTabKeys: webTabKeysByImportance(this.state.tabStrip),
       }));
-    this.replaceState({ ...this.state, tabStrip: this.state.tabStrip.openOrFocus(document.location) });
+    this.replaceState({
+      ...this.state,
+      tabStrip: this.state.tabStrip.openOrFocus(document.location),
+      recentFiles: this.state.recentFiles.add(document.location, this.dependencies.now()),
+    });
     return document;
   }
 
@@ -631,8 +635,10 @@ export class ViewerSession {
     this.replaceState({ ...this.state, explorerFolders: change(this.state.explorerFolders) });
   }
 
-  checkPathStatuses(locations: readonly DocumentLocation[]): Promise<ReadonlyMap<string, PathStatus>> {
-    return this.dependencies.documentFiles.checkPathStatuses(locations);
+  /** Only entries with a file are checked: a web entry is never looked up on disk or on the web. */
+  async checkPathStatuses(locations: readonly DocumentLocation[]): Promise<ReadonlyMap<string, PathStatus>> {
+    const withFiles = locations.filter((location) => hasFile(location));
+    return withFiles.length === 0 ? new Map() : this.dependencies.documentFiles.checkPathStatuses(withFiles);
   }
 
   readModifiedTime(path: string): Promise<number | undefined> {

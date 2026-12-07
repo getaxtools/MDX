@@ -1,4 +1,4 @@
-import type { DocumentLocation } from '@mdx/platform';
+import { isRemoteLocation, type DocumentLocation } from '@mdx/platform';
 import { canonicalWebKey } from './canonicalWebKey';
 
 function lastPathSegment(webKey: string): string {
@@ -26,4 +26,9 @@ export function restoredWebLocation(saved: DocumentLocation): DocumentLocation |
   if (canonicalWebKey(saved.canonicalKey) !== saved.canonicalKey) return undefined;
   const isAddressOfKey = canonicalWebKey(saved.displayPath) === saved.canonicalKey;
   return webDocumentLocation(isAddressOfKey ? saved.displayPath : saved.canonicalKey);
+}
+
+/** A saved tab, recent file or favourite as it shows again: a web one rebuilt from its key, any other as saved. */
+export function restoredDocumentLocation(saved: DocumentLocation): DocumentLocation | undefined {
+  return isRemoteLocation(saved) ? restoredWebLocation(saved) : saved;
 }

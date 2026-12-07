@@ -59,6 +59,15 @@ describe('fileArcEntries', () => {
     expect(entries).toEqual([]);
   });
 
+  it('leaves recent web documents off the arc, which moves between files only', () => {
+    const webDocument = location('https://docs.example.org/guide.md');
+    const recentFiles = [webDocument, location('C:\\Notes\\a.md')];
+
+    const entries = fileArcEntries({ roots: [], recentFiles, openTabKeys: NO_TABS });
+
+    expect(entries.map((entry) => entry.location.displayPath)).toEqual(['C:\\Notes\\a.md']);
+  });
+
   it('a workspace without folders lists its recent files', () => {
     const recentFiles = [location('C:\\Notes\\a.md'), location('D:\\Docs\\b.md')];
 

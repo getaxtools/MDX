@@ -132,6 +132,18 @@ const tabKeysOf = (session: ViewerSession) =>
     .tabStrip.tabs()
     .map((tab) => tab.location.canonicalKey);
 
+const recentKeysOf = (session: ViewerSession) =>
+  session
+    .currentState()
+    .recentFiles.entries()
+    .map((recentFile) => recentFile.location.canonicalKey);
+
+const favouriteKeysOf = (session: ViewerSession) =>
+  session
+    .currentState()
+    .favourites.favourites()
+    .map((favourite) => favourite.location.canonicalKey);
+
 describe('ViewerSession web documents', () => {
   it('page and raw forms are the same document', async () => {
     const { session, remoteDocuments } = createSession();
@@ -244,7 +256,7 @@ describe('ViewerSession web documents', () => {
 
     await expect(savingAs).rejects.toThrow();
     expect(documentFiles.openedPaths).toEqual([]);
-    expect(session.currentState().recentFiles.has(GUIDE_KEY)).toBe(false);
+    expect(recentKeysOf(session)).toEqual([GUIDE_KEY]);
   });
 
   it('forgets a web document once its tab closes', async () => {
@@ -453,5 +465,173 @@ describe('ViewerSession web documents in workspaces', () => {
     await expect(opening).rejects.toEqual(new RemoteDocumentError('cancelled'));
     expect(tabKeysOf(session)).toEqual([]);
     expect(published).not.toHaveBeenCalled();
+  });
+});
+
+/** Saved app state whose recent files and favourites hold these entries, as an earlier save or a hand edit may have left them. */
+async function appStateWithLists(lists: {
+  recentFiles: readonly DocumentLocation[];
+  favourites: readonly { location: DocumentLocation; kind: string }[];
+}): Promise<InMemoryAppState> {
+  const appState = new InMemoryAppState();
+  await createSessionWithoutWebDocuments(appState).session.save();
+  const saved = (await appState.load()) as Record<string, unknown>;
+  const recentFiles = lists.recentFiles.map((location) => ({ location, isPinned: false, lastOpenedAtMs: 1 }));
+  return new InMemoryAppState({ ...saved, recentFiles, favourites: lists.favourites });
+}
+
+describe('ViewerSession web documents in recent and favourite lists', () => {
+  it('recent web document', async () => {
+    const { session, documentFiles, remoteDocuments } = createSession();
+    const checking = vi.spyOn(documentFiles, 'checkPathStatuses');
+
+    await session.openWebDocument(PAGE_ADDRESS, 'open-readme');
+    const statuses = await session.checkPathStatuses(
+      session
+        .currentState()
+        .recentFiles.entries()
+        .map((recentFile) => recentFile.location),
+    );
+
+    expect(session.currentState().recentFiles.entries()).toEqual([
+      {
+        location: { canonicalKey: README_KEY, displayPath: PAGE_ADDRESS, fileName: 'README.md' },
+        isPinned: false,
+        lastOpenedAtMs: 1_000,
+      },
+    ]);
+    expect(statuses.size).toBe(0);
+    expect(checking).not.toHaveBeenCalled();
+    expect(remoteDocuments.requests).toHaveLength(1);
+  });
+
+  it('asks for the path status of local entries only', async () => {
+    const { session, documentFiles } = createSession();
+    await session.openDocument(LOCAL_PATH);
+    await session.openWebDocument(GUIDE_KEY, 'open-guide');
+    const checking = vi.spyOn(documentFiles, 'checkPathStatuses');
+
+    const statuses = await session.checkPathStatuses(
+      session
+        .currentState()
+        .recentFiles.entries()
+        .map((recentFile) => recentFile.location),
+    );
+
+    expect([...statuses.keys()]).toEqual([recentKeysOf(session)[1]]);
+    expect(checking.mock.calls[0]?.[0].map((location) => location.displayPath)).toEqual([LOCAL_PATH]);
+  });
+
+  it('pins, removes and relocates a web entry in recent files', async () => {
+    const { session } = createSession();
+    await session.openWebDocument(GUIDE_KEY, 'open-guide');
+    await session.openWebDocument(NOTES_KEY, 'open-notes');
+    const moved = { canonicalKey: README_KEY, displayPath: PAGE_ADDRESS, fileName: 'README.md' };
+
+    session.updateRecentFiles((recentFiles) => recentFiles.pin(GUIDE_KEY));
+    session.updateRecentFiles((recentFiles) => recentFiles.relocate(GUIDE_KEY, moved));
+    session.updateRecentFiles((recentFiles) => recentFiles.remove(NOTES_KEY));
+
+    expect(session.currentState().recentFiles.entries()).toEqual([
+      { location: moved, isPinned: true, lastOpenedAtMs: 1_000 },
+    ]);
+  });
+
+  it('adds, relocates and removes a web favourite', async () => {
+    const { session } = createSession();
+    const opened = await session.openWebDocument(GUIDE_KEY, 'open-guide');
+    const moved = { canonicalKey: README_KEY, displayPath: PAGE_ADDRESS, fileName: 'README.md' };
+
+    session.updateFavourites((favourites) => favourites.toggle(opened.location, 'file'));
+    session.updateFavourites((favourites) => favourites.relocate(GUIDE_KEY, moved));
+    const relocated = session.currentState().favourites.favourites();
+    session.updateFavourites((favourites) => favourites.remove(README_KEY));
+
+    expect(relocated).toMatchObject([{ location: moved, kind: 'file' }]);
+    expect(favouriteKeysOf(session)).toEqual([]);
+  });
+
+  it('keeps pinned web entries and web favourites across a restart without a request', async () => {
+    const first = createSession();
+    const opened = await first.session.openWebDocument(PAGE_ADDRESS, 'open-readme');
+    first.session.updateRecentFiles((recentFiles) => recentFiles.pin(README_KEY));
+    first.session.updateFavourites((favourites) => favourites.toggle(opened.location, 'file'));
+    first.session.updateTabs((tabStrip) => tabStrip.close(README_KEY));
+    await first.session.save();
+    first.remoteDocuments.requests.splice(0);
+
+    const restarted = createSession({ appState: first.appState, remoteDocuments: first.remoteDocuments });
+    await restarted.session.restore();
+
+    expect(restarted.session.currentState().recentFiles.entries()).toEqual(
+      first.session.currentState().recentFiles.entries(),
+    );
+    expect(restarted.session.currentState().favourites.favourites()).toEqual(
+      first.session.currentState().favourites.favourites(),
+    );
+    expect(restarted.remoteDocuments.requests).toEqual([]);
+  });
+
+  it('restores saved web entries from their key and drops those whose key is not a web key in its own form', async () => {
+    const hostile = { canonicalKey: NOTES_KEY, displayPath: LOCAL_PATH, fileName: 'Local.md' };
+    const notCanonical = { canonicalKey: `${GUIDE_KEY}#usage`, displayPath: GUIDE_KEY, fileName: 'guide.md' };
+    const local = { canonicalKey: 'c:\\docs\\local.md', displayPath: LOCAL_PATH, fileName: 'Local.md' };
+    const appState = await appStateWithLists({
+      recentFiles: [hostile, notCanonical, local],
+      favourites: [
+        { location: hostile, kind: 'file' },
+        { location: notCanonical, kind: 'file' },
+        {
+          location: { canonicalKey: GUIDE_KEY, displayPath: GUIDE_KEY, fileName: 'guide.md' },
+          kind: 'folder',
+        },
+        { location: local, kind: 'file' },
+      ],
+    });
+    const { session } = createSession({ appState });
+
+    await session.restore();
+
+    const rebuilt = { canonicalKey: NOTES_KEY, displayPath: NOTES_KEY, fileName: 'notes.md' };
+    expect(
+      session
+        .currentState()
+        .recentFiles.entries()
+        .map((entry) => entry.location),
+    ).toEqual([rebuilt, local]);
+    expect(
+      session
+        .currentState()
+        .favourites.favourites()
+        .map((favourite) => favourite.location),
+    ).toEqual([rebuilt, local]);
+  });
+
+  it('opening a closed recent web document fetches it into a tab and keeps it first in recent files', async () => {
+    const { session, remoteDocuments } = createSession();
+    await session.openWebDocument(GUIDE_KEY, 'open-guide');
+    await session.openDocument(LOCAL_PATH);
+    session.updateTabs((tabStrip) => tabStrip.close(GUIDE_KEY));
+
+    await session.openWebDocument(GUIDE_KEY, 'reopen-guide');
+
+    expect(tabKeysOf(session)).toEqual([recentKeysOf(session)[1], GUIDE_KEY]);
+    expect(recentKeysOf(session)[0]).toBe(GUIDE_KEY);
+    expect(remoteDocuments.requests).toHaveLength(2);
+  });
+});
+
+describe('ViewerSession web entries in workspace lists', () => {
+  it('keeps a web entry in the recent files of the workspace it was opened in', async () => {
+    const { workspaceStore, remoteDocuments } = await twoWorkspacesWithWebTabs();
+    const restarted = createWorkspaceSession(workspaceStore, remoteDocuments);
+
+    await restarted.session.restore();
+    const handbookRecent = recentKeysOf(restarted.session);
+    await restarted.session.switchWorkspace('default');
+
+    expect(handbookRecent).toEqual([NOTES_KEY]);
+    expect(recentKeysOf(restarted.session)).toEqual([GUIDE_KEY]);
+    expect(remoteDocuments.requests).toEqual([]);
   });
 });
