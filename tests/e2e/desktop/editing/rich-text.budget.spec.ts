@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { privateWorkingSetMegabytes } from '../../support/appMemory';
 import { webviewProcessCount } from '../../support/appNetworkConnections';
+import { withAppWebViewArguments } from '../../support/appWebViewArguments';
 import { DesktopApp } from '../../support/DesktopApp';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
@@ -27,8 +28,7 @@ const FRAME_MS = 16;
  * The app's own webview arguments, plus a way to collect garbage before measuring: the idle heap is
  * then the memory the editor keeps, not what the document view left behind.
  */
-const MEASURING_BROWSER_ARGUMENTS =
-  '--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --js-flags=--expose-gc';
+const MEASURING_BROWSER_ARGUMENTS = withAppWebViewArguments('--js-flags=--expose-gc');
 
 interface IdleMemory {
   readonly heapMegabytes: number;

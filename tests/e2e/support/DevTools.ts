@@ -1,4 +1,5 @@
 import { createServer, type AddressInfo } from 'node:net';
+import { withAppWebViewArguments } from './appWebViewArguments';
 
 const LOCALHOST = '127.0.0.1';
 const CONNECT_TIMEOUT_MS = 15_000;
@@ -24,7 +25,7 @@ type EventListener = (params: unknown) => void;
  * emulate what WebDriver cannot. Only the UI-test app is ever started with them.
  */
 export function devToolsBrowserArguments(port: number): string {
-  return `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=${String(port)}`;
+  return withAppWebViewArguments(`--remote-debugging-port=${String(port)}`);
 }
 
 export async function freeDevToolsPort(): Promise<number> {

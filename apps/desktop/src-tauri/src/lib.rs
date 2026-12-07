@@ -33,6 +33,7 @@ mod spec_projects;
 mod startup_page;
 mod storage;
 pub mod ui_test_identity;
+mod webview_arguments;
 
 use std::sync::Arc;
 

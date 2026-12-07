@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { privateWorkingSetMegabytes } from '../../support/appMemory';
+import { withAppWebViewArguments } from '../../support/appWebViewArguments';
 import { DesktopApp } from '../../support/DesktopApp';
 import { largeDocument } from '../../support/largeDocuments';
 import {
@@ -32,8 +33,7 @@ const COLLECTIONS = 3;
  * The app's own webview arguments, plus a way to collect garbage before measuring, so the idle
  * memory is what the page keeps rather than what opening it left behind.
  */
-const MEASURING_BROWSER_ARGUMENTS =
-  '--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --js-flags=--expose-gc';
+const MEASURING_BROWSER_ARGUMENTS = withAppWebViewArguments('--js-flags=--expose-gc');
 
 interface IdleMemory {
   readonly privateWorkingSetMegabytes: number;

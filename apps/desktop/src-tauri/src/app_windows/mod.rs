@@ -17,6 +17,7 @@ use crate::commands::live_reload::stop_watching_for;
 use crate::notes_index::NotesIndexes;
 use crate::open_requests::MAIN_WINDOW_LABEL;
 use crate::storage::{AppValueKey, JsonText, WindowId, WorkspaceDatabase, WorkspaceId};
+use crate::webview_arguments::with_webview_browser_arguments;
 
 /// The app value that lists the windows to open again at the next start.
 const OPEN_WINDOWS_KEY: &str = "openWindows";
@@ -85,6 +86,7 @@ pub fn open_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
         .iter()
         .find(|window| window.label == MAIN_WINDOW_LABEL)
         .cloned()
+        .map(with_webview_browser_arguments)
         .ok_or(tauri::Error::WindowNotFound)?;
     config.label = label.to_owned();
     tauri::WebviewWindowBuilder::from_config(app, &config)?.build()?;
