@@ -84,6 +84,7 @@
   import KeyboardShortcutsDialog from '../help/KeyboardShortcutsDialog.svelte';
   import WordGoalDialog from '../word-goals/WordGoalDialog.svelte';
   import OpenWebAddressDialog from '../remote-documents/OpenWebAddressDialog.svelte';
+  import WebAddressConfirmation from '../remote-documents/WebAddressConfirmation.svelte';
   import WebAddressProgress from '../remote-documents/WebAddressProgress.svelte';
   import type { WebDocumentStatusCommand } from '../remote-documents/webAddressCommands';
   import WorkspaceDialogs from '../workspaces/WorkspaceDialogs.svelte';
@@ -740,6 +741,15 @@
           onAction={(action: NoticeAction) => void controller.runNoticeAction(action)}
           onDismiss={() => controller.dismissNotice()}
         />
+        {#if snapshot.webAddressToConfirm}
+          {#key snapshot.webAddressToConfirm}
+            <WebAddressConfirmation
+              address={snapshot.webAddressToConfirm}
+              {translator}
+              onCommand={(command: ViewerCommand) => void controller.execute(command)}
+            />
+          {/key}
+        {/if}
         {#if snapshot.webAddressOpening}
           <WebAddressProgress
             address={snapshot.webAddressOpening}

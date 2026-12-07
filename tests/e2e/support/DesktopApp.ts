@@ -34,6 +34,8 @@ export interface LaunchOptions {
   /** The debug UI test app by default; `MDX_UI_TEST_BUILD=release` picks the release-like one. */
   readonly build?: UiTestBuild;
   readonly documentFileNames?: readonly string[];
+  /** Command-line arguments after the document paths, such as a web address. */
+  readonly extraArguments?: readonly string[];
   /** More environment variables for the app, such as the folders the UI test app answers its folder picker with. */
   readonly environment?: Readonly<Record<string, string>>;
 }
@@ -49,6 +51,7 @@ export class DesktopApp {
     workspace,
     build = uiTestBuildFrom(process.env),
     documentFileNames = [],
+    extraArguments = [],
     environment = {},
   }: LaunchOptions): Promise<DesktopApp> {
     const appPath = uiTestAppPath(build);
@@ -70,7 +73,7 @@ export class DesktopApp {
       ...environment,
     };
     refuseUnsafeLaunch(appPath, env, environment);
-    const appProcess = spawn(appPath, documentPaths(workspace, documentFileNames), {
+    const appProcess = spawn(appPath, [...documentPaths(workspace, documentFileNames), ...extraArguments], {
       env,
       stdio: 'ignore',
       windowsHide: true,

@@ -102,6 +102,7 @@ export const tauriCommands = {
   checkPathStatuses: (paths: readonly string[]) => invoke<PathStatus[]>('check_path_statuses', { paths }),
   readModifiedTime: (path: string) => invoke<number>('read_modified_time', { path }),
   takeStartupDocuments: () => invoke<string[]>('take_startup_documents'),
+  takeStartupAddresses: () => invoke<string[]>('take_startup_addresses'),
   loadAppState: () => invoke<string | null>('load_app_state'),
   saveAppState: (stateJson: string) => invoke<null>('save_app_state', { stateJson }),
   removeAppStateBackups: () => invoke<null>('remove_app_state_backups'),
@@ -259,6 +260,7 @@ export const tauriCommands = {
 };
 
 export const OPEN_DOCUMENTS_EVENT = 'open-documents';
+export const ADDRESS_REQUESTS_EVENT = 'address-requests';
 export const OPEN_WORKSPACE_FILE_EVENT = 'open-workspace-file';
 export const IMAGES_DROPPED_EVENT = 'images-dropped';
 export const MENU_COMMAND_EVENT = 'menu-command';

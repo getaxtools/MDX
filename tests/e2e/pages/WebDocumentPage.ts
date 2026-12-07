@@ -66,6 +66,32 @@ export class WebDocumentPage {
     await statusBar.$(`button=${translator.translate(labelKey)}`).click();
   }
 
+  /** The address the confirmation bar asks about, once the bar shows. */
+  async addressToConfirm(): Promise<string> {
+    const shown = this.confirmationBar().$('[data-testid="web-address-to-confirm"]');
+    await shown.waitForExist();
+    return shown.getText();
+  }
+
+  async answerAddressConfirmation(
+    labelKey: 'webAddressConfirmation.open' | 'webAddressConfirmation.cancel',
+  ): Promise<void> {
+    const button = this.confirmationBar().$(`button=${translator.translate(labelKey)}`);
+    await button.waitUntil(async () => (await button.getAttribute('aria-disabled')) !== 'true', {
+      timeoutMsg: 'the confirmation button stayed inactive',
+    });
+    await button.click();
+  }
+
+  async waitForNoAddressToConfirm(): Promise<void> {
+    await this.confirmationBar().waitForExist({ reverse: true });
+  }
+
+  private confirmationBar() {
+    const question = translator.translate('webAddressConfirmation.question');
+    return this.browser.$(`[role="region"][aria-label="${question}"]`);
+  }
+
   /** For notices whose text holds a date or a path the test does not spell out in full. */
   async waitForNoticeStartingWith(text: string): Promise<void> {
     await this.browser

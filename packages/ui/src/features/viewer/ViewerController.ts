@@ -109,6 +109,7 @@ import {
   type UnsavedChangesRequest,
 } from '../saving/DocumentSaving';
 import { checkWebAddress } from '../remote-documents/webAddressEntry';
+import { WebAddressConfirmations } from '../remote-documents/WebAddressConfirmations';
 import { WebDocumentActions } from '../remote-documents/WebDocumentActions';
 import { webFailureMessageKey } from '../remote-documents/webFailureMessageKey';
 import { SampleActions } from '../samples/SampleActions';
@@ -366,6 +367,8 @@ export interface ViewerSnapshot {
   readonly isActiveDocumentReadOnly?: boolean;
   /** The web address being fetched for a new tab, while its progress and Cancel button show. */
   readonly webAddressOpening?: string;
+  /** A web address from outside the window that waits for Open or Cancel before any request. */
+  readonly webAddressToConfirm?: string;
 }
 
 export interface WorkspacesView {
@@ -526,6 +529,7 @@ export class ViewerController {
   private checkedLocationKeys = '';
   private webOpenCount = 0;
   private webOpening: { readonly requestId: string; readonly fetchedAddress: string } | undefined;
+  private readonly webAddressConfirmations = new WebAddressConfirmations();
   private readonly liveReload: LiveReload | undefined;
   private readonly folderRefresh: FolderRefresh;
   private readonly explorerFolderActions: ExplorerFolderActions;
@@ -1230,6 +1234,9 @@ export class ViewerController {
     this.reportRestoreOutcome(restoreOutcome);
     this.stopActions.push(session.subscribe(() => this.handleSessionChange()));
     this.stopActions.push(requests.onDocumentsRequested((paths) => void this.openDocuments(paths)));
+    this.stopActions.push(
+      await requests.onAddressesRequested((addresses) => this.askToOpenAddresses(addresses)),
+    );
     this.listenToMenu();
     this.refreshPathStatuses();
     if (this.liveReload) this.stopActions.push(this.liveReload.start());
@@ -1239,6 +1246,7 @@ export class ViewerController {
     if (this.documentAttachments) this.stopActions.push(this.documentAttachments.start());
     if (this.notesMoveActions) this.stopActions.push(this.notesMoveActions.start());
     await this.openDocuments(await requests.takeStartupDocuments());
+    this.askToOpenAddresses(await requests.takeStartupAddresses());
     await this.refreshActiveDocument();
     await this.notesLocationActions?.check();
     await this.showNotesIndex();
@@ -1338,6 +1346,35 @@ export class ViewerController {
     } finally {
       this.endWebOpening(requestId);
     }
+  }
+
+  private askToOpenAddresses(addresses: readonly string[]): void {
+    if (this.webAddressConfirmations.offer(addresses))
+      this.publish(this.composeSnapshot(this.snapshot.notice));
+  }
+
+  private async confirmWebAddress(address: string): Promise<void> {
+    if (!this.takeAskedAddress(address)) return;
+    const entry = checkWebAddress(address);
+    // Opening publishes with the next question already held back, so it never flashes up meanwhile.
+    if (entry.isOpenable) await this.openWebTab(address, entry.fetchedAddress);
+    else this.publish(this.composeSnapshot(this.snapshot.notice));
+  }
+
+  private declineWebAddress(address: string): void {
+    if (this.takeAskedAddress(address)) this.publish(this.composeSnapshot(this.snapshot.notice));
+  }
+
+  /** An answer counts only for the address on screen, so a late or repeated click approves nothing unread. */
+  private takeAskedAddress(address: string): boolean {
+    if (this.askedAddress() !== address) return false;
+    this.webAddressConfirmations.takeCurrent();
+    return true;
+  }
+
+  /** The next question waits while a web document opens, so an Open never cancels an approved one. */
+  private askedAddress(): string | undefined {
+    return this.webOpening ? undefined : this.webAddressConfirmations.current();
   }
 
   private async cancelWebAddressOpen(): Promise<void> {
@@ -1648,6 +1685,8 @@ export class ViewerController {
     openFolder: () => this.explorerFolderActions.openFolder(),
     openWebAddress: ({ address }) => this.openWebAddress(address),
     cancelWebAddressOpen: () => this.cancelWebAddressOpen(),
+    confirmWebAddress: ({ address }) => this.confirmWebAddress(address),
+    declineWebAddress: ({ address }) => this.declineWebAddress(address),
     addFolderFavourite: () => this.explorerFolderActions.addFolderFavourite(),
     addExplorerFolderToFavourites: ({ canonicalKey }) =>
       this.explorerFolderActions.addExplorerFolderToFavourites(canonicalKey),
@@ -2682,8 +2721,12 @@ export class ViewerController {
     };
   }
 
-  private webOpeningPart(): Pick<ViewerSnapshot, 'webAddressOpening'> {
-    return this.webOpening ? { webAddressOpening: this.webOpening.fetchedAddress } : {};
+  private webOpeningPart(): Pick<ViewerSnapshot, 'webAddressOpening' | 'webAddressToConfirm'> {
+    const addressToConfirm = this.askedAddress();
+    return {
+      ...(this.webOpening ? { webAddressOpening: this.webOpening.fetchedAddress } : {}),
+      ...(addressToConfirm === undefined ? {} : { webAddressToConfirm: addressToConfirm }),
+    };
   }
 
   private notesMovePart(): Pick<

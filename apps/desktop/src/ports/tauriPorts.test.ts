@@ -229,6 +229,26 @@ describe('TauriDocumentRequests', () => {
     expect(await requests.pickDocuments()).toEqual(['picked.md']);
     expect(await requests.takeStartupDocuments()).toEqual(['startup.md']);
   });
+
+  it('takes the startup web addresses from the backend', async () => {
+    mockCommands({ take_startup_addresses: () => ['https://example.org/guide.md'] });
+
+    expect(await new TauriDocumentRequests().takeStartupAddresses()).toEqual([
+      'https://example.org/guide.md',
+    ]);
+  });
+
+  it('passes on web addresses sent from outside the window once listening', async () => {
+    mockWindows('main');
+    mockIPC(() => null, { shouldMockEvents: true });
+    const listener = vi.fn();
+    const stop = await new TauriDocumentRequests().onAddressesRequested(listener);
+
+    await emit('address-requests', ['https://example.org/guide.md']);
+
+    expect(listener).toHaveBeenCalledExactlyOnceWith(['https://example.org/guide.md']);
+    stop();
+  });
 });
 
 describe('TauriDesktopShell', () => {

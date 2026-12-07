@@ -95,6 +95,8 @@ export type ViewerCommand =
   | { readonly kind: 'showOpenWebAddress' }
   | { readonly kind: 'openWebAddress'; readonly address: string }
   | { readonly kind: 'cancelWebAddressOpen' }
+  | { readonly kind: 'confirmWebAddress'; readonly address: string }
+  | { readonly kind: 'declineWebAddress'; readonly address: string }
   | { readonly kind: 'toggleSourceView' }
   | { readonly kind: 'reopenWithEncoding'; readonly encoding?: string };
 
