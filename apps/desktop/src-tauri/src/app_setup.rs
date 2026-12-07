@@ -25,7 +25,7 @@ use crate::open_requests::{
 };
 use crate::protected_clipboard::{ProtectedClipboard, SystemClipboard};
 use crate::protected_idle_lock::ProtectedIdleLock;
-use crate::remote_documents::{RemoteRequests, UrlPolicy, fetcher_for_app};
+use crate::remote_documents::{RemoteCache, RemoteRequests, UrlPolicy, fetcher_for_app};
 use crate::secrets::device_secret_store;
 use crate::storage::{
     AppStateStore, OfferedWorkspaceFiles, PendingWorkspaceExport, WorkspaceDatabase,
@@ -38,6 +38,8 @@ const NOTES_INDEX_FOLDER_NAME: &str = "notes-index";
 /// What this PC last saw of each protected section, kept apart from the sections themselves.
 const PROTECTED_SECTION_RECORDS_FILE: &str = "protected-sections.json";
 const NOTES_MOVES_FOLDER_NAME: &str = "notes-moves";
+const CACHE_FOLDER_NAME: &str = "Cache";
+const REMOTE_CACHE_FOLDER_NAME: &str = "remote";
 
 pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     check_documents_override(app)?;
@@ -74,6 +76,7 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Arc::new(PendingImportSource::default()));
     app.manage(Arc::new(OpenWindows::default()));
     manage_remote_requests(app);
+    app.manage(Arc::new(RemoteCache::new(&remote_cache_folder(app)?)));
     manage_protected_notes(app, &data_folder);
     app.manage(StartupWorkspaceNotice::default());
     app.manage(WindowWatchSets::<String>::default());
@@ -170,15 +173,39 @@ fn real_notes_index_folder<R: Runtime>(manager: &impl Manager<R>) -> Result<Path
         .join(NOTES_INDEX_FOLDER_NAME))
 }
 
+/// Offline copies of web documents are a cache, so they stay on this computer instead of roaming.
+fn remote_cache_folder(app: &App) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    match isolated_data_folder(app)? {
+        Some(isolated) => Ok(isolated
+            .join(CACHE_FOLDER_NAME)
+            .join(REMOTE_CACHE_FOLDER_NAME)),
+        None => Ok(real_remote_cache_folder(app)?),
+    }
+}
+
+fn real_remote_cache_folder<R: Runtime>(
+    manager: &impl Manager<R>,
+) -> Result<PathBuf, tauri::Error> {
+    Ok(manager
+        .path()
+        .local_data_dir()?
+        .join("getaxtools")
+        .join("MDX")
+        .join(CACHE_FOLDER_NAME)
+        .join(REMOTE_CACHE_FOLDER_NAME))
+}
+
 fn real_data_folder<R: Runtime>(manager: &impl Manager<R>) -> Result<PathBuf, tauri::Error> {
     Ok(manager.path().data_dir()?.join("getaxtools").join("MDX"))
 }
 
-/// The folders no test may use: the user's data, the notes indexes and Documents.
+/// The folders no test may use: the user's data, the notes indexes, the offline copies and
+/// Documents.
 pub(crate) fn real_app_folders<R: Runtime>(manager: &impl Manager<R>) -> Vec<PathBuf> {
     [
         real_data_folder(manager).ok(),
         real_notes_index_folder(manager).ok(),
+        real_remote_cache_folder(manager).ok(),
         manager.path().document_dir().ok(),
     ]
     .into_iter()

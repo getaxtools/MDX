@@ -21,6 +21,7 @@ pub mod notes_move;
 pub mod notes_transfer;
 pub mod protected_lock_requests;
 pub mod protected_notes;
+pub mod remote_cache;
 pub mod remote_documents;
 pub mod spec_project_link;
 pub mod spec_projects;
