@@ -38,4 +38,5 @@ pub use remote_error::RemoteError;
 pub use remote_fetcher::{BoxFuture, ExchangeRequest, ExchangeResponse, TransportFailure};
 pub use remote_fetcher::{RemoteFetcher, Validators};
 pub use remote_requests::RemoteRequests;
+pub use web_address::parse_address;
 pub use web_key::{canonical_web_key, is_canonical_web_key};

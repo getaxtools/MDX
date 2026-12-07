@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
-use tauri::{AppHandle, DragDropEvent, Emitter, Manager, PhysicalPosition, Window, WindowEvent};
+use tauri::{
+    AppHandle, DragDropEvent, Emitter, Manager, PhysicalPosition, Runtime, Window, WindowEvent,
+};
 
 use crate::app_windows::{
     FileRoute, OpenWindows, WorkspaceArgument, is_known_workspace, target_window_label,
@@ -13,10 +15,22 @@ use crate::documents::{
     DocumentAccessList, DocumentError, DocumentLocation, GrantedPlace, canonical_key_of,
     is_markdown_path, locate_document, location_of_resolved_path,
 };
+use crate::remote_documents::RemoteRequests;
 use crate::storage::{
     OfferedWorkspaceFiles, WorkspaceDatabase, WorkspaceFileContents, is_workspace_file_path,
     read_workspace_file,
 };
+
+mod address_requests;
+mod internet_shortcut;
+
+pub use address_requests::{
+    ADDRESS_REQUESTS_EVENT, StartupAddresses, web_addresses_from_arguments,
+};
+use address_requests::{
+    MAX_ADDRESSES_PER_REQUEST, are_addresses_offered, is_path_argument, openable_addresses,
+};
+use internet_shortcut::{is_internet_shortcut_path, read_internet_shortcut};
 
 pub const OPEN_DOCUMENTS_EVENT: &str = "open-documents";
 pub const OPEN_WORKSPACE_FILE_EVENT: &str = "open-workspace-file";
@@ -52,6 +66,7 @@ pub fn markdown_paths_from_arguments(arguments: &[String], working_folder: &Path
     arguments
         .iter()
         .skip(1)
+        .filter(|argument| is_path_argument(argument))
         .map(PathBuf::from)
         .filter(|path| is_markdown_path(path))
         .map(|path| absolute_from(path, working_folder))
@@ -66,6 +81,7 @@ pub fn workspace_file_from_arguments(
     arguments
         .iter()
         .skip(1)
+        .filter(|argument| is_path_argument(argument))
         .map(PathBuf::from)
         .find(|path| is_workspace_file_path(path))
         .map(|path| absolute_from(path, working_folder))
@@ -178,11 +194,33 @@ pub fn forward_second_instance(app: &AppHandle, arguments: &[String], working_fo
         let _ = app.emit_to(label.as_str(), OPEN_WORKSPACE_FILE_EVENT, contents);
         focused = Some(label);
     }
+    let focused = forward_addresses(app, arguments, focused);
     let label = focused.unwrap_or_else(|| target_window_label(app));
     if let Some(window) = app.get_webview_window(&label) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// Asks the window that took the launch's files, else the window focused last, about the launch's
+/// addresses; nothing is fetched until the user agrees.
+fn forward_addresses(
+    app: &AppHandle,
+    arguments: &[String],
+    focused: Option<String>,
+) -> Option<String> {
+    let addresses = web_addresses_from_arguments(arguments);
+    if addresses.is_empty() || !are_outside_addresses_offered(app) {
+        return focused;
+    }
+    let label = focused.unwrap_or_else(|| target_window_label(app));
+    let _ = app.emit_to(label.as_str(), ADDRESS_REQUESTS_EVENT, addresses);
+    Some(label)
+}
+
+pub fn are_outside_addresses_offered<R: Runtime>(manager: &impl Manager<R>) -> bool {
+    let requests = manager.try_state::<Arc<RemoteRequests>>();
+    are_addresses_offered(requests.as_deref().map(Arc::as_ref))
 }
 
 /// Sends each document to its window and returns the window of the last one.
@@ -246,16 +284,24 @@ fn forward_workspace_argument(
     target
 }
 
-/// Markdown files dropped on the window open as tabs; pictures go to the editor as attachments.
+/// Markdown files dropped on the window open as tabs; pictures go to the editor as attachments;
+/// Internet Shortcuts ask whether to open their address.
 pub fn handle_window_event(window: &Window, event: &WindowEvent) {
     let WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) = event else {
         return;
     };
-    let (markdown_paths, image_paths) = split_dropped_paths(paths);
+    let DroppedPaths {
+        markdown: markdown_paths,
+        images: image_paths,
+        shortcuts,
+    } = split_dropped_paths(paths);
     let display_paths =
         grant_documents(&markdown_paths, &window.state::<Arc<DocumentAccessList>>());
     if !display_paths.is_empty() {
         let _ = window.emit_to(window.label(), OPEN_DOCUMENTS_EVENT, display_paths);
+    }
+    if !shortcuts.is_empty() {
+        request_shortcut_addresses(window, shortcuts);
     }
     if !image_paths.is_empty() {
         window
@@ -270,18 +316,44 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-fn split_dropped_paths(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let markdown = paths
-        .iter()
-        .filter(|path| is_markdown_path(path))
-        .cloned()
-        .collect();
-    let images = paths
-        .iter()
-        .filter(|path| is_image_path(path))
-        .cloned()
-        .collect();
-    (markdown, images)
+/// A shortcut may sit on a slow share, so it is read off the window's thread.
+fn request_shortcut_addresses(window: &Window, shortcuts: Vec<PathBuf>) {
+    if !are_outside_addresses_offered(window) {
+        return;
+    }
+    let window = window.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let addresses = addresses_in_shortcuts(&shortcuts);
+        if !addresses.is_empty() {
+            let _ = window.emit_to(window.label(), ADDRESS_REQUESTS_EVENT, addresses);
+        }
+    });
+}
+
+fn addresses_in_shortcuts(shortcuts: &[PathBuf]) -> Vec<String> {
+    openable_addresses(
+        shortcuts
+            .iter()
+            .take(MAX_ADDRESSES_PER_REQUEST)
+            .filter_map(|shortcut| read_internet_shortcut(shortcut).ok()),
+    )
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct DroppedPaths {
+    markdown: Vec<PathBuf>,
+    images: Vec<PathBuf>,
+    shortcuts: Vec<PathBuf>,
+}
+
+fn split_dropped_paths(paths: &[PathBuf]) -> DroppedPaths {
+    let matching =
+        |is_kind: fn(&Path) -> bool| paths.iter().filter(|path| is_kind(path)).cloned().collect();
+    DroppedPaths {
+        markdown: matching(is_markdown_path),
+        images: matching(is_image_path),
+        shortcuts: matching(is_internet_shortcut_path),
+    }
 }
 
 fn dropped_images_event(
@@ -342,12 +414,95 @@ mod tests {
     fn image_paths_go_to_the_attachment_event_and_markdown_paths_still_open() {
         let paths = ["guide.md", "chart.PNG", "notes.txt", "photo.jpeg"].map(PathBuf::from);
 
-        let (markdown, images) = split_dropped_paths(&paths);
+        let dropped = split_dropped_paths(&paths);
 
-        assert_eq!(markdown, vec![PathBuf::from("guide.md")]);
+        assert_eq!(dropped.markdown, vec![PathBuf::from("guide.md")]);
         assert_eq!(
-            images,
+            dropped.images,
             vec![PathBuf::from("chart.PNG"), PathBuf::from("photo.jpeg")]
+        );
+        assert!(dropped.shortcuts.is_empty());
+    }
+
+    #[test]
+    fn internet_shortcut_dropped_is_read_for_its_address_and_never_opened_as_a_file() {
+        let paths = ["guide.md", "Team Wiki.URL", "page.url.md"].map(PathBuf::from);
+
+        let dropped = split_dropped_paths(&paths);
+
+        assert_eq!(dropped.shortcuts, vec![PathBuf::from("Team Wiki.URL")]);
+        assert_eq!(
+            dropped.markdown,
+            vec![PathBuf::from("guide.md"), PathBuf::from("page.url.md")]
+        );
+    }
+
+    #[test]
+    fn dropped_shortcuts_give_each_openable_address_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let shortcut = |name: &str, address: &str| {
+            let path = folder.path().join(name);
+            fs::write(&path, format!("[InternetShortcut]\r\nURL={address}\r\n")).unwrap();
+            path
+        };
+        let shortcuts = [
+            shortcut("a.url", "https://example.org/a.md"),
+            shortcut("b.url", "http://example.org/b.md"),
+            shortcut("c.url", "https://example.org/a.md"),
+            folder.path().join("missing.url"),
+            shortcut("d.url", "https://example.org/d.md"),
+        ];
+
+        let addresses = addresses_in_shortcuts(&shortcuts);
+
+        assert_eq!(
+            addresses,
+            ["https://example.org/a.md", "https://example.org/d.md"]
+        );
+    }
+
+    #[test]
+    fn dropped_shortcuts_are_read_only_up_to_the_limit() {
+        let folder = tempfile::tempdir().unwrap();
+        let shortcuts: Vec<PathBuf> = (0..MAX_ADDRESSES_PER_REQUEST + 4)
+            .map(|number| {
+                let path = folder.path().join(format!("{number}.url"));
+                let contents =
+                    format!("[InternetShortcut]\r\nURL=https://example.org/{number}.md\r\n");
+                fs::write(&path, contents).unwrap();
+                path
+            })
+            .collect();
+
+        assert_eq!(
+            addresses_in_shortcuts(&shortcuts).len(),
+            MAX_ADDRESSES_PER_REQUEST
+        );
+    }
+
+    #[test]
+    fn command_line_address_never_becomes_a_document_or_workspace_path() {
+        let arguments = [
+            "mdx.exe",
+            "https://example.org/guide.md",
+            "http://example.org/notes.md",
+            "file:///C:/work/other.md",
+            "https://example.org/team.mdxworkspace",
+            r"C:\work\local.md",
+        ]
+        .map(String::from);
+
+        let markdown = markdown_paths_from_arguments(&arguments, Path::new(r"C:\work"));
+        let workspace_file = workspace_file_from_arguments(&arguments, Path::new(r"C:\work"));
+
+        assert_eq!(markdown, [PathBuf::from(r"C:\work\local.md")]);
+        assert_eq!(workspace_file, None);
+        assert_eq!(
+            web_addresses_from_arguments(&arguments),
+            [
+                "https://example.org/guide.md",
+                "https://example.org/team.mdxworkspace"
+            ]
         );
     }
 

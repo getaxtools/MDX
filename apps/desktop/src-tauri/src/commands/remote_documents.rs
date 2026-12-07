@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{State, WebviewWindow};
 
 use crate::documents::{LineEnding, detect_line_ending};
+use crate::open_requests::{MAIN_WINDOW_LABEL, StartupAddresses};
 use crate::remote_documents::{
     CacheLimit, CacheRules, CopyToStore, DocumentRequest, FetchOutcome, FetchedDocument,
     MAX_OPEN_WEB_TABS, OpenWebTabs, RemoteCache, RemoteError, RemoteFetcher, RemoteRequests,
@@ -89,6 +90,18 @@ pub fn cancel_remote_request(
 ) -> Result<(), RemoteError> {
     requests.cancel(window.label(), validated_request_id(&request_id)?);
     Ok(())
+}
+
+/// The web addresses the app was started with, for the first window to ask about, once.
+#[tauri::command]
+pub fn take_startup_addresses(
+    window: WebviewWindow,
+    startup: State<'_, StartupAddresses>,
+) -> Vec<String> {
+    if window.label() != MAIN_WINDOW_LABEL {
+        return Vec::new();
+    }
+    startup.take()
 }
 
 async fn fetch_for_window<F: RemoteFetcher>(

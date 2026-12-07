@@ -99,6 +99,11 @@ impl<F: RemoteFetcher> RemoteRequests<F> {
 }
 
 impl<F> RemoteRequests<F> {
+    /// The organisation turned web documents off, so no address may even be offered.
+    pub fn is_turned_off(&self) -> bool {
+        self.is_turned_off
+    }
+
     fn running_list(&self) -> MutexGuard<'_, HashMap<RequestKey, CancelSignal>> {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
