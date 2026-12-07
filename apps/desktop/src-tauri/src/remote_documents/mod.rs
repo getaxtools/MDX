@@ -14,6 +14,14 @@ mod app_fetcher;
         reason = "offline copies are opened and stored by later commands"
     )
 )]
+mod cache_eviction;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "offline copies are opened and stored by later commands"
+    )
+)]
 mod cache_index;
 mod checked_resolver;
 mod document_fetch;
