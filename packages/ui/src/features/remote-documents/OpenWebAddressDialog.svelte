@@ -18,6 +18,12 @@
   const entry = $derived(checkWebAddress(addressText));
   const isSchemeBeingTyped = $derived('https://'.startsWith(addressText.trim().toLowerCase()));
   const isProblemShown = $derived(!entry.isOpenable && (hasTriedToOpen || !isSchemeBeingTyped));
+  const previewText = $derived.by(() => {
+    if (!entry.isOpenable) return '';
+    const { fetchedAddress: address, fallbackAddress } = entry;
+    if (fallbackAddress === undefined) return translator.translate('openWebAddress.preview', { address });
+    return translator.translate('openWebAddress.previewWithFallback', { address, fallbackAddress });
+  });
 
   function open() {
     hasTriedToOpen = true;
@@ -52,9 +58,7 @@
       class="preview"
       data-testid={entry.isOpenable ? 'web-address-preview' : undefined}
     >
-      {entry.isOpenable
-        ? translator.translate('openWebAddress.preview', { address: entry.fetchedAddress })
-        : ''}
+      {previewText}
     </p>
     <p id="web-address-problem" class="problem" role="alert">
       {isProblemShown && !entry.isOpenable ? translator.translate(entry.problemKey) : ''}

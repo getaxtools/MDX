@@ -1,3 +1,4 @@
+import { ReadmeNotFoundError } from '@mdx/core';
 import { englishCatalog } from '@mdx/i18n';
 import {
   REMOTE_CACHE_FAILURES,
@@ -22,6 +23,29 @@ describe('webFailureMessageKey', () => {
 
     expect(key).toBe(`errors.remoteCache.${failure}`);
     expect(englishCatalog).toHaveProperty([key]);
+  });
+
+  it('repository without a readme: names the message asking for the markdown file address', () => {
+    const key = webFailureMessageKey(new ReadmeNotFoundError());
+
+    expect(key).toBe('errors.remote.readmeNotFound');
+    expect(englishCatalog).toHaveProperty([key]);
+  });
+
+  it('repository home with a readme: names README.md first and readme.md as the fallback', () => {
+    expect(checkWebAddress('https://github.com/owner/repo')).toEqual({
+      isOpenable: true,
+      fetchedAddress: 'https://github.com/owner/repo/raw/HEAD/README.md',
+      fallbackAddress: 'https://github.com/owner/repo/raw/HEAD/readme.md',
+    });
+  });
+
+  it('repository home with a readme: an azure devops home has one README address and no fallback', () => {
+    expect(checkWebAddress('https://dev.azure.com/org/proj/_git/repo')).toEqual({
+      isOpenable: true,
+      fetchedAddress:
+        'https://dev.azure.com/org/proj/_apis/git/repositories/repo/items?path=/README.md&api-version=7.1',
+    });
   });
 
   it('gives any other error one plain message without its text', () => {

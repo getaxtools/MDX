@@ -454,6 +454,7 @@ export {
   type WebAddressParts,
 } from './remote-documents/readableWebAddress';
 export { readmeCandidates } from './remote-documents/readmeCandidates';
+export { ReadmeNotFoundError } from './remote-documents/ReadmeNotFoundError';
 export { toPageAddress, toRawAddress } from './remote-documents/hostRewrites';
 export {
   MAX_WEB_ADDRESS_LENGTH,

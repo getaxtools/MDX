@@ -30,6 +30,8 @@ import {
   type WebDocumentRefresh,
   type WebDocumentStatus,
 } from '../remote-documents/OpenWebDocuments';
+import { ReadmeNotFoundError } from '../remote-documents/ReadmeNotFoundError';
+import { readmeLocations } from '../remote-documents/readmeLocations';
 import { webDocumentLocation } from '../remote-documents/webDocumentLocation';
 import { webTabKeysByImportance } from '../remote-documents/webTabKeysByImportance';
 import type { ShortcutOverrides } from '../shortcuts/parseShortcutOverrides';
@@ -396,26 +398,59 @@ export class ViewerSession {
   }
 
   /**
-   * Opens a web document in a read-only tab and lists it first in recent files. One already shown under
-   * the same web key only gets its tab focused, without asking the web again.
+   * Opens a web document in a read-only tab and lists it first in recent files; a repository home opens
+   * its README. One already shown under the same web key only gets its tab focused, without asking the
+   * web again.
    */
   async openWebDocument(address: string, requestId: string): Promise<OpenedDocument> {
-    const location = webDocumentLocation(address);
-    if (!location) throw new RemoteDocumentError('invalidAddress');
-    const openTab = this.tabOf(location.canonicalKey);
+    const readmes = readmeLocations(address);
     const document =
-      (openTab && this.webDocuments.document(location.canonicalKey)) ??
-      (await this.webDocuments.fetch({
-        location: openTab?.location ?? location,
-        requestId,
-        openTabKeys: webTabKeysByImportance(this.state.tabStrip),
-      }));
+      readmes.length > 0
+        ? await this.shownOrFetchedReadme(readmes, requestId)
+        : await this.shownOrFetchedWebDocument(address, requestId);
     this.replaceState({
       ...this.state,
       tabStrip: this.state.tabStrip.openOrFocus(document.location),
       recentFiles: this.state.recentFiles.add(document.location, this.dependencies.now()),
     });
     return document;
+  }
+
+  private async shownOrFetchedWebDocument(address: string, requestId: string): Promise<OpenedDocument> {
+    const location = webDocumentLocation(address);
+    if (!location) throw new RemoteDocumentError('invalidAddress');
+    return (
+      this.shownWebDocument(location) ??
+      (await this.webDocuments.fetch({
+        location: this.tabOf(location.canonicalKey)?.location ?? location,
+        requestId,
+        openTabKeys: webTabKeysByImportance(this.state.tabStrip),
+      }))
+    );
+  }
+
+  /** Rejects with a `ReadmeNotFoundError` when the web has the README in none of its places. */
+  private async shownOrFetchedReadme(
+    locations: readonly DocumentLocation[],
+    requestId: string,
+  ): Promise<OpenedDocument> {
+    const shown = locations.map((location) => this.shownWebDocument(location)).find(Boolean);
+    if (shown) return shown;
+    try {
+      return await this.webDocuments.fetchFirstFound({
+        locations: locations.map((location) => this.tabOf(location.canonicalKey)?.location ?? location),
+        requestId,
+        openTabKeys: webTabKeysByImportance(this.state.tabStrip),
+      });
+    } catch (error) {
+      if (error instanceof RemoteDocumentError && error.failure === 'notFound')
+        throw new ReadmeNotFoundError();
+      throw error;
+    }
+  }
+
+  private shownWebDocument({ canonicalKey }: DocumentLocation): OpenedDocument | undefined {
+    return this.tabOf(canonicalKey) ? this.webDocuments.document(canonicalKey) : undefined;
   }
 
   /** Stops the fetch started with this id, which then rejects as `cancelled`; an id not running is ignored. */

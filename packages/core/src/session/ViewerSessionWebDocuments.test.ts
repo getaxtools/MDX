@@ -9,6 +9,7 @@ import {
   type RemoteDocumentAnswer,
 } from '@mdx/platform';
 import { describe, expect, it, vi } from 'vitest';
+import { ReadmeNotFoundError } from '../remote-documents/ReadmeNotFoundError';
 import { ViewerSession } from './ViewerSession';
 
 const PAGE_ADDRESS = 'https://github.com/o/r/blob/main/README.md';
@@ -17,6 +18,9 @@ const GUIDE_KEY = 'https://docs.example.org/guide.md';
 const NOTES_KEY = 'https://docs.example.org/notes.md';
 const LOCAL_PATH = 'C:\\Docs\\Local.md';
 const FETCHED_AT_MS = 5_000;
+const REPOSITORY_HOME = 'https://github.com/owner/repo';
+const HOME_README_KEY = 'https://github.com/owner/repo/raw/HEAD/README.md';
+const HOME_LOWER_README_KEY = 'https://github.com/owner/repo/raw/HEAD/readme.md';
 
 function fetched(text: string, finalAddress: string): Extract<RemoteDocumentAnswer, { outcome: 'fetched' }> {
   return {
@@ -153,6 +157,101 @@ describe('ViewerSession web documents', () => {
 
     expect(tabKeysOf(session)).toEqual([README_KEY]);
     expect(remoteDocuments.requests.map((request) => request.address)).toEqual([README_KEY]);
+  });
+
+  it('repository home with a readme: shows README.md from the default branch after one request', async () => {
+    const { session, remoteDocuments } = createSession();
+    remoteDocuments.answers.set(HOME_README_KEY, fetched('# Repo', HOME_README_KEY));
+
+    const document = await session.openWebDocument(` ${REPOSITORY_HOME} `, 'open-home');
+
+    expect(document.text).toBe('# Repo');
+    expect(document.location).toEqual({
+      canonicalKey: HOME_README_KEY,
+      displayPath: HOME_README_KEY,
+      fileName: 'README.md',
+    });
+    expect(remoteDocuments.requests.map((request) => request.address)).toEqual([HOME_README_KEY]);
+    expect(tabKeysOf(session)).toEqual([HOME_README_KEY]);
+    expect(recentKeysOf(session)).toEqual([HOME_README_KEY]);
+  });
+
+  it('repository home with a readme: falls back to readme.md when README.md is not found', async () => {
+    const { session, remoteDocuments } = createSession();
+    remoteDocuments.answers.set(HOME_LOWER_README_KEY, fetched('# lower', HOME_LOWER_README_KEY));
+
+    const document = await session.openWebDocument(REPOSITORY_HOME, 'open-home');
+
+    expect(document.location.canonicalKey).toBe(HOME_LOWER_README_KEY);
+    expect(remoteDocuments.requests).toEqual([
+      { requestId: 'open-home', address: HOME_README_KEY, openTabKeys: [] },
+      { requestId: 'open-home', address: HOME_LOWER_README_KEY, openTabKeys: [] },
+    ]);
+    expect(tabKeysOf(session)).toEqual([HOME_LOWER_README_KEY]);
+  });
+
+  it('repository home with a readme: focuses the README tab already open without a request', async () => {
+    const { session, remoteDocuments } = createSession();
+    remoteDocuments.answers.set(HOME_README_KEY, fetched('# Repo', HOME_README_KEY));
+    await session.openWebDocument(REPOSITORY_HOME, 'open-home');
+    await session.openWebDocument(GUIDE_KEY, 'open-guide');
+    remoteDocuments.requests.splice(0);
+
+    await session.openWebDocument(REPOSITORY_HOME, 'open-home-again');
+
+    expect(remoteDocuments.requests).toEqual([]);
+    expect(session.currentState().tabStrip.activeTab()?.location.canonicalKey).toBe(HOME_README_KEY);
+  });
+
+  it('repository without a readme: says so after two requests and opens no tab', async () => {
+    const { session, remoteDocuments } = createSession();
+
+    const opening = session.openWebDocument(REPOSITORY_HOME, 'open-home');
+
+    await expect(opening).rejects.toBeInstanceOf(ReadmeNotFoundError);
+    expect(remoteDocuments.requests.map((request) => request.address)).toEqual([
+      HOME_README_KEY,
+      HOME_LOWER_README_KEY,
+    ]);
+    expect(tabKeysOf(session)).toEqual([]);
+    expect(recentKeysOf(session)).toEqual([]);
+  });
+
+  it('repository without a readme: a failure other than not found keeps its own reason and stops', async () => {
+    const { session, remoteDocuments } = createSession();
+    remoteDocuments.answers.set(HOME_README_KEY, 'unreachable');
+
+    const opening = session.openWebDocument(REPOSITORY_HOME, 'open-home');
+
+    await expect(opening).rejects.toEqual(new RemoteDocumentError('unreachable'));
+    expect(remoteDocuments.requests).toHaveLength(1);
+  });
+
+  it('cancelling a repository home stops both README requests', async () => {
+    const { session, remoteDocuments } = createSession();
+    remoteDocuments.isHeld = true;
+    const opening = session.openWebDocument(REPOSITORY_HOME, 'open-home');
+    await vi.waitFor(() => expect(remoteDocuments.requests).toHaveLength(1));
+
+    await session.cancelWebDocumentFetch('open-home');
+
+    await expect(opening).rejects.toEqual(new RemoteDocumentError('cancelled'));
+    expect(remoteDocuments.requests).toHaveLength(1);
+    expect(tabKeysOf(session)).toEqual([]);
+  });
+
+  it('cancelling a repository home between its README requests sends no second one', async () => {
+    const { session, remoteDocuments } = createSession();
+    const askWeb = remoteDocuments.fetch.bind(remoteDocuments);
+    vi.spyOn(remoteDocuments, 'fetch').mockImplementation(async (request) => {
+      await session.cancelWebDocumentFetch('open-home');
+      return askWeb(request);
+    });
+
+    const opening = session.openWebDocument(REPOSITORY_HOME, 'open-home');
+
+    await expect(opening).rejects.toEqual(new RemoteDocumentError('cancelled'));
+    expect(remoteDocuments.requests).toHaveLength(1);
   });
 
   it('opens a web document read-only in a tab named by its address, with its fetch time', async () => {

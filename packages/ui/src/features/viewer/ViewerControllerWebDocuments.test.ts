@@ -18,6 +18,8 @@ import { ViewerController, type ViewerSnapshot } from './ViewerController';
 
 const GUIDE_KEY = 'https://docs.example.org/guide.md';
 const OTHER_KEY = 'https://docs.example.org/other.md';
+const REPOSITORY_HOME = 'https://github.com/owner/repo';
+const HOME_README_KEY = 'https://github.com/owner/repo/raw/HEAD/README.md';
 
 function fetchedAnswer(address: string, text: string) {
   return {
@@ -276,6 +278,39 @@ describe('ViewerController web documents', () => {
     await vi.waitFor(() => expect(snapshot()?.webAddressOpening).toBe(fetchedAddress));
     await controller.execute({ kind: 'cancelWebAddressOpen' });
     await opening;
+  });
+
+  it('repository home with a readme: opens the README of a typed repository home', async () => {
+    const { controller, session, remoteDocuments, notice } = await viewerWithClosedWebEntry();
+    remoteDocuments.answers.set(HOME_README_KEY, fetchedAnswer(HOME_README_KEY, '# Repo'));
+
+    await controller.execute({ kind: 'openWebAddress', address: REPOSITORY_HOME });
+
+    expect(activeKeyOf(session)).toBe(HOME_README_KEY);
+    expect(notice()).toBeUndefined();
+  });
+
+  it('repository home with a readme: shows the README address being fetched', async () => {
+    const { controller, remoteDocuments, snapshot } = await viewerWithClosedWebEntry();
+    remoteDocuments.isHeld = true;
+
+    const opening = controller.execute({ kind: 'openWebAddress', address: REPOSITORY_HOME });
+    await vi.waitFor(() => expect(snapshot()?.webAddressOpening).toBe(HOME_README_KEY));
+    await controller.execute({ kind: 'cancelWebAddressOpen' });
+    await opening;
+
+    expect(remoteDocuments.requests).toHaveLength(1);
+  });
+
+  it('repository without a readme: says so and asks for the markdown file address', async () => {
+    const { controller, remoteDocuments, notice } = await viewerWithClosedWebEntry();
+
+    await controller.execute({ kind: 'openWebAddress', address: REPOSITORY_HOME });
+
+    expect(notice()).toBe(
+      'No README was found in this repository. Enter the address of the Markdown file to open.',
+    );
+    expect(remoteDocuments.requests).toHaveLength(2);
   });
 
   it('refuses a plain http address with its reason and sends no request', async () => {

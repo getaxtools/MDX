@@ -73,6 +73,17 @@ describe('OpenWebAddressDialog', () => {
     expect(input.getAttribute('aria-invalid')).toBe('false');
   });
 
+  it('repository home with a readme: shows both README addresses that will be tried', async () => {
+    const { input } = renderDialog();
+
+    await userEvent.type(input, 'https://github.com/owner/repo');
+
+    expect(previewText()).toBe(
+      'Will open https://github.com/owner/repo/raw/HEAD/README.md, ' +
+        'or https://github.com/owner/repo/raw/HEAD/readme.md if that is not found',
+    );
+  });
+
   it('says why a plain http address is refused as it is typed, and does not open it', async () => {
     const { onCommand, input } = renderDialog();
 

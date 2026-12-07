@@ -1,3 +1,4 @@
+import { ReadmeNotFoundError } from '@mdx/core';
 import type { MessageKey } from '@mdx/i18n';
 import {
   RemoteCacheError,
@@ -47,5 +48,6 @@ const KEYS_BY_CACHE_FAILURE: Record<RemoteCacheFailure, MessageKey> = {
 export function webFailureMessageKey(error: unknown): MessageKey {
   if (error instanceof RemoteDocumentError) return KEYS_BY_FETCH_FAILURE[error.failure];
   if (error instanceof RemoteCacheError) return KEYS_BY_CACHE_FAILURE[error.failure];
+  if (error instanceof ReadmeNotFoundError) return 'errors.remote.readmeNotFound';
   return 'errors.remote.unexpected';
 }

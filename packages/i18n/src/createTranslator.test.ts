@@ -33,6 +33,7 @@ const SAMPLE_VALUES = {
   year: 2026,
   url: 'https://example.com',
   address: 'example.com/project',
+  fallbackAddress: 'example.com/project/readme.md',
   host: 'example.com',
   fetchedAt: new Date(0),
   query: 'theme',

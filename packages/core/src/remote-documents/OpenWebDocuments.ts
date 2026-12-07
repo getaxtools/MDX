@@ -22,6 +22,13 @@ export interface WebDocumentFetch {
   readonly openTabKeys: readonly string[];
 }
 
+/** A fetch of whichever of several locations the web has first, as for the README of a repository. */
+export interface WebDocumentsFetch {
+  readonly locations: readonly DocumentLocation[];
+  readonly requestId: string;
+  readonly openTabKeys: readonly string[];
+}
+
 /** What a refresh found: the document unchanged since it was fetched, or its new version, now shown. */
 export type WebDocumentRefresh =
   | { readonly outcome: 'notModified'; readonly fetchedAtMs: number }
@@ -45,6 +52,43 @@ function validatorsOf({ etag, lastModified }: RemoteValidators): RemoteValidator
     ...(etag === undefined ? {} : { etag }),
     ...(lastModified === undefined ? {} : { lastModified }),
   };
+}
+
+interface RunningFetch {
+  readonly remoteDocuments: RemoteDocumentsPort;
+  /** True once the fetch was cancelled or the tabs it was for were replaced. */
+  readonly isStopped: () => boolean;
+}
+
+async function askWeb(
+  { remoteDocuments, isStopped }: RunningFetch,
+  { location, requestId, openTabKeys }: WebDocumentFetch,
+  validators: RemoteValidators,
+): Promise<RemoteDocumentAnswer> {
+  if (isStopped()) throw new RemoteDocumentError('cancelled');
+  const answer = await remoteDocuments.fetch({
+    requestId,
+    address: location.canonicalKey,
+    ...validators,
+    openTabKeys,
+  });
+  if (isStopped()) throw new RemoteDocumentError('cancelled');
+  return answer;
+}
+
+/** The fetched document, or undefined when the web has none at that address. */
+async function askWebUnlessNotFound(
+  running: RunningFetch,
+  request: WebDocumentFetch,
+): Promise<FetchedText | undefined> {
+  try {
+    const answer = await askWeb(running, request, {});
+    if (answer.outcome !== 'fetched') throw new RemoteDocumentError('invalidResponse');
+    return answer;
+  } catch (error) {
+    if (error instanceof RemoteDocumentError && error.failure === 'notFound') return undefined;
+    throw error;
+  }
 }
 
 function openedDocumentOf(location: DocumentLocation, fetched: FetchedText): OpenedDocument {
@@ -91,6 +135,20 @@ export class OpenWebDocuments {
     const answer = await this.ask(request, {});
     if (answer.outcome !== 'fetched') throw new RemoteDocumentError('invalidResponse');
     return this.showFetched(request.location, answer);
+  }
+
+  /**
+   * Asks the web for each location in turn, one request at a time under the same id, and shows the first
+   * found; rejects as `notFound` when none is. Any other failure, or a cancel, stops at once.
+   */
+  fetchFirstFound({ locations, requestId, openTabKeys }: WebDocumentsFetch): Promise<OpenedDocument> {
+    return this.whileRunning(requestId, async (running) => {
+      for (const location of locations) {
+        const fetched = await askWebUnlessNotFound(running, { location, requestId, openTabKeys });
+        if (fetched) return this.showFetched(location, fetched);
+      }
+      throw new RemoteDocumentError('notFound');
+    });
   }
 
   /**
@@ -157,20 +215,26 @@ export class OpenWebDocuments {
     this.revisions.clear();
   }
 
+  private ask(request: WebDocumentFetch, validators: RemoteValidators): Promise<RemoteDocumentAnswer> {
+    return this.whileRunning(request.requestId, (running) => askWeb(running, request, validators));
+  }
+
   /** Rejects as cancelled when the tabs were replaced meanwhile, by a workspace switch or Clear All Data. */
-  private async ask(
-    { location, requestId, openTabKeys }: WebDocumentFetch,
-    validators: RemoteValidators,
-  ): Promise<RemoteDocumentAnswer> {
-    if (!this.remoteDocuments) throw new RemoteDocumentError('invalidRequest');
+  private async whileRunning<Result>(
+    requestId: string,
+    run: (running: RunningFetch) => Promise<Result>,
+  ): Promise<Result> {
+    const { remoteDocuments } = this;
+    if (!remoteDocuments) throw new RemoteDocumentError('invalidRequest');
     const generation = this.generation;
-    const running = { isCancelled: false };
-    this.runningFetches.set(requestId, running);
-    const answer = await this.remoteDocuments
-      .fetch({ requestId, address: location.canonicalKey, ...validators, openTabKeys })
-      .finally(() => this.runningFetches.delete(requestId));
-    if (generation !== this.generation || running.isCancelled) throw new RemoteDocumentError('cancelled');
-    return answer;
+    const cancellation = { isCancelled: false };
+    this.runningFetches.set(requestId, cancellation);
+    const isStopped = () => generation !== this.generation || cancellation.isCancelled;
+    try {
+      return await run({ remoteDocuments, isStopped });
+    } finally {
+      this.runningFetches.delete(requestId);
+    }
   }
 
   private showFetched(location: DocumentLocation, fetched: FetchedText): OpenedDocument {
