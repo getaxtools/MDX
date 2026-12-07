@@ -34,7 +34,7 @@ pub use private_clipboard::{ClipboardCopy, clear_clipboard_if_still, copy_text_o
 #[cfg(windows)]
 pub use recycle_bin::move_to_recycle_bin;
 #[cfg(windows)]
-pub use registry::{RegistryRoot, read_registry_number};
+pub use registry::{RegistryRoot, count_registry_values, read_registry_number, read_registry_text};
 #[cfg(windows)]
 pub use session_events::{ShellEvent, ShellEventWatcher, watch_shell_events};
 #[cfg(windows)]

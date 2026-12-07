@@ -12,6 +12,7 @@ export const REMOTE_DOCUMENT_FAILURES = [
   'localNetwork',
   'blockedDomain',
   'notAllowedDomain',
+  'turnedOffByOrganisation',
   'hostNotFound',
   'unreachable',
   'timedOut',

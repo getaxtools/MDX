@@ -163,6 +163,15 @@ describe('TauriRemoteDocuments', () => {
     });
   });
 
+  it('reports a fetch the organisation turned off under its own code', async () => {
+    mockIPC(() => refuse('turnedOffByOrganisation'));
+    const remote = new TauriRemoteDocuments();
+
+    const fetching = remote.fetch({ requestId: 'r1', address: ADDRESS, openTabKeys: OPEN_TABS });
+
+    await expect(fetching).rejects.toEqual(new RemoteDocumentError('turnedOffByOrganisation'));
+  });
+
   it('reports a rejection without a known code as the failure of its kind', async () => {
     mockIPC(() => refuse('somethingNew'));
     const remote = new TauriRemoteDocuments();

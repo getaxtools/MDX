@@ -56,6 +56,7 @@ pub enum RemoteDocumentAnswer {
 pub struct OfflineCopies {
     pub cache: Arc<RemoteCache>,
     pub open_tabs: OpenWebTabs,
+    pub are_remote_images_blocked: bool,
 }
 
 /// A fetched document to keep under the key of the address the window asked for.
@@ -244,9 +245,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::organisation_policies::PolicySnapshot;
     use crate::remote_documents::{
         BoxFuture, ExchangeRequest, ExchangeResponse, FixtureFetcher, LookupFailed,
-        MAX_VALIDATOR_LENGTH, RemoteCacheError, TransportFailure, UrlPolicy,
+        MAX_VALIDATOR_LENGTH, RemoteCacheError, TransportFailure,
     };
 
     const GUIDE_KEY: &str = "https://fixtures.mdx.test/docs/guide.md";
@@ -272,7 +274,7 @@ mod tests {
             arrived: Mutex::new(arrived_sender),
             release: Mutex::new(release_receiver),
         };
-        let requests = RemoteRequests::new(fetcher, UrlPolicy::default());
+        let requests = RemoteRequests::new(fetcher, &PolicySnapshot::default());
         (requests, Hold { arrived, release })
     }
 
@@ -327,13 +329,14 @@ mod tests {
     }
 
     fn requests() -> RemoteRequests<FixtureFetcher> {
-        RemoteRequests::new(FixtureFetcher::for_ui_tests(), UrlPolicy::default())
+        RemoteRequests::new(FixtureFetcher::for_ui_tests(), &PolicySnapshot::default())
     }
 
     fn offline_in(folder: &tempfile::TempDir) -> OfflineCopies {
         OfflineCopies {
             cache: Arc::new(RemoteCache::new(folder.path())),
             open_tabs: OpenWebTabs::default(),
+            are_remote_images_blocked: false,
         }
     }
 
@@ -534,6 +537,7 @@ mod tests {
         let offline = OfflineCopies {
             cache: Arc::new(RemoteCache::new(&not_a_folder)),
             open_tabs: OpenWebTabs::default(),
+            are_remote_images_blocked: false,
         };
 
         let fetched = answer_keeping(

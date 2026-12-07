@@ -24,11 +24,10 @@ use crate::open_requests::{
     StartupDocuments, StartupWorkspaceFile, grant_documents, markdown_paths_from_arguments,
     workspace_file_from_arguments,
 };
+use crate::organisation_policies::{PolicySnapshot, read_system_policies};
 use crate::protected_clipboard::{ProtectedClipboard, SystemClipboard};
 use crate::protected_idle_lock::ProtectedIdleLock;
-use crate::remote_documents::{
-    OpenWebTabs, RemoteCache, RemoteRequests, UrlPolicy, fetcher_for_app,
-};
+use crate::remote_documents::{OpenWebTabs, RemoteCache, RemoteRequests, fetcher_for_app};
 use crate::secrets::device_secret_store;
 use crate::storage::{
     AppStateStore, OfferedWorkspaceFiles, PendingWorkspaceExport, WorkspaceDatabase,
@@ -78,8 +77,9 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Arc::new(NotesImports::default()));
     app.manage(Arc::new(PendingImportSource::default()));
     app.manage(Arc::new(OpenWindows::default()));
-    manage_remote_requests(app);
-    manage_offline_copies(app, &remote_cache_folder(app)?);
+    let policies = read_system_policies();
+    manage_remote_requests(app, &policies);
+    manage_offline_copies(app, &remote_cache_folder(app)?, &policies);
     manage_protected_notes(app, &data_folder);
     app.manage(StartupWorkspaceNotice::default());
     app.manage(WindowWatchSets::<String>::default());
@@ -98,20 +98,21 @@ fn grants_remembered_in_the_database(app: AppHandle) -> GrantRecorder {
 }
 
 /// Web documents are fetched from the network, or from fixtures in the UI test app only.
-fn manage_remote_requests(app: &App) {
+fn manage_remote_requests(app: &App, policies: &PolicySnapshot) {
     app.manage(Arc::new(RemoteRequests::new(
         fetcher_for_app(&app.config().identifier),
-        UrlPolicy::default(),
+        policies,
     )));
 }
 
 /// The cache commands and the fetch share one cache, so a fetched copy is the one they read.
-fn manage_offline_copies(app: &App, folder: &std::path::Path) {
+fn manage_offline_copies(app: &App, folder: &std::path::Path, policies: &PolicySnapshot) {
     let cache = Arc::new(RemoteCache::new(folder));
     app.manage(Arc::clone(&cache));
     app.manage(OfflineCopies {
         cache,
         open_tabs: OpenWebTabs::default(),
+        are_remote_images_blocked: policies.are_remote_images_blocked,
     });
 }
 

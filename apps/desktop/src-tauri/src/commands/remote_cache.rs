@@ -64,7 +64,9 @@ async fn open_for_window(
     }
     offline.open_tabs.add(window, &document_key);
     let cache = Arc::clone(&offline.cache);
-    in_background(move || open_cached_copy(&cache, &document_key)).await
+    let mut answer = in_background(move || open_cached_copy(&cache, &document_key)).await?;
+    answer.images_allowed &= !offline.are_remote_images_blocked;
+    Ok(answer)
 }
 
 fn open_cached_copy(
@@ -104,9 +106,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::organisation_policies::PolicySnapshot;
     use crate::remote_documents::{
         CacheLimit, CacheRules, CopyToStore, DocumentRequest, FetchOutcome, FixtureFetcher,
-        OpenWebTabs, RemoteRequests, UrlPolicy, Validators,
+        OpenWebTabs, RemoteError, RemoteRequests, Validators,
     };
 
     const GUIDE_KEY: &str = "https://fixtures.mdx.test/docs/guide.md";
@@ -114,7 +117,8 @@ mod tests {
     /// Fetches the fixture guide through the moved address and keeps it, as a fetch will; returns
     /// the requests and the fetched text.
     fn fetch_and_store(cache: &RemoteCache) -> (RemoteRequests<FixtureFetcher>, String) {
-        let requests = RemoteRequests::new(FixtureFetcher::for_ui_tests(), UrlPolicy::default());
+        let requests =
+            RemoteRequests::new(FixtureFetcher::for_ui_tests(), &PolicySnapshot::default());
         let request = DocumentRequest {
             address: "https://fixtures.mdx.test/moved.md".to_owned(),
             validators: Validators::default(),
@@ -200,7 +204,64 @@ mod tests {
         OfflineCopies {
             cache: Arc::new(RemoteCache::new(folder.path())),
             open_tabs: OpenWebTabs::default(),
+            are_remote_images_blocked: false,
         }
+    }
+
+    fn open_in_main(offline: &OfflineCopies) -> Result<CachedRemoteDocument, RemoteCacheError> {
+        tauri::async_runtime::block_on(open_for_window(offline, "main", GUIDE_KEY.to_owned()))
+    }
+
+    #[test]
+    fn policy_on_still_shows_a_tab_from_its_offline_copy_without_a_request() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        let (_, fetched_text) = fetch_and_store(&offline.cache);
+        let turned_off = RemoteRequests::new(
+            FixtureFetcher::for_ui_tests(),
+            &PolicySnapshot {
+                is_url_open_turned_off: true,
+                ..PolicySnapshot::default()
+            },
+        );
+        let refresh = DocumentRequest {
+            address: GUIDE_KEY.to_owned(),
+            validators: Validators::default(),
+        };
+
+        let refreshed = tauri::async_runtime::block_on(turned_off.fetch("main", "r2", &refresh));
+        let shown = open_in_main(&offline).unwrap();
+
+        assert_eq!(refreshed, Err(RemoteError::TurnedOffByOrganisation));
+        assert!(turned_off.fetcher().requests().is_empty());
+        assert_eq!(shown.text, fetched_text);
+    }
+
+    #[test]
+    fn images_blocked_by_policy_never_lets_a_shown_copy_load_its_images() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = OfflineCopies {
+            are_remote_images_blocked: true,
+            ..offline_in(&folder)
+        };
+        fetch_and_store(&offline.cache);
+        offline.cache.allow_images(GUIDE_KEY).unwrap();
+
+        let shown = open_in_main(&offline).unwrap();
+
+        assert!(!shown.images_allowed);
+    }
+
+    #[test]
+    fn images_the_user_allowed_stay_allowed_when_the_policy_is_not_set() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        fetch_and_store(&offline.cache);
+        offline.cache.allow_images(GUIDE_KEY).unwrap();
+
+        let shown = open_in_main(&offline).unwrap();
+
+        assert!(shown.images_allowed);
     }
 
     #[test]

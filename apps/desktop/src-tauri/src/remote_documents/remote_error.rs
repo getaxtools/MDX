@@ -31,6 +31,8 @@ pub enum RemoteError {
     BlockedDomain,
     #[error("the organisation does not allow this site")]
     NotAllowedDomain,
+    #[error("the organisation turned off web documents")]
+    TurnedOffByOrganisation,
     #[error("the site could not be found")]
     HostNotFound,
     #[error("the site could not be reached")]
@@ -159,6 +161,10 @@ mod tests {
         assert_eq!(code_of(RemoteError::InvalidRequest), "invalidRequest");
         assert_eq!(code_of(RemoteError::Busy), "busy");
         assert_eq!(code_of(RemoteError::Cancelled), "cancelled");
+        assert_eq!(
+            code_of(RemoteError::TurnedOffByOrganisation),
+            "turnedOffByOrganisation"
+        );
     }
 
     #[test]

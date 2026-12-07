@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use super::address_policy::UrlPolicy;
+use super::address_policy::{PolicyList, UrlPolicy};
 use super::app_fetcher::AppFetcher;
 use super::document_fetch::{DocumentRequest, FetchOutcome, fetch_document};
 use super::remote_error::RemoteError;
 use super::remote_fetcher::RemoteFetcher;
 use super::request_cancellation::{CancelSignal, until_cancelled};
+use crate::organisation_policies::PolicySnapshot;
 
 /// A window has no reason to run more web requests than this at once.
 pub const MAX_RUNNING_REQUESTS_PER_WINDOW: usize = 8;
@@ -18,6 +19,7 @@ type RequestKey = (String, String);
 pub struct RemoteRequests<F = AppFetcher> {
     fetcher: F,
     policy: UrlPolicy,
+    is_turned_off: bool,
     running: Mutex<HashMap<RequestKey, CancelSignal>>,
 }
 
@@ -35,10 +37,17 @@ impl<F> Drop for RunningRequest<'_, F> {
 }
 
 impl<F: RemoteFetcher> RemoteRequests<F> {
-    pub fn new(fetcher: F, policy: UrlPolicy) -> Self {
+    pub fn new(fetcher: F, policies: &PolicySnapshot) -> Self {
+        let policy = UrlPolicy::new(&policies.allowed_url_domains, &policies.blocked_url_domains);
+        // A blocked entry that is not understood could be any site, so no site is fetched.
+        let has_unenforceable_block = policy
+            .rejected_entries()
+            .iter()
+            .any(|rejected| rejected.list == PolicyList::Blocked);
         Self {
             fetcher,
             policy,
+            is_turned_off: policies.is_url_open_turned_off || has_unenforceable_block,
             running: Mutex::new(HashMap::new()),
         }
     }
@@ -49,6 +58,9 @@ impl<F: RemoteFetcher> RemoteRequests<F> {
         request_id: &str,
         request: &DocumentRequest,
     ) -> Result<FetchOutcome, RemoteError> {
+        if self.is_turned_off {
+            return Err(RemoteError::TurnedOffByOrganisation);
+        }
         let running = self.start(window, request_id)?;
         until_cancelled(
             &running.signal,
@@ -104,7 +116,26 @@ mod tests {
     use super::*;
 
     fn requests() -> RemoteRequests<FixtureFetcher> {
-        RemoteRequests::new(FixtureFetcher::for_ui_tests(), UrlPolicy::default())
+        RemoteRequests::new(FixtureFetcher::for_ui_tests(), &PolicySnapshot::default())
+    }
+
+    fn requests_under(policies: &PolicySnapshot) -> RemoteRequests<FixtureFetcher> {
+        RemoteRequests::new(FixtureFetcher::for_ui_tests(), policies)
+    }
+
+    fn domains(entries: &[&str]) -> Vec<String> {
+        entries.iter().map(|&entry| entry.to_owned()).collect()
+    }
+
+    fn fetch_address(
+        requests: &RemoteRequests<FixtureFetcher>,
+        address: &str,
+    ) -> Result<FetchOutcome, RemoteError> {
+        let request = DocumentRequest {
+            address: address.to_owned(),
+            validators: Validators::default(),
+        };
+        tauri::async_runtime::block_on(requests.fetch("main", "r1", &request))
     }
 
     fn request_for(path: &str) -> DocumentRequest {
@@ -216,5 +247,106 @@ mod tests {
         requests.cancel("main", "never-started");
 
         assert!(requests.running_list().is_empty());
+    }
+
+    #[test]
+    fn policy_on_refuses_every_fetch_before_any_request() {
+        let requests = requests_under(&PolicySnapshot {
+            is_url_open_turned_off: true,
+            ..PolicySnapshot::default()
+        });
+
+        let refused = fetch_address(&requests, "https://fixtures.mdx.test/README.md");
+
+        assert_eq!(refused, Err(RemoteError::TurnedOffByOrganisation));
+        assert!(requests.fetcher().requests().is_empty());
+    }
+
+    #[test]
+    fn domain_not_allowed_is_refused_with_no_request() {
+        let requests = requests_under(&PolicySnapshot {
+            allowed_url_domains: domains(&["docs.example.com"]),
+            ..PolicySnapshot::default()
+        });
+
+        let refused = fetch_address(&requests, "https://github.com/owner/project/README.md");
+
+        assert_eq!(refused, Err(RemoteError::NotAllowedDomain));
+        assert!(requests.fetcher().requests().is_empty());
+    }
+
+    #[test]
+    fn allowed_intranet_host_is_fetched_from_its_private_address() {
+        let intranet_document = "https://private.mdx.test/notes.md";
+        let unlisted = fetch_address(&requests(), intranet_document);
+        let requests = requests_under(&PolicySnapshot {
+            allowed_url_domains: domains(&["private.mdx.test"]),
+            ..PolicySnapshot::default()
+        });
+
+        let fetched = fetch_address(&requests, intranet_document);
+
+        assert_eq!(unlisted, Err(RemoteError::LocalNetwork));
+        assert!(matches!(fetched, Ok(FetchOutcome::Fetched(_))));
+    }
+
+    #[test]
+    fn an_allowed_host_lifts_the_local_network_refusal_for_that_host_only() {
+        let requests = requests_under(&PolicySnapshot {
+            allowed_url_domains: domains(&["*.private.mdx.test"]),
+            ..PolicySnapshot::default()
+        });
+
+        let base_host = fetch_address(&requests, "https://private.mdx.test/notes.md");
+
+        assert_eq!(base_host, Err(RemoteError::NotAllowedDomain));
+        assert!(requests.fetcher().requests().is_empty());
+    }
+
+    #[test]
+    fn a_blocked_domain_is_never_fetched_even_when_also_allowed() {
+        let requests = requests_under(&PolicySnapshot {
+            allowed_url_domains: domains(&["fixtures.mdx.test"]),
+            blocked_url_domains: domains(&["fixtures.mdx.test"]),
+            ..PolicySnapshot::default()
+        });
+
+        let refused = fetch_address(&requests, "https://fixtures.mdx.test/README.md");
+
+        assert_eq!(refused, Err(RemoteError::BlockedDomain));
+        assert!(requests.fetcher().requests().is_empty());
+    }
+
+    #[test]
+    fn a_redirect_to_a_blocked_or_unlisted_domain_is_not_followed() {
+        let blocking = requests_under(&PolicySnapshot {
+            blocked_url_domains: domains(&["mirror.mdx.test"]),
+            ..PolicySnapshot::default()
+        });
+        let restricting = requests_under(&PolicySnapshot {
+            allowed_url_domains: domains(&["fixtures.mdx.test"]),
+            ..PolicySnapshot::default()
+        });
+        let to_mirror = "https://fixtures.mdx.test/to-mirror.md";
+
+        let blocked = fetch_address(&blocking, to_mirror);
+        let not_allowed = fetch_address(&restricting, to_mirror);
+
+        assert_eq!(blocked, Err(RemoteError::BlockedDomain));
+        assert_eq!(not_allowed, Err(RemoteError::NotAllowedDomain));
+        assert_eq!(restricting.fetcher().requests().len(), 1);
+    }
+
+    #[test]
+    fn a_blocked_entry_that_is_not_understood_turns_off_every_fetch() {
+        let requests = requests_under(&PolicySnapshot {
+            blocked_url_domains: domains(&["https://bad.example/path"]),
+            ..PolicySnapshot::default()
+        });
+
+        let refused = fetch_address(&requests, "https://fixtures.mdx.test/README.md");
+
+        assert_eq!(refused, Err(RemoteError::TurnedOffByOrganisation));
+        assert!(requests.fetcher().requests().is_empty());
     }
 }

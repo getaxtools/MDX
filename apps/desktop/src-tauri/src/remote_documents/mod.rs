@@ -1,10 +1,3 @@
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the domain lists come from the organisation's policy, which is read later"
-    )
-)]
 mod address_policy;
 mod app_fetcher;
 mod cache_eviction;
@@ -26,7 +19,6 @@ mod response_limits;
 mod web_address;
 mod web_key;
 
-pub use address_policy::UrlPolicy;
 pub use app_fetcher::fetcher_for_app;
 pub use cache_eviction::CacheLimit;
 #[cfg(test)]

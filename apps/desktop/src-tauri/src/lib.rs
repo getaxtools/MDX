@@ -19,6 +19,7 @@ mod notes_transfer;
 )]
 mod notes_vectors;
 mod open_requests;
+mod organisation_policies;
 mod platform;
 #[cfg(windows)]
 mod protected_auto_lock;
