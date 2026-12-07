@@ -17,6 +17,8 @@ export class InMemoryRemoteDocuments implements RemoteDocumentsPort {
   /** Offline copies by document key; a fetched answer adds one under the web key of its address. */
   readonly copies = new Map<string, CachedRemoteDocument>();
   readonly requests: RemoteDocumentRequest[] = [];
+  /** Every key an offline copy was asked for, found or not. */
+  readonly openedCopyKeys: string[] = [];
   /** While held, fetches wait until `release` or `cancel`, as a slow site would make them. */
   isHeld = false;
   private readonly running = new Map<string, (isCancelled: boolean) => void>();
@@ -45,6 +47,7 @@ export class InMemoryRemoteDocuments implements RemoteDocumentsPort {
   }
 
   openCachedCopy(documentKey: string): Promise<CachedRemoteDocument> {
+    this.openedCopyKeys.push(documentKey);
     const copy = this.copies.get(documentKey);
     return copy ? Promise.resolve(copy) : Promise.reject(new RemoteCacheError('notStored'));
   }

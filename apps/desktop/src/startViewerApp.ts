@@ -27,6 +27,7 @@ import { TauriNotesIndex } from './ports/TauriNotesIndex';
 import { TauriNotesLocations } from './ports/TauriNotesLocations';
 import { TauriNotesMoves } from './ports/TauriNotesMoves';
 import { TauriProtectedNotes } from './ports/TauriProtectedNotes';
+import { TauriRemoteDocuments } from './ports/TauriRemoteDocuments';
 import { TauriWorkspaceFiles } from './ports/TauriWorkspaceFiles';
 import { TauriWorkspaceStore } from './ports/TauriWorkspaceStore';
 import { WebViewPrinter } from './ports/WebViewPrinter';
@@ -135,6 +136,7 @@ function createViewerSession(appState: TauriAppState, appInfo: AppInfo, windowId
     appVersion: appInfo.version,
     workspaceStore: new TauriWorkspaceStore(),
     windowId,
+    remoteDocuments: new TauriRemoteDocuments(),
   });
 }
 

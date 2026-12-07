@@ -1,8 +1,9 @@
-import { hasFile } from '@mdx/platform';
+import { hasFile, isRemoteLocation } from '@mdx/platform';
 import type { DocumentLocation } from '@mdx/platform';
 import { ExplorerFolders } from '../explorer/ExplorerFolders';
 import type { IgnoreEntry } from '../prompt-injection/ignoreFindings';
 import { InjectionIgnoreList } from '../prompt-injection/InjectionIgnoreList';
+import { restoredWebLocation } from '../remote-documents/webDocumentLocation';
 import {
   NO_JUMP_LIST_REMOVALS,
   parseJumpListRemovals,
@@ -96,7 +97,7 @@ export function toPersistedAppState(
   return {
     ...(appVersion === undefined ? {} : { savedByAppVersion: appVersion }),
     schemaVersion: APP_STATE_SCHEMA_VERSION,
-    tabs: withFileTabsOnly(tabStrip.toSnapshot()),
+    tabs: withRestorableTabsOnly(tabStrip.toSnapshot()),
     recentFiles: withoutProtectedLocations(recentFiles.entries(), (file) => file.location),
     favourites: withoutProtectedLocations(favourites.favourites(), (favourite) => favourite.location),
     favouriteGroups: favourites.groups(),
@@ -115,8 +116,10 @@ export function toPersistedAppState(
  * Unsaved documents and views of the app exist only in memory, and protected notes are never kept,
  * so none of them is reopened later.
  */
-function withFileTabsOnly({ tabs, activeKey }: TabStripSnapshot): TabStripSnapshot {
-  const savedTabs = tabs.filter((tab) => hasFile(tab.location) && !isProtectedLocation(tab.location));
+function withRestorableTabsOnly({ tabs, activeKey }: TabStripSnapshot): TabStripSnapshot {
+  const savedTabs = tabs.filter(
+    (tab) => (hasFile(tab.location) || isRemoteLocation(tab.location)) && !isProtectedLocation(tab.location),
+  );
   const isActiveTabSaved = savedTabs.some((tab) => tab.location.canonicalKey === activeKey);
   return activeKey !== undefined && isActiveTabSaved ? { tabs: savedTabs, activeKey } : { tabs: savedTabs };
 }
@@ -191,7 +194,8 @@ function emptyAppState({
 }
 
 function parseTab(value: Record<string, unknown>): Tab | undefined {
-  const location = parseLocation(value.location);
+  const saved = parseLocation(value.location);
+  const location = saved && isRemoteLocation(saved) ? restoredWebLocation(saved) : saved;
   if (!location || typeof value.isPinned !== 'boolean' || typeof value.scrollRatio !== 'number')
     return undefined;
   return { location, isPinned: value.isPinned, scrollRatio: value.scrollRatio };

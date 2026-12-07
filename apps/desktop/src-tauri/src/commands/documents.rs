@@ -395,6 +395,18 @@ mod tests {
         assert_eq!(statuses, vec![PathStatus::Available, PathStatus::Missing]);
     }
 
+    #[test]
+    fn an_older_build_s_reader_treats_web_keys_as_missing_files_without_failing() {
+        let web_key = "https://docs.example.org/guide.md".to_owned();
+        let access = DocumentAccessList::default();
+
+        let statuses = statuses_of(std::slice::from_ref(&web_key), &access).unwrap();
+        let opened = open_allowed_document(&validated_path(&web_key).unwrap(), &access);
+
+        assert_ne!(statuses, vec![PathStatus::Available]);
+        assert!(opened.is_err());
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_share_nobody_granted_or_a_device_is_unreachable_without_being_asked() {

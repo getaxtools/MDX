@@ -129,4 +129,14 @@ describe('InMemoryRemoteDocuments', () => {
     await expect(remote.openCachedCopy(ADDRESS)).rejects.toEqual(new RemoteCacheError('notStored'));
     expect(remote.requests).toEqual([]);
   });
+
+  it('logs every key an offline copy was asked for, found or not', async () => {
+    const remote = new InMemoryRemoteDocuments();
+    remote.copies.set(ADDRESS, COPY);
+
+    await remote.openCachedCopy(ADDRESS);
+    await remote.openCachedCopy('https://example.org/gone.md').catch(() => undefined);
+
+    expect(remote.openedCopyKeys).toEqual([ADDRESS, 'https://example.org/gone.md']);
+  });
 });

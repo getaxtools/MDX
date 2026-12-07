@@ -3,6 +3,7 @@ import {
   InMemoryAppState,
   InMemoryAttachments,
   InMemoryDocumentFiles,
+  InMemoryRemoteDocuments,
   type ChosenPicture,
   type DocumentLocation,
   InMemoryWorkspaceStore,
@@ -352,5 +353,51 @@ describe('DocumentAttachments in a Notes workspace', () => {
     await attachments.addDroppedPictures({ paths: ['C:\\Pictures\\chart.png'], x: 0, y: 0 });
 
     expect(port.saved[0]?.target.attachmentFolder).toBe('Media');
+  });
+});
+
+describe('DocumentAttachments in a web document', () => {
+  it('a web document takes no pictures', async () => {
+    const webKey = 'https://docs.example.org/guide.md';
+    const remoteDocuments = new InMemoryRemoteDocuments();
+    remoteDocuments.answers.set(webKey, {
+      outcome: 'fetched',
+      finalAddress: webKey,
+      text: '# Guide',
+      encoding: 'utf-8',
+      hasByteOrderMark: false,
+      hasDecodingErrors: false,
+      lineEnding: 'lf',
+      fetchedAtMs: 0,
+    });
+    const session = new ViewerSession({
+      documentFiles: new InMemoryDocumentFiles({}),
+      appState: new InMemoryAppState(),
+      now: () => 0,
+      remoteDocuments,
+    });
+    await session.openWebDocument(webKey, 'open-guide');
+    const port = new InMemoryAttachments();
+    const portCalls = [
+      vi.spyOn(port, 'saveDroppedImage'),
+      vi.spyOn(port, 'savePastedImage'),
+      vi.spyOn(port, 'addPictureFiles'),
+    ];
+    const callbacks = {
+      isEditing: () => true,
+      insertLinks: vi.fn(),
+      notify: vi.fn(),
+      askToSaveFirst: vi.fn(),
+    };
+    const attachments = new DocumentAttachments(session, port, callbacks);
+
+    await attachments.addDroppedPictures({ paths: ['C:\\Pictures\\a.png'], x: 0, y: 0 });
+    const link = await attachments.pastePicture(new Uint8Array([1]));
+    await attachments.addPictureFiles('Pictures');
+
+    expect(link).toBeUndefined();
+    for (const portCall of portCalls) expect(portCall).not.toHaveBeenCalled();
+    expect(callbacks.insertLinks).not.toHaveBeenCalled();
+    expect(callbacks.notify).toHaveBeenCalledWith('attachments.notEditing');
   });
 });

@@ -4,13 +4,16 @@ import {
   hasFile,
   isProtectedNoteIn,
   isProtectedNoteLocation,
+  isRemoteLocation,
   isViewLocation,
+  RemoteDocumentError,
   untitledLocation,
   type AppStatePort,
   type DocumentFilePort,
   type DocumentLocation,
   type OpenedDocument,
   type PathStatus,
+  type RemoteDocumentsPort,
   type SaveSource,
   type StoredWorkspace,
   type WorkspaceListName,
@@ -22,11 +25,14 @@ import { FavouritesList } from '../favourites/FavouritesList';
 import { locationAfterNoteMove, type MovedNote } from '../notes/noteMoves';
 import { OpenProtectedNotes, type ProtectedNoteSaver } from '../protected-notes/OpenProtectedNotes';
 import { RecentFilesList } from '../recent-files/RecentFilesList';
+import { OpenWebDocuments, type WebDocumentStatus } from '../remote-documents/OpenWebDocuments';
+import { webDocumentLocation } from '../remote-documents/webDocumentLocation';
+import { webTabKeysByImportance } from '../remote-documents/webTabKeysByImportance';
 import type { ShortcutOverrides } from '../shortcuts/parseShortcutOverrides';
 import type { WordGoals } from '../word-goals/wordGoals';
 import { EMPTY_SNIPPET_LIBRARY, type SnippetLibrary } from '../snippets/snippetLibrary';
 import { InjectionIgnoreList } from '../prompt-injection/InjectionIgnoreList';
-import { TabStrip } from '../tabs/TabStrip';
+import { TabStrip, type Tab } from '../tabs/TabStrip';
 import { DEFAULT_VIEW_SETTINGS, type ViewSettings } from '../view/ViewSettings';
 import {
   changeShownSettings,
@@ -66,6 +72,8 @@ export interface ViewerSessionDependencies {
   readonly createId?: () => string;
   /** Names this window's tabs and layout in the store; each window keeps its own. */
   readonly windowId?: string;
+  /** Fetches web documents and reads their offline copies; without it web tabs show as not stored. */
+  readonly remoteDocuments?: RemoteDocumentsPort;
 }
 
 /** What the user enters for a new workspace; the session adds the id and the time. */
@@ -144,6 +152,8 @@ export class ViewerSession {
   private readonly openedDocuments = new Map<string, OpenedDocument>();
   private readonly untitledDocuments = new Map<string, OpenedDocument>();
   private readonly protectedNotes = new OpenProtectedNotes();
+  private readonly webDocuments: OpenWebDocuments;
+  private switching: Promise<unknown> = Promise.resolve();
   /** Encodings the user chose with Reopen with Encoding, kept for live reload. */
   private readonly chosenEncodings = new Map<string, string>();
   private untitledCount = 0;
@@ -158,6 +168,7 @@ export class ViewerSession {
 
   constructor(private readonly dependencies: ViewerSessionDependencies) {
     this.kindRegistry = dependencies.kindRegistry ?? WORKSPACE_KINDS;
+    this.webDocuments = new OpenWebDocuments(dependencies.remoteDocuments);
     this.state = emptyState(this.kindRegistry);
     this.workspaceStorage = workspaceStorageFor(dependencies, this.kindRegistry);
     this.storage =
@@ -182,7 +193,9 @@ export class ViewerSession {
     const restored = await this.storage.restore(preferredWorkspaceId);
     this.openedDocuments.clear();
     this.protectedNotes.clear();
+    this.webDocuments.clear();
     this.replaceState(viewerStateOf(restored));
+    await this.showCachedWebCopies(restored.tabStrip);
     const { wasReset, newerSavedState, hasEarlierVersionChanges } = restored;
     return { wasReset, newerSavedState, hasEarlierVersionChanges };
   }
@@ -191,6 +204,7 @@ export class ViewerSession {
   clearAllData(): void {
     this.openedDocuments.clear();
     this.protectedNotes.clear();
+    this.webDocuments.clear();
     this.untitledDocuments.clear();
     this.chosenEncodings.clear();
     this.untitledCount = 0;
@@ -311,17 +325,30 @@ export class ViewerSession {
 
   /** Shows another workspace's tabs, lists and layout; the caller has dealt with unsaved edits. */
   async switchWorkspace(workspaceId: string, { shouldSaveCurrent = true } = {}): Promise<void> {
-    if (!this.workspaceStorage || !this.workspaces()?.find(workspaceId)) return;
+    // Switches run one after another, so the workspace asked for last is the one shown.
+    const switched = this.switching.then(() => this.showWorkspace(workspaceId, shouldSaveCurrent));
+    this.switching = switched.catch(() => undefined);
+    const tabStrip = await switched;
+    if (tabStrip) await this.showCachedWebCopies(tabStrip);
+  }
+
+  private async showWorkspace(
+    workspaceId: string,
+    shouldSaveCurrent: boolean,
+  ): Promise<TabStrip | undefined> {
+    if (!this.workspaceStorage || !this.workspaces()?.find(workspaceId)) return undefined;
     const restored = await this.workspaceStorage.switchTo(workspaceId, this.state, { shouldSaveCurrent });
     this.openedDocuments.clear();
     this.untitledDocuments.clear();
     this.protectedNotes.clear();
+    this.webDocuments.clear();
     this.untitledCount = 0;
     const kindId = this.shownWorkspace()?.kindId ?? DEFAULT_WORKSPACE_KIND_ID;
     const workspaceKinds = restored.workspaceKinds.isEnabled(kindId)
       ? restored.workspaceKinds.switchKind(kindId)
       : restored.workspaceKinds;
     this.replaceState({ ...viewerStateOf(restored), workspaceKinds });
+    return restored.tabStrip;
   }
 
   /**
@@ -362,6 +389,44 @@ export class ViewerSession {
       // A workspace switched to meanwhile may have been loaded before it was cleared.
       this.replaceState(withoutDocument(this.state, canonicalKey));
     }
+  }
+
+  /**
+   * Opens a web document in a read-only tab, kept out of recent files. One already shown under the
+   * same web key only gets its tab focused, without asking the web again.
+   */
+  async openWebDocument(address: string, requestId: string): Promise<OpenedDocument> {
+    const location = webDocumentLocation(address);
+    if (!location) throw new RemoteDocumentError('invalidAddress');
+    const openTab = this.tabOf(location.canonicalKey);
+    const document =
+      (openTab && this.webDocuments.document(location.canonicalKey)) ??
+      (await this.webDocuments.fetch({
+        location: openTab?.location ?? location,
+        requestId,
+        openTabKeys: webTabKeysByImportance(this.state.tabStrip),
+      }));
+    this.replaceState({ ...this.state, tabStrip: this.state.tabStrip.openOrFocus(document.location) });
+    return document;
+  }
+
+  /** Asks the web again for the document of an open web tab, as when its offline copy is missing. */
+  async fetchWebDocumentAgain(canonicalKey: string, requestId: string): Promise<OpenedDocument | undefined> {
+    const tab = this.tabOf(canonicalKey);
+    if (!tab || !isRemoteLocation(tab.location)) return undefined;
+    const document = await this.webDocuments.fetch({
+      location: tab.location,
+      requestId,
+      openTabKeys: webTabKeysByImportance(this.state.tabStrip),
+    });
+    this.webDocuments.keepOnly((key) => this.state.tabStrip.isOpen(key));
+    this.replaceState({ ...this.state });
+    return document;
+  }
+
+  /** What an open web tab shows, or undefined for any other tab. */
+  webDocumentStatus(canonicalKey: string): WebDocumentStatus | undefined {
+    return this.webDocuments.status(canonicalKey);
   }
 
   /** Opens or focuses a tab that shows a view of the app; it reads nothing and stays out of recent files. */
@@ -417,7 +482,8 @@ export class ViewerSession {
       .tabs()
       .find((candidate) => candidate.location.canonicalKey === canonicalKey);
     if (!tab) return undefined;
-    if (isProtectedNoteLocation(tab.location)) throw new DocumentOpenError('unreadable', canonicalKey);
+    if (isProtectedNoteLocation(tab.location) || isRemoteLocation(tab.location))
+      throw new DocumentOpenError('unreadable', canonicalKey);
     const source = this.saveSourceFor(tab.location, editedText);
     const savedPath = await this.dependencies.documentFiles.saveAs(source);
     if (savedPath === undefined) return undefined;
@@ -471,6 +537,7 @@ export class ViewerSession {
     if (isViewLocation(activeTab.location)) return undefined;
     const { canonicalKey, displayPath } = activeTab.location;
     if (isProtectedNoteLocation(activeTab.location)) return this.protectedNotes.document(canonicalKey);
+    if (isRemoteLocation(activeTab.location)) return this.webDocuments.load(activeTab.location);
     return (
       this.untitledDocuments.get(canonicalKey) ??
       this.openedDocuments.get(canonicalKey) ??
@@ -519,7 +586,8 @@ export class ViewerSession {
     return (
       this.openedDocuments.get(canonicalKey) ??
       this.untitledDocuments.get(canonicalKey) ??
-      this.protectedNotes.document(canonicalKey)
+      this.protectedNotes.document(canonicalKey) ??
+      this.webDocuments.document(canonicalKey)
     );
   }
 
@@ -529,6 +597,7 @@ export class ViewerSession {
       if (!tabStrip.isOpen(canonicalKey)) this.openedDocuments.delete(canonicalKey);
     }
     this.protectedNotes.keepOnly((canonicalKey) => tabStrip.isOpen(canonicalKey));
+    this.webDocuments.keepOnly((canonicalKey) => tabStrip.isOpen(canonicalKey));
     this.replaceState({ ...this.state, tabStrip });
   }
 
@@ -633,6 +702,24 @@ export class ViewerSession {
       ? withDocumentLineBreaks(editedText, document.lineEnding, document.text)
       : editedText;
     return { kind: 'text', text, fileName: location.fileName };
+  }
+
+  private tabOf(canonicalKey: string): Tab | undefined {
+    return this.state.tabStrip.tabs().find((tab) => tab.location.canonicalKey === canonicalKey);
+  }
+
+  /**
+   * Web tabs show their offline copies after a restart or a workspace switch; the web is not asked. The
+   * copies are read once the tabs are shown, so a save meanwhile writes the tabs of the shown workspace.
+   */
+  private async showCachedWebCopies(tabStrip: TabStrip): Promise<void> {
+    const webLocations = tabStrip
+      .tabs()
+      .map((tab) => tab.location)
+      .filter((location) => isRemoteLocation(location));
+    if (webLocations.length === 0) return;
+    await this.webDocuments.openCachedCopies(webLocations);
+    this.replaceState({ ...this.state });
   }
 
   private alreadyOpenDocument(path: string): OpenedDocument | undefined {

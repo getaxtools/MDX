@@ -11,6 +11,7 @@ import type { MessageKey } from '@mdx/i18n';
 import {
   DocumentOpenError,
   isProtectedNoteLocation,
+  isRemoteLocation,
   isUntitledLocation,
   type AttachmentPort,
   type AttachmentTarget,
@@ -165,7 +166,7 @@ export class DocumentAttachments {
       this.callbacks.askToSaveFirst();
       return undefined;
     }
-    if (!this.callbacks.isEditing()) {
+    if (isRemoteLocation(location) || !this.callbacks.isEditing()) {
       this.callbacks.notify('attachments.notEditing');
       return undefined;
     }

@@ -1,6 +1,6 @@
 import { withUnixLineBreaks, type ViewerSession } from '@mdx/core';
 import type { EditorMenuCommand, EditorTextRange, SectionAction, SectionRefusal } from '@mdx/editor';
-import { hasFile, type DocumentLocation } from '@mdx/platform';
+import { hasFile, isRemoteLocation, type DocumentLocation } from '@mdx/platform';
 import type { DocumentEditing } from './DocumentEditing';
 import type { EditorRequest } from './editingCommands';
 
@@ -43,7 +43,7 @@ export class EditingActions {
 
   /** Opens the active document in the editor unless it is already there. */
   startEditingActiveDocument(): void {
-    const location = this.activeLocation();
+    const location = this.editableActiveLocation();
     if (!location || this.editing.isEditing(location.canonicalKey)) return;
     this.startEditing(location);
     this.callbacks.onChange();
@@ -51,7 +51,7 @@ export class EditingActions {
 
   /** Opens the active document in the editor with the caret on its first line, where front matter is. */
   editActiveDocumentFromStart(): void {
-    const location = this.activeLocation();
+    const location = this.editableActiveLocation();
     if (!location) return;
     const { canonicalKey } = location;
     if (this.editing.isEditing(canonicalKey)) {
@@ -79,7 +79,7 @@ export class EditingActions {
   }
 
   toggleActiveDocument(): void {
-    const location = this.activeLocation();
+    const location = this.editableActiveLocation();
     if (!location) return;
     if (this.editing.isEditing(location.canonicalKey)) this.editing.toggleEditing(location.canonicalKey);
     else this.startEditing(location);
@@ -111,7 +111,7 @@ export class EditingActions {
    * so it can be undone there; otherwise the document opens in the editor with the change unsaved.
    */
   async changeOutlineSection(line: number, action: SectionAction): Promise<SectionRefusal | undefined> {
-    const location = this.activeLocation();
+    const location = this.editableActiveLocation();
     if (!location) return undefined;
     // The editor's code loads on first use, not at start; moving a section is such a use.
     const { changeSectionInText } = await import('@mdx/editor');
@@ -132,7 +132,7 @@ export class EditingActions {
 
   /** Inserts a snippet in the active document, opening it in the editor first when needed. */
   insertSnippet(body: string): void {
-    const location = this.activeLocation();
+    const location = this.editableActiveLocation();
     if (!location) return;
     const { canonicalKey } = location;
     if (!this.editing.isEditing(canonicalKey)) this.startEditing(location);
@@ -248,5 +248,11 @@ export class EditingActions {
 
   private activeLocation(): DocumentLocation | undefined {
     return this.session.currentState().tabStrip.activeTab()?.location;
+  }
+
+  /** The active document unless it is read-only, as a web document is. */
+  private editableActiveLocation(): DocumentLocation | undefined {
+    const location = this.activeLocation();
+    return location && !isRemoteLocation(location) ? location : undefined;
   }
 }
