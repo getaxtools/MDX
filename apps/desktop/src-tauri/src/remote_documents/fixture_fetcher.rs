@@ -1,4 +1,5 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -26,6 +27,7 @@ const CHUNK_BYTES: usize = 64 * 1024;
 pub struct FixtureFetcher {
     root: PathBuf,
     requests: Mutex<Vec<LoggedRequest>>,
+    request_log_file: Option<PathBuf>,
 }
 
 /// One exchange as the fixture server saw it.
@@ -41,7 +43,20 @@ impl FixtureFetcher {
         Self {
             root,
             requests: Mutex::new(Vec::new()),
+            request_log_file: None,
         }
+    }
+
+    /// Also appends each request to this file as a line of JSON, so a UI test can read what the app
+    /// asked for, across restarts too.
+    pub fn with_request_log_file(mut self, file: PathBuf) -> Self {
+        self.request_log_file = Some(file);
+        self
+    }
+
+    #[cfg(all(test, feature = "webdriver"))]
+    pub fn request_log_file(&self) -> Option<&Path> {
+        self.request_log_file.as_deref()
     }
 
     /// The fixtures of the source tree the UI test app was built from.
@@ -53,7 +68,7 @@ impl FixtureFetcher {
         not(test),
         expect(
             dead_code,
-            reason = "the desktop UI tests read the log through a test command that comes with them"
+            reason = "the desktop UI tests read the request log file instead"
         )
     )]
     pub fn requests(&self) -> Vec<LoggedRequest> {
@@ -74,14 +89,18 @@ impl FixtureFetcher {
     }
 
     fn log(&self, request: &ExchangeRequest) {
+        let logged = LoggedRequest {
+            url: request.address.url(),
+            connected_to: request.targets.addresses.clone(),
+            validators: request.validators.clone(),
+        };
+        if let Some(file) = &self.request_log_file {
+            append_to_request_log(file, &logged);
+        }
         self.requests
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(LoggedRequest {
-                url: request.address.url(),
-                connected_to: request.targets.addresses.clone(),
-                validators: request.validators.clone(),
-            });
+            .push(logged);
     }
 
     fn answer(&self, request: &ExchangeRequest) -> Option<ExchangeResponse> {
@@ -148,6 +167,18 @@ fn fixture_file(host_folder: &Path, path_and_query: &str) -> Option<PathBuf> {
             folder.join(segment)
         });
     file.is_file().then_some(file)
+}
+
+/// A test that cannot read the log fails on its own, so a write that fails is not reported here.
+fn append_to_request_log(file: &Path, logged: &LoggedRequest) {
+    let line = serde_json::json!({
+        "url": logged.url,
+        "etag": logged.validators.etag,
+        "lastModified": logged.validators.last_modified,
+    });
+    if let Ok(mut log) = OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(log, "{line}");
+    }
 }
 
 fn sidecar_of(file: &Path) -> PathBuf {
@@ -472,6 +503,41 @@ mod tests {
                     connected_to: vec!["93.184.216.34:443".parse().unwrap()],
                     validators,
                 },
+            ]
+        );
+    }
+
+    #[test]
+    fn appends_every_request_to_the_request_log_file_as_a_line_of_json() {
+        let folder = tempfile::tempdir().unwrap();
+        let log_file = folder.path().join("requests.log");
+        let fetcher = fetcher().with_request_log_file(log_file.clone());
+        let validators = Validators {
+            etag: Some("\"guide-v1\"".into()),
+            last_modified: None,
+        };
+
+        fetch(&fetcher, "https://fixtures.mdx.test/README.md");
+        fetch_with(&fetcher, "https://fixtures.mdx.test/docs/guide.md", validators);
+
+        let lines: Vec<serde_json::Value> = fs::read_to_string(&log_file)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                serde_json::json!({
+                    "url": "https://fixtures.mdx.test/README.md",
+                    "etag": null,
+                    "lastModified": null,
+                }),
+                serde_json::json!({
+                    "url": "https://fixtures.mdx.test/docs/guide.md",
+                    "etag": "\"guide-v1\"",
+                    "lastModified": null,
+                }),
             ]
         );
     }

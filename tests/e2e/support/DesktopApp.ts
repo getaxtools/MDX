@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
 import { readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { remote } from 'webdriverio';
 import type { TestWorkspace } from './TestWorkspace';
@@ -152,7 +152,12 @@ function refuseUnsafeLaunch(
 }
 
 function pickedFoldersIn(env: NodeJS.ProcessEnv): string[] {
-  const picks = [env.MDX_PICKED_FOLDER ?? '', ...(env.MDX_UI_TEST_PICKED_FOLDERS ?? '').split(';')];
+  const savedFile = env.MDX_UI_TEST_SAVED_FILE;
+  const picks = [
+    env.MDX_PICKED_FOLDER ?? '',
+    ...(env.MDX_UI_TEST_PICKED_FOLDERS ?? '').split(';'),
+    savedFile === undefined || savedFile === '' ? '' : dirname(savedFile),
+  ];
   return picks.filter((folder) => folder !== '');
 }
 

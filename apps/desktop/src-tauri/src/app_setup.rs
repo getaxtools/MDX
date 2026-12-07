@@ -79,7 +79,7 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Arc::new(PendingImportSource::default()));
     app.manage(Arc::new(OpenWindows::default()));
     let policies = read_system_policies();
-    manage_remote_requests(app, &policies, &arguments);
+    manage_remote_requests(app, &policies, &arguments, &data_folder);
     manage_offline_copies(app, &remote_cache_folder(app)?, &policies);
     manage_protected_notes(app, &data_folder);
     app.manage(StartupWorkspaceNotice::default());
@@ -100,9 +100,14 @@ fn grants_remembered_in_the_database(app: AppHandle) -> GrantRecorder {
 
 /// Web documents are fetched from the network, or from fixtures in the UI test app only. Addresses
 /// the app was started with wait for the window to ask about them; none is fetched before that.
-fn manage_remote_requests(app: &App, policies: &PolicySnapshot, arguments: &[String]) {
+fn manage_remote_requests(
+    app: &App,
+    policies: &PolicySnapshot,
+    arguments: &[String],
+    data_folder: &std::path::Path,
+) {
     app.manage(Arc::new(RemoteRequests::new(
-        fetcher_for_app(&app.config().identifier),
+        fetcher_for_app(&app.config().identifier, data_folder),
         policies,
     )));
     let addresses = if are_outside_addresses_offered(app) {

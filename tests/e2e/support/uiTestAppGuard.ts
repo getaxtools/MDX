@@ -26,8 +26,12 @@ export function realAppFolders(): string[] {
     .map((folder) => join(folder, ...APP_FOLDERS));
 }
 
-/** The variables that answer the folder picker; a test names them itself, and none is inherited. */
-export const PICKED_FOLDER_VARIABLES = ['MDX_PICKED_FOLDER', 'MDX_UI_TEST_PICKED_FOLDERS'] as const;
+/** The variables that answer the folder picker and the save dialog; a test names them itself, and none is inherited. */
+export const PICKED_FOLDER_VARIABLES = [
+  'MDX_PICKED_FOLDER',
+  'MDX_UI_TEST_PICKED_FOLDERS',
+  'MDX_UI_TEST_SAVED_FILE',
+] as const;
 
 export interface LaunchSettings {
   readonly appPath: string;

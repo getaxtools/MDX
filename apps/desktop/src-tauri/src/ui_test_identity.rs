@@ -11,11 +11,13 @@ pub const DATA_FOLDER_VARIABLE: &str = "MDX_DATA_DIR";
 pub const DOCUMENTS_FOLDER_VARIABLE: &str = "MDX_DOCUMENTS_DIR";
 pub const PICKED_FOLDER_VARIABLE: &str = "MDX_PICKED_FOLDER";
 pub const PICKED_FOLDERS_VARIABLE: &str = "MDX_UI_TEST_PICKED_FOLDERS";
-const OVERRIDE_VARIABLES: [&str; 4] = [
+pub const SAVED_FILE_VARIABLE: &str = "MDX_UI_TEST_SAVED_FILE";
+const OVERRIDE_VARIABLES: [&str; 5] = [
     DATA_FOLDER_VARIABLE,
     DOCUMENTS_FOLDER_VARIABLE,
     PICKED_FOLDER_VARIABLE,
     PICKED_FOLDERS_VARIABLE,
+    SAVED_FILE_VARIABLE,
 ];
 
 /// Test-only code is left out of the shipped app, which has neither debug assertions nor the driver.
@@ -171,6 +173,19 @@ fn checked_folder(
         return Err(FolderOverrideRefusal::RealFolder);
     }
     Ok(resolved)
+}
+
+/// A file a UI test answers the save dialog with: a named file whose folder follows the rules of
+/// `picked_test_folder`.
+pub fn saved_test_file(
+    requested: &OsStr,
+    real_folders: &[&Path],
+) -> Result<PathBuf, FolderOverrideRefusal> {
+    let file = Path::new(requested);
+    let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
+        return Err(FolderOverrideRefusal::NotAnAbsoluteFolder);
+    };
+    Ok(picked_test_folder(folder.as_os_str(), real_folders)?.join(name))
 }
 
 /// A real folder may not exist yet, so its nearest existing parent is resolved and the rest kept.
@@ -469,6 +484,29 @@ mod tests {
                 &[long_named.join("MDX").as_path()]
             ),
             Err(FolderOverrideRefusal::RealFolder)
+        );
+    }
+
+    #[test]
+    fn a_saved_test_file_must_be_named_inside_a_folder_a_test_may_pick() {
+        let setup = setup();
+
+        assert_eq!(
+            saved_test_file(setup.profile.join("copy.md").as_os_str(), &[setup.real.as_path()]),
+            Ok(dunce::canonicalize(&setup.profile).unwrap().join("copy.md"))
+        );
+        assert_eq!(
+            saved_test_file(setup.real.join("copy.md").as_os_str(), &[setup.real.as_path()]),
+            Err(FolderOverrideRefusal::RealFolder)
+        );
+        assert_eq!(
+            saved_test_file(OsStr::new("copy.md"), &[]),
+            Err(FolderOverrideRefusal::NotAnAbsoluteFolder)
+        );
+        assert!(saved_test_file(setup.profile.join("..").join("copy.md").as_os_str(), &[]).is_err());
+        assert_eq!(
+            saved_test_file(std::env::temp_dir().join("copy.md").as_os_str(), &[]),
+            Err(FolderOverrideRefusal::OutsideTemporaryFolder)
         );
     }
 

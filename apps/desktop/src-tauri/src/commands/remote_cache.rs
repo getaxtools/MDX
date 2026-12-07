@@ -78,6 +78,10 @@ pub async fn save_remote_document_copy(
     let access = Arc::clone(&window.state::<Arc<DocumentAccessList>>());
     in_background(move || {
         let bytes = cache.stored_bytes(&document_key, fetched_at_ms)?;
+        #[cfg(feature = "webdriver")]
+        if let Some(chosen) = ui_test_saved_file(&window)? {
+            return write_copy_to(&access, &bytes, chosen).map(Some);
+        }
         // Owned by the window, so the dialog is modal.
         let Some(chosen) = window
             .dialog()
@@ -93,6 +97,22 @@ pub async fn save_remote_document_copy(
         write_copy_to(&access, &bytes, chosen).map(Some)
     })
     .await
+}
+
+/// UI tests cannot reach the system save dialog, so the UI test app answers it with the file in
+/// `MDX_UI_TEST_SAVED_FILE`, which must lie in the temporary folder, clear of the app's own.
+#[cfg(feature = "webdriver")]
+fn ui_test_saved_file(window: &WebviewWindow) -> Result<Option<PathBuf>, RemoteCacheError> {
+    use crate::ui_test_identity::{SAVED_FILE_VARIABLE, saved_test_file, ui_test_variable};
+
+    let Some(file) = ui_test_variable(&window.config().identifier, SAVED_FILE_VARIABLE) else {
+        return Ok(None);
+    };
+    let real_folders = crate::app_setup::real_app_folders(window);
+    let real_paths: Vec<&std::path::Path> = real_folders.iter().map(PathBuf::as_path).collect();
+    saved_test_file(&file, &real_paths)
+        .map(Some)
+        .map_err(|_| RemoteCacheError::NotSaved)
 }
 
 /// The last part of the address path, readable, or a plain name when it could mislead or is not a
