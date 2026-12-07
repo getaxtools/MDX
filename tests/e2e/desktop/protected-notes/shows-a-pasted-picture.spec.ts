@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -32,8 +32,8 @@ describe('a picture pasted into a protected note', () => {
     notesFolder = join(workspace.homeDocumentsFolder, 'MDX Notes');
     webviewFolder = join(tmpdir(), 'mdx-ui-test-webview', `${String(process.pid)}-pasted-picture`);
     rmSync(webviewFolder, { recursive: true, force: true });
-    const appTempFolder = join(workspace.rootFolder, 'temp');
-    mkdirSync(appTempFolder);
+    // The app starts only when its profile folder lies inside its temporary folder.
+    const appTempFolder = workspace.rootFolder;
     app = await DesktopApp.launch({
       workspace,
       environment: { WEBVIEW2_USER_DATA_FOLDER: webviewFolder, TMP: appTempFolder, TEMP: appTempFolder },

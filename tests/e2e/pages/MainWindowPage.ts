@@ -494,7 +494,9 @@ export class MainWindowPage {
 
   private async sidebarEntryNames(titleKey: MessageKey): Promise<string[]> {
     const section = await this.sidebarSection(titleKey);
-    return section.$$('li > [role="treeitem"]').map(async (row) => (await row.getText()).trim());
+    return section
+      .$$('li > [role="treeitem"]')
+      .map(async (row) => (await row.getText()).replace(/\s+/g, ' ').trim());
   }
 }
 

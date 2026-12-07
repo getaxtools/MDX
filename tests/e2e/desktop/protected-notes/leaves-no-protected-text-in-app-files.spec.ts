@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -70,8 +70,8 @@ describe('leaving no protected text in the files the app writes', () => {
     workspace = TestWorkspace.create();
     webviewFolder = join(tmpdir(), 'mdx-ui-test-webview', `${String(process.pid)}-word-scan`);
     rmSync(webviewFolder, { recursive: true, force: true });
-    const appTempFolder = join(workspace.rootFolder, 'temp');
-    mkdirSync(appTempFolder);
+    // The app starts only when its profile folder lies inside its temporary folder.
+    const appTempFolder = workspace.rootFolder;
     app = await DesktopApp.launch({
       workspace,
       environment: { WEBVIEW2_USER_DATA_FOLDER: webviewFolder, TMP: appTempFolder, TEMP: appTempFolder },
