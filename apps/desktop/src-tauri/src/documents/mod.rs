@@ -6,6 +6,7 @@ mod document_reader;
 mod document_writer;
 mod granted_place;
 mod lexical_path;
+pub(crate) mod notes_app_folder_walk;
 mod path_status;
 mod text_decoding;
 mod text_encoding;
@@ -26,6 +27,7 @@ pub use document_writer::{
 };
 pub use granted_place::{GrantRecorder, GrantedPlace, GrantedPlaceKind, MAX_PLACES_PER_FILE};
 pub use lexical_path::{is_lexically_inside, lexical_key, names_network_location};
+pub use notes_app_folder_walk::passes_through_a_notes_app_folder;
 pub use path_status::{PathStatus, status_of_path};
 pub use text_decoding::{
     DecodedText, LineEnding, decode_document_bytes, decode_document_bytes_as, detect_line_ending,
