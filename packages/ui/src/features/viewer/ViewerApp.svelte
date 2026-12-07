@@ -78,6 +78,8 @@
   import { isUntitledLocation, type DocumentLocation, type TextSearchOptions } from '@mdx/platform';
   import KeyboardShortcutsDialog from '../help/KeyboardShortcutsDialog.svelte';
   import WordGoalDialog from '../word-goals/WordGoalDialog.svelte';
+  import OpenWebAddressDialog from '../remote-documents/OpenWebAddressDialog.svelte';
+  import WebAddressProgress from '../remote-documents/WebAddressProgress.svelte';
   import WorkspaceDialogs from '../workspaces/WorkspaceDialogs.svelte';
   import { isWorkspaceDialog } from '../workspaces/WorkspaceActions';
   import WorkspaceKindsPage from '../workspaces/WorkspaceKindsPage.svelte';
@@ -338,6 +340,11 @@
     await tick();
     const focused = globalThis.document.activeElement;
     if (focused === null || focused === globalThis.document.body) focusDocument();
+  }
+
+  async function openFromDialog(command: ViewerCommand) {
+    await controller.execute(command);
+    await focusDocumentIfFocusWasLost();
   }
 
   /** While editing, the first tab stop may be the preview splitter, and an editor still loading takes focus once ready. */
@@ -722,6 +729,13 @@
           onAction={(action: NoticeAction) => void controller.runNoticeAction(action)}
           onDismiss={() => controller.dismissNotice()}
         />
+        {#if snapshot.webAddressOpening}
+          <WebAddressProgress
+            address={snapshot.webAddressOpening}
+            {translator}
+            onCommand={(command: ViewerCommand) => void controller.execute(command)}
+          />
+        {/if}
         <div class="reading-area" data-focus-region>
           {#if snapshot.isWorkspaceKindsPageShown}
             <WorkspaceKindsPage
@@ -1030,6 +1044,12 @@
       currentGoal={activeWordGoal}
       {translator}
       onCommand={(command: ViewerCommand) => void controller.execute(command)}
+      onClose={() => controller.closeDialog()}
+    />
+  {:else if snapshot.openDialog === 'openWebAddress'}
+    <OpenWebAddressDialog
+      {translator}
+      onCommand={(command: ViewerCommand) => void openFromDialog(command)}
       onClose={() => controller.closeDialog()}
     />
   {:else if isWorkspaceDialog(snapshot.openDialog) && snapshot.workspaces}

@@ -3,6 +3,7 @@
   import type { Translator } from '@mdx/i18n';
   import type { DocumentLocation } from '@mdx/platform';
   import { scrollIntoViewWhen } from '../folder-tree/scrollIntoViewWhen';
+  import { checkWebAddress } from '../remote-documents/webAddressEntry';
   import type { ViewerCommand } from '../viewer/viewerCommands';
   import { highlightSegments } from './highlightSegments';
   import type { PaletteCommand } from './paletteCommands';
@@ -37,7 +38,9 @@
   const isCommandSearch = $derived(query.startsWith(COMMAND_PREFIX));
   const searchText = $derived((isCommandSearch ? query.slice(COMMAND_PREFIX.length) : query).trim());
   const results: readonly PaletteResult[] = $derived(
-    isCommandSearch ? commandResults(searchText) : documentResults(searchText),
+    isCommandSearch
+      ? commandResults(searchText)
+      : [...webAddressResults(searchText), ...documentResults(searchText)],
   );
   const emptyMessage = $derived.by(() => {
     if (isCommandSearch) return translator.translate('palette.noCommands');
@@ -70,6 +73,16 @@
         detail: item.displayPath,
         choose: () => onOpenDocument(item.displayPath),
       }));
+  }
+
+  function webAddressResults(text: string): PaletteResult[] {
+    const entry = checkWebAddress(text);
+    if (!entry.isOpenable) return [];
+    const open = () => onRunCommand({ kind: 'openWebAddress', address: text });
+    const label = translator.translate('palette.openWebAddress');
+    return [
+      { id: 'open-web-address', label, matchedIndexes: [], detail: entry.fetchedAddress, choose: open },
+    ];
   }
 
   function choose(result: PaletteResult | undefined) {

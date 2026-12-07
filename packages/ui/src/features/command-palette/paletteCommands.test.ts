@@ -39,6 +39,7 @@ describe('paletteCommands', () => {
 
   it('includes commands that have no shortcut', () => {
     expect(commands).toContainEqual({ command: { kind: 'openFolder' }, label: 'Open Folder…' });
+    expect(commands).toContainEqual({ command: { kind: 'showOpenWebAddress' }, label: 'Open Web Address…' });
   });
 
   it('names theme, reading width and typography choices after their menu', () => {

@@ -71,11 +71,12 @@ const TYPOGRAPHY_CHOICES: CheckChoices = CheckChoices {
 /// Menu item id and label key. The window sends the keys to show next to an item.
 type CommandItem = (&'static str, &'static str);
 
-const FILE_OPEN_ITEMS: [CommandItem; 4] = [
+const FILE_OPEN_ITEMS: [CommandItem; 5] = [
     ("newDocument", "menu.file.newDocument"),
     ("openNewWindow", "menu.file.newWindow"),
     ("openDocuments", "menu.file.open"),
     ("openFolder", "menu.file.openFolder"),
+    ("showOpenWebAddress", "menu.file.openWebAddress"),
 ];
 
 const WORKSPACE_ITEMS: [CommandItem; 6] = [

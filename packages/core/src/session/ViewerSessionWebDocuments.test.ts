@@ -187,6 +187,25 @@ describe('ViewerSession web documents', () => {
     expect(tabKeysOf(session)).toEqual([]);
   });
 
+  it('stops a fetch the user cancels and opens no tab, even when the answer comes after the cancel', async () => {
+    const { session, remoteDocuments } = createSession();
+    remoteDocuments.isHeld = true;
+    const opening = session.openWebDocument(GUIDE_KEY, 'open-guide');
+
+    await session.cancelWebDocumentFetch('open-guide');
+
+    await expect(opening).rejects.toEqual(new RemoteDocumentError('cancelled'));
+    expect(tabKeysOf(session)).toEqual([]);
+    const cancelledLate = vi.spyOn(remoteDocuments, 'cancel').mockResolvedValue();
+    remoteDocuments.isHeld = true;
+    const lateOpening = session.openWebDocument(NOTES_KEY, 'open-notes');
+    await session.cancelWebDocumentFetch('open-notes');
+    remoteDocuments.release();
+    await expect(lateOpening).rejects.toEqual(new RemoteDocumentError('cancelled'));
+    expect(cancelledLate).toHaveBeenCalledWith('open-notes');
+    expect(tabKeysOf(session)).toEqual([]);
+  });
+
   it('lists the active web tab first and then pinned web tabs in the keys sent with a request', async () => {
     const { session, remoteDocuments } = createSession();
     await session.openDocument(LOCAL_PATH);

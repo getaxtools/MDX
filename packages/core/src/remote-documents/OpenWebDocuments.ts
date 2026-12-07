@@ -56,6 +56,7 @@ export class OpenWebDocuments {
   private readonly revisions = new Map<string, number>();
   /** Raised by `clear`, so a copy read or fetch for tabs that were replaced meanwhile is dropped. */
   private generation = 0;
+  private readonly runningFetches = new Map<string, { isCancelled: boolean }>();
 
   constructor(private readonly remoteDocuments: RemoteDocumentsPort | undefined) {}
 
@@ -77,16 +78,24 @@ export class OpenWebDocuments {
   async fetch({ location, requestId, openTabKeys }: WebDocumentFetch): Promise<OpenedDocument> {
     if (!this.remoteDocuments) throw new RemoteDocumentError('invalidRequest');
     const generation = this.generation;
-    const answer = await this.remoteDocuments.fetch({
-      requestId,
-      address: location.canonicalKey,
-      openTabKeys,
-    });
-    if (generation !== this.generation) throw new RemoteDocumentError('cancelled');
+    const running = { isCancelled: false };
+    this.runningFetches.set(requestId, running);
+    const answer = await this.remoteDocuments
+      .fetch({ requestId, address: location.canonicalKey, openTabKeys })
+      .finally(() => this.runningFetches.delete(requestId));
+    if (generation !== this.generation || running.isCancelled) throw new RemoteDocumentError('cancelled');
     if (answer.outcome !== 'fetched') throw new RemoteDocumentError('invalidResponse');
     const document = openedDocumentOf(location, answer);
     this.show(document, answer);
     return document;
+  }
+
+  /** Stops a running fetch; its answer is dropped even when it was already on its way. */
+  async cancel(requestId: string): Promise<void> {
+    const running = this.runningFetches.get(requestId);
+    if (!running) return;
+    running.isCancelled = true;
+    await this.remoteDocuments?.cancel(requestId);
   }
 
   /** Reads the offline copies of web tabs, never the web; a copy that cannot be read is recorded as missing. */

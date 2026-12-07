@@ -414,6 +414,11 @@ export class ViewerSession {
     return document;
   }
 
+  /** Stops the fetch started with this id, which then rejects as `cancelled`; an id not running is ignored. */
+  cancelWebDocumentFetch(requestId: string): Promise<void> {
+    return this.webDocuments.cancel(requestId);
+  }
+
   /** Asks the web again for the document of an open web tab, as when its offline copy is missing. */
   async fetchWebDocumentAgain(canonicalKey: string, requestId: string): Promise<OpenedDocument | undefined> {
     const tab = this.tabOf(canonicalKey);

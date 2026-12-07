@@ -75,6 +75,46 @@ describe('CommandPalette', () => {
     expect(onRunCommand).toHaveBeenCalledWith({ kind: 'openFolder' });
   });
 
+  it('paste an address into the palette', async () => {
+    const { onRunCommand, onClose, input } = renderPalette();
+    await screen.findAllByRole('option');
+
+    await userEvent.click(input);
+    await userEvent.paste('https://github.com/owner/repo/blob/main/README.md');
+
+    expect(optionNames()[0]).toMatch(
+      /^Open web address\s+https:\/\/github\.com\/owner\/repo\/raw\/main\/README\.md$/,
+    );
+    await userEvent.keyboard('{Enter}');
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onRunCommand).toHaveBeenCalledExactlyOnceWith({
+      kind: 'openWebAddress',
+      address: 'https://github.com/owner/repo/blob/main/README.md',
+    });
+  });
+
+  it('shows an address with markup characters as the escaped address that will be fetched', async () => {
+    const { input } = renderPalette();
+    await screen.findAllByRole('option');
+
+    await userEvent.click(input);
+    await userEvent.paste('https://example.org/docs/<b>notes</b>.md');
+
+    expect(optionNames()[0]).toMatch(
+      /^Open web address\s+https:\/\/example\.org\/docs\/%3Cb%3Enotes%3C\/b%3E\.md$/,
+    );
+    expect(document.querySelector('[role="listbox"] b')).toBeNull();
+  });
+
+  it('offers no web address for text that is not an https address', async () => {
+    renderPalette();
+    await screen.findAllByRole('option');
+
+    await userEvent.keyboard('http://example.org/notes.md');
+
+    expect(optionNames().some((name) => name.startsWith('Open web address'))).toBe(false);
+  });
+
   it('moves the highlight with the arrow keys and wraps around', async () => {
     const { input } = renderPalette();
     await screen.findAllByRole('option');

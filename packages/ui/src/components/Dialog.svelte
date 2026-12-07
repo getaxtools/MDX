@@ -32,6 +32,11 @@
     isInformational?: boolean;
     /** A question that interrupts: announced as an alert dialog and described by its body. */
     isAlert?: boolean;
+    /**
+     * Asked on closing: false once the dialog's action opened something that takes focus instead of the
+     * opener. A function, because a prop read while the dialog is removed still has its earlier value.
+     */
+    shouldReturnFocus?: () => boolean;
   }
 
   const {
@@ -48,6 +53,7 @@
     shouldStartOnCancel = false,
     isInformational = false,
     isAlert = false,
+    shouldReturnFocus = () => true,
   }: Props = $props();
 
   const frameId = $props.id();
@@ -95,7 +101,7 @@
     return () => {
       isMounted = false;
       removalWatcher.disconnect();
-      if (isSharedFrame) returnFocusToOpener();
+      if (isSharedFrame && shouldReturnFocus()) returnFocusToOpener();
     };
   });
 

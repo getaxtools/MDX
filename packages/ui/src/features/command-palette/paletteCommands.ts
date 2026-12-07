@@ -51,6 +51,7 @@ interface CommandWithoutShortcut {
 
 const COMMANDS_WITHOUT_SHORTCUTS: readonly CommandWithoutShortcut[] = [
   { command: { kind: 'openFolder' }, actionKey: 'menu.file.openFolder' },
+  { command: { kind: 'showOpenWebAddress' }, actionKey: 'menu.file.openWebAddress' },
   { command: { kind: 'addFolderFavourite' }, actionKey: 'favourites.addFolder' },
   { command: { kind: 'refreshFolders' }, actionKey: 'favourites.folder.refreshAll' },
   { command: { kind: 'exportFavourites' }, actionKey: 'menu.file.exportFavourites' },

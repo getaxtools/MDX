@@ -90,6 +90,9 @@ export type ViewerCommand =
   | { readonly kind: 'showKeyboardShortcuts' }
   | { readonly kind: 'showCommandPalette' }
   | { readonly kind: 'openFolder' }
+  | { readonly kind: 'showOpenWebAddress' }
+  | { readonly kind: 'openWebAddress'; readonly address: string }
+  | { readonly kind: 'cancelWebAddressOpen' }
   | { readonly kind: 'toggleSourceView' }
   | { readonly kind: 'reopenWithEncoding'; readonly encoding?: string };
 
@@ -98,6 +101,7 @@ export type DesktopPlatform = 'windows' | 'macos' | 'linux';
 export const COMMANDS_BY_MENU_ITEM: Readonly<Record<string, ViewerCommand>> = {
   openDocuments: { kind: 'openDocuments' },
   openFolder: { kind: 'openFolder' },
+  showOpenWebAddress: { kind: 'showOpenWebAddress' },
   reopenClosedTab: { kind: 'reopenClosedTab' },
   clearUnpinnedRecentFiles: { kind: 'clearUnpinnedRecentFiles' },
   saveDocument: { kind: 'saveDocument' },

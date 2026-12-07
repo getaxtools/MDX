@@ -107,6 +107,7 @@ import {
   type UnsavedChangesChoice,
   type UnsavedChangesRequest,
 } from '../saving/DocumentSaving';
+import { checkWebAddress } from '../remote-documents/webAddressEntry';
 import { SampleActions } from '../samples/SampleActions';
 import { effectiveCommandShortcuts } from '../shortcuts/effectiveCommandShortcuts';
 import { menuShortcutTexts } from '../shortcuts/menuShortcutTexts';
@@ -358,6 +359,8 @@ export interface ViewerSnapshot {
   readonly notesMoveStatus?: string;
   /** The active document is in a notes folder being moved, so the editor refuses typing. */
   readonly isActiveDocumentReadOnly?: boolean;
+  /** The web address being fetched for a new tab, while its progress and Cancel button show. */
+  readonly webAddressOpening?: string;
 }
 
 export interface WorkspacesView {
@@ -413,6 +416,7 @@ export type ViewerDialog =
   | 'controlWheel'
   | 'workspaceKindSettings'
   | 'wordGoal'
+  | 'openWebAddress'
   | 'noteTrash'
   | 'noteFromTemplate'
   | 'noteLinkUpdates'
@@ -427,6 +431,7 @@ const DIALOGS_BY_COMMAND: Partial<Record<ViewerCommand['kind'], ViewerDialog>> =
   showCommandPalette: 'commandPalette',
   showSettings: 'settings',
   showWordGoal: 'wordGoal',
+  showOpenWebAddress: 'openWebAddress',
 };
 
 type SnapshotListener = (snapshot: ViewerSnapshot) => void;
@@ -515,6 +520,7 @@ export class ViewerController {
   private pathStatuses: ReadonlyMap<string, PathStatus> = new Map();
   private checkedLocationKeys = '';
   private webOpenCount = 0;
+  private webOpening: { readonly requestId: string; readonly fetchedAddress: string } | undefined;
   private readonly liveReload: LiveReload | undefined;
   private readonly folderRefresh: FolderRefresh;
   private readonly explorerFolderActions: ExplorerFolderActions;
@@ -1288,14 +1294,50 @@ export class ViewerController {
   }
 
   /** A web entry of recent files or favourites: its open tab, else what the web answers now. */
-  private async openWebEntry({ displayPath }: DocumentLocation): Promise<void> {
+  private openWebEntry({ displayPath, canonicalKey }: DocumentLocation): Promise<void> {
+    return this.openWebTab(displayPath, canonicalKey);
+  }
+
+  private async openWebAddress(address: string): Promise<void> {
+    this.openDialog = undefined;
+    const entry = checkWebAddress(address);
+    if (entry.isOpenable) await this.openWebTab(address, entry.fetchedAddress);
+    else this.showNotice(entry.problemKey);
+  }
+
+  /** Only one web open runs at a time: a newer one cancels the earlier fetch. */
+  private async openWebTab(address: string, fetchedAddress: string): Promise<void> {
+    const earlier = this.webOpening;
     this.webOpenCount += 1;
-    try {
-      await this.dependencies.session.openWebDocument(displayPath, `web-open-${String(this.webOpenCount)}`);
-    } catch (error) {
-      if (error instanceof RemoteDocumentError && error.failure === 'cancelled') return;
-      this.showOpenFailure(error, displayPath);
+    const requestId = `web-open-${String(this.webOpenCount)}`;
+    this.webOpening = { requestId, fetchedAddress };
+    this.publish(this.composeSnapshot(this.snapshot.notice));
+    // Not awaited: a Cancel pressed meanwhile must find the new request already started.
+    if (earlier) {
+      this.dependencies.session.cancelWebDocumentFetch(earlier.requestId).catch(() => undefined);
     }
+    try {
+      await this.dependencies.session.openWebDocument(address, requestId);
+    } catch (error) {
+      if (!(error instanceof RemoteDocumentError && error.failure === 'cancelled')) {
+        this.showOpenFailure(error, address);
+      }
+    } finally {
+      this.endWebOpening(requestId);
+    }
+  }
+
+  private async cancelWebAddressOpen(): Promise<void> {
+    const opening = this.webOpening;
+    if (!opening) return;
+    this.endWebOpening(opening.requestId);
+    await this.dependencies.session.cancelWebDocumentFetch(opening.requestId);
+  }
+
+  private endWebOpening(requestId: string): void {
+    if (this.webOpening?.requestId !== requestId) return;
+    this.webOpening = undefined;
+    this.publish(this.composeSnapshot(this.snapshot.notice));
   }
 
   /** Runs a notice button's command and hides the notice. */
@@ -1591,6 +1633,8 @@ export class ViewerController {
   private readonly commandHandlers: CommandHandlers = {
     openDocuments: async () => this.openDocuments(await this.dependencies.requests.pickDocuments()),
     openFolder: () => this.explorerFolderActions.openFolder(),
+    openWebAddress: ({ address }) => this.openWebAddress(address),
+    cancelWebAddressOpen: () => this.cancelWebAddressOpen(),
     addFolderFavourite: () => this.explorerFolderActions.addFolderFavourite(),
     addExplorerFolderToFavourites: ({ canonicalKey }) =>
       this.explorerFolderActions.addExplorerFolderToFavourites(canonicalKey),
@@ -2571,7 +2615,12 @@ export class ViewerController {
       ...this.specProjectsPart(),
       ...this.injectionCheckPart(),
       ...this.notesMovePart(),
+      ...this.webOpeningPart(),
     };
+  }
+
+  private webOpeningPart(): Pick<ViewerSnapshot, 'webAddressOpening'> {
+    return this.webOpening ? { webAddressOpening: this.webOpening.fetchedAddress } : {};
   }
 
   private notesMovePart(): Pick<

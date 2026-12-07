@@ -15,6 +15,20 @@ import { describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from './ViewerController';
 
 const GUIDE_KEY = 'https://docs.example.org/guide.md';
+const OTHER_KEY = 'https://docs.example.org/other.md';
+
+function fetchedAnswer(address: string, text: string) {
+  return {
+    outcome: 'fetched',
+    finalAddress: address,
+    text,
+    encoding: 'utf-8',
+    hasByteOrderMark: false,
+    hasDecodingErrors: false,
+    lineEnding: 'lf',
+    fetchedAtMs: 0,
+  } as const;
+}
 
 /** A viewer restarted with one web tab whose offline copy links a picture and a document beside it. */
 async function viewerOfWebTab() {
@@ -55,16 +69,7 @@ async function viewerOfWebTab() {
 async function viewerWithClosedWebEntry({ isFavourite = false } = {}) {
   const appState = new InMemoryAppState();
   const remoteDocuments = new InMemoryRemoteDocuments();
-  remoteDocuments.answers.set(GUIDE_KEY, {
-    outcome: 'fetched',
-    finalAddress: GUIDE_KEY,
-    text: '# Guide',
-    encoding: 'utf-8',
-    hasByteOrderMark: false,
-    hasDecodingErrors: false,
-    lineEnding: 'lf',
-    fetchedAtMs: 0,
-  });
+  remoteDocuments.answers.set(GUIDE_KEY, fetchedAnswer(GUIDE_KEY, '# Guide'));
   const documentFiles = new InMemoryDocumentFiles({});
   const newSession = () => new ViewerSession({ documentFiles, appState, now: () => 0, remoteDocuments });
   const first = newSession();
@@ -94,6 +99,7 @@ async function viewerWithClosedWebEntry({ isFavourite = false } = {}) {
     requests,
     desktopShell,
     notice: () => latest?.notice,
+    snapshot: () => latest,
   };
 }
 
@@ -190,6 +196,93 @@ describe('ViewerController web documents', () => {
     await controller.openRecentFile(onlyEntryOf(session.currentState().recentFiles.entries()));
 
     expect(notice()).toBeUndefined();
+  });
+
+  it('open a raw markdown address', async () => {
+    const { controller, session, snapshot } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'showOpenWebAddress' });
+    expect(snapshot()?.openDialog).toBe('openWebAddress');
+
+    await controller.execute({ kind: 'openWebAddress', address: ` ${GUIDE_KEY} ` });
+
+    expect(snapshot()?.openDialog).toBeUndefined();
+    expect(snapshot()?.webAddressOpening).toBeUndefined();
+    expect(session.currentState().tabStrip.activeTab()?.location).toMatchObject({
+      canonicalKey: GUIDE_KEY,
+      fileName: 'guide.md',
+    });
+  });
+
+  it('shows the web address being fetched until its tab opens', async () => {
+    const { controller, remoteDocuments, snapshot } = await viewerWithClosedWebEntry();
+    remoteDocuments.isHeld = true;
+
+    const opening = controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    await vi.waitFor(() => expect(snapshot()?.webAddressOpening).toBe(GUIDE_KEY));
+    remoteDocuments.release();
+    await opening;
+
+    expect(snapshot()?.webAddressOpening).toBeUndefined();
+  });
+
+  it('user cancels', async () => {
+    const { controller, session, remoteDocuments, snapshot, notice } = await viewerWithClosedWebEntry();
+    remoteDocuments.isHeld = true;
+    const opening = controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    await vi.waitFor(() => expect(snapshot()?.webAddressOpening).toBe(GUIDE_KEY));
+
+    await controller.execute({ kind: 'cancelWebAddressOpen' });
+    await opening;
+
+    expect(snapshot()?.webAddressOpening).toBeUndefined();
+    expect(activeKeyOf(session)).not.toBe(GUIDE_KEY);
+    expect(notice()).toBeUndefined();
+  });
+
+  it('a new web address cancels the one still being fetched', async () => {
+    const { controller, session, remoteDocuments, snapshot, notice } = await viewerWithClosedWebEntry();
+    remoteDocuments.answers.set(OTHER_KEY, fetchedAnswer(OTHER_KEY, '# Other'));
+    remoteDocuments.isHeld = true;
+    const firstOpening = controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    await vi.waitFor(() => expect(snapshot()?.webAddressOpening).toBe(GUIDE_KEY));
+
+    const secondOpening = controller.execute({ kind: 'openWebAddress', address: OTHER_KEY });
+    await firstOpening;
+    expect(snapshot()?.webAddressOpening).toBe(OTHER_KEY);
+    await vi.waitFor(() => expect(remoteDocuments.requests).toHaveLength(2));
+    remoteDocuments.release();
+    await secondOpening;
+
+    const openKeys = session
+      .currentState()
+      .tabStrip.tabs()
+      .map((tab) => tab.location.canonicalKey);
+    expect(openKeys).toContain(OTHER_KEY);
+    expect(openKeys).not.toContain(GUIDE_KEY);
+    expect(snapshot()?.webAddressOpening).toBeUndefined();
+    expect(notice()).toBeUndefined();
+  });
+
+  it.each([
+    ['https://github.com/owner/repo/blob/main/README.md', 'https://github.com/owner/repo/raw/main/README.md'],
+    ['https://docs.example.org/<b>notes</b>.md', 'https://docs.example.org/%3Cb%3Enotes%3C/b%3E.md'],
+  ])('shows %s as the address being fetched, %s', async (address, fetchedAddress) => {
+    const { controller, remoteDocuments, snapshot } = await viewerWithClosedWebEntry();
+    remoteDocuments.isHeld = true;
+
+    const opening = controller.execute({ kind: 'openWebAddress', address });
+    await vi.waitFor(() => expect(snapshot()?.webAddressOpening).toBe(fetchedAddress));
+    await controller.execute({ kind: 'cancelWebAddressOpen' });
+    await opening;
+  });
+
+  it('refuses a plain http address with its reason and sends no request', async () => {
+    const { controller, remoteDocuments, notice } = await viewerWithClosedWebEntry();
+
+    await controller.execute({ kind: 'openWebAddress', address: 'http://docs.example.org/guide.md' });
+
+    expect(notice()).toBe('Only secure (https) addresses can be opened.');
+    expect(remoteDocuments.requests).toEqual([]);
   });
 
   it('copies and reveals no web address as a path', async () => {
