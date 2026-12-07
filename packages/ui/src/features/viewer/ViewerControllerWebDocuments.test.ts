@@ -296,6 +296,47 @@ describe('ViewerController web documents', () => {
     expect(desktopShell.revealedPaths).toEqual([]);
   });
 
+  it('copies the address of an open web tab', async () => {
+    const { controller, desktopShell } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+
+    await controller.execute({ kind: 'copyWebAddress', canonicalKey: GUIDE_KEY });
+
+    expect(desktopShell.clipboardText).toBe(GUIDE_KEY);
+  });
+
+  it.each([
+    ['a byte order mark', '\uFEFF'],
+    ['a line separator', '\u2028'],
+  ])('copies the address without %s typed in front of it', async (_, prefix) => {
+    const { controller, desktopShell } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'openWebAddress', address: `${prefix}${GUIDE_KEY}` });
+
+    await controller.execute({ kind: 'copyWebAddress', canonicalKey: GUIDE_KEY });
+
+    expect(desktopShell.clipboardText).toBe(GUIDE_KEY);
+  });
+
+  it('says when the address could not be copied', async () => {
+    const { controller, desktopShell, notice } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    desktopShell.isClipboardBlocked = true;
+
+    await controller.execute({ kind: 'copyWebAddress', canonicalKey: GUIDE_KEY });
+
+    expect(notice()).toBe('The address could not be copied to the clipboard.');
+  });
+
+  it('marker and source shown: the active web document carries its fetch time', async () => {
+    const { controller, snapshot } = await viewerWithClosedWebEntry();
+
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+
+    await vi.waitFor(() =>
+      expect(snapshot()?.activeDocument).toMatchObject({ canonicalKey: GUIDE_KEY, fetchedAtMs: 0 }),
+    );
+  });
+
   it('adds the active web tab to favourites', async () => {
     const { controller, session } = await viewerWithClosedWebEntry();
     const recentFile = onlyEntryOf(session.currentState().recentFiles.entries());

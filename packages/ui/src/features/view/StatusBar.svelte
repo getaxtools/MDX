@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { canZoomIn, canZoomOut, wordGoalProgress } from '@mdx/core';
+  import { canZoomIn, canZoomOut, readableWebAddress, wordGoalProgress } from '@mdx/core';
   import type { MessageKey, Translator } from '@mdx/i18n';
+  import { isRemoteLocation } from '@mdx/platform';
+  import WebDocumentStatus from '../remote-documents/WebDocumentStatus.svelte';
   import ContextMenu from '../../components/ContextMenu.svelte';
   import KindIcon from '../control-wheel/KindIcon.svelte';
   import { KIND_ICONS, kindColourOf, kindNameOf } from '../control-wheel/kindPresentation';
@@ -52,6 +54,7 @@
     /** The shown Notes workspace's protected section is unlocked, so a Lock button is shown. */
     isProtectedSectionUnlocked?: boolean;
     onLockProtectedNotes?: () => void;
+    onCopyWebAddress?: () => void;
   }
 
   const {
@@ -77,6 +80,7 @@
     onShowInjectionCheck = () => undefined,
     isProtectedSectionUnlocked = false,
     onLockProtectedNotes = () => undefined,
+    onCopyWebAddress = () => undefined,
   }: Props = $props();
 
   let encodingMenuRequest: ContextMenuRequest | undefined = $state();
@@ -145,15 +149,17 @@
     );
   }
 
-  const location = $derived(
-    document?.isUntitled
-      ? translator.translate('statusBar.notSaved', { fileName: document.fileName })
-      : document?.displayPath,
-  );
+  const isWebDocument = $derived(document !== undefined && isRemoteLocation(document));
+  const location = $derived.by(() => {
+    if (document?.isUntitled)
+      return translator.translate('statusBar.notSaved', { fileName: document.fileName });
+    if (document && isWebDocument) return readableWebAddress(document.canonicalKey) ?? document.canonicalKey;
+    return document?.displayPath;
+  });
 </script>
 
 <footer class="status-bar" data-focus-region aria-label={translator.translate('statusBar.label')}>
-  <span class="location" title={location}>{location ?? ''}</span>
+  <span class="location" title={location} dir={isWebDocument ? 'ltr' : undefined}>{location ?? ''}</span>
   <div class="details">
     <span role="status">{announcement}</span>
     {#if statusMessage}
@@ -172,6 +178,14 @@
           {translator.translate('protectedNotes.lock.button')}
         </button>
       </span>
+    {/if}
+    {#if document && isWebDocument}
+      <WebDocumentStatus
+        address={document.canonicalKey}
+        fetchedAtMs={document.fetchedAtMs}
+        {translator}
+        onCopyAddress={onCopyWebAddress}
+      />
     {/if}
     {#if document && injectionCheck}
       <InjectionCheckBadge check={injectionCheck} {translator} onShow={onShowInjectionCheck} />
@@ -197,7 +211,7 @@
       <button
         title={translator.translate('statusBar.chooseEncoding', { encoding: encodingName })}
         aria-haspopup="menu"
-        disabled={document.isUntitled}
+        disabled={document.isUntitled || isWebDocument}
         onclick={(event) => (encodingMenuRequest = contextMenuPosition(event))}
       >
         {translator.translate('statusBar.encoding', { encoding: encodingName })}
@@ -293,6 +307,10 @@
     min-width: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .location[dir='ltr'] {
+    unicode-bidi: isolate;
   }
 
   .details {

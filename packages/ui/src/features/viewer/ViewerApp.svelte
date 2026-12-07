@@ -75,7 +75,12 @@
   import type { DocumentLink } from '../document-view/DocumentLink';
   import DocumentView from '../document-view/DocumentView.svelte';
   import { propertyFieldsStateOf } from '../document-view/PropertyEditing';
-  import { isUntitledLocation, type DocumentLocation, type TextSearchOptions } from '@mdx/platform';
+  import {
+    isRemoteLocation,
+    isUntitledLocation,
+    type DocumentLocation,
+    type TextSearchOptions,
+  } from '@mdx/platform';
   import KeyboardShortcutsDialog from '../help/KeyboardShortcutsDialog.svelte';
   import WordGoalDialog from '../word-goals/WordGoalDialog.svelte';
   import OpenWebAddressDialog from '../remote-documents/OpenWebAddressDialog.svelte';
@@ -680,7 +685,11 @@
                 <Breadcrumbs
                   displayPath={snapshot.activeDocument.displayPath}
                   fileName={snapshot.activeDocument.fileName}
-                  hasFolder={!snapshot.activeDocument.isUntitled}
+                  hasFolder={!snapshot.activeDocument.isUntitled &&
+                    !isRemoteLocation(snapshot.activeDocument)}
+                  webAddress={isRemoteLocation(snapshot.activeDocument)
+                    ? snapshot.activeDocument.canonicalKey
+                    : undefined}
                   outline={snapshot.activeDocument.outline}
                   {currentHeadingId}
                   {translator}
@@ -994,6 +1003,9 @@
         onZoomIn={() => void controller.execute({ kind: 'zoomIn' })}
         onZoomOut={() => void controller.execute({ kind: 'zoomOut' })}
         {shortcuts}
+        onCopyWebAddress={() =>
+          activeTab &&
+          void controller.execute({ kind: 'copyWebAddress', canonicalKey: activeTab.location.canonicalKey })}
         onReopenWithEncoding={(encoding: string | undefined) =>
           void controller.execute(
             encoding === undefined

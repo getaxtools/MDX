@@ -287,6 +287,8 @@ export interface RenderedActiveDocument {
   readonly source: string;
   /** Present for a protected note; another value once pictures of its section may show that did not before. */
   readonly picturesVersion?: object;
+  /** Present for a web document shown from a fetched or kept copy: when that copy was fetched. */
+  readonly fetchedAtMs?: number;
 }
 
 interface DocumentNotice {
@@ -1666,6 +1668,7 @@ export class ViewerController {
     goBack: () => this.navigation.goBack(),
     goForward: () => this.navigation.goForward(),
     copyPath: ({ path }) => this.copyPath(path),
+    copyWebAddress: ({ canonicalKey }) => this.copyWebAddress(canonicalKey),
     revealInFileManager: ({ path }) => this.revealInFileManager(path),
     toggleFullScreen: () => this.dependencies.desktopShell?.toggleFullScreen(),
     openLanguageSettings: () => this.dependencies.desktopShell?.openLanguageSettings(),
@@ -2026,6 +2029,19 @@ export class ViewerController {
       await this.dependencies.desktopShell?.writeClipboardText(path);
     } catch {
       this.showNotice('errors.paths.copyFailed');
+    }
+  }
+
+  private async copyWebAddress(canonicalKey: string): Promise<void> {
+    const tab = this.dependencies.session
+      .currentState()
+      .tabStrip.tabs()
+      .find((candidate) => candidate.location.canonicalKey === canonicalKey);
+    if (!tab || !isRemoteLocation(tab.location)) return;
+    try {
+      await this.dependencies.desktopShell?.writeClipboardText(tab.location.displayPath.trim());
+    } catch {
+      this.showNotice('webDocument.copyFailed');
     }
   }
 
@@ -2543,7 +2559,13 @@ export class ViewerController {
       ...(frontMatter === undefined ? {} : { frontMatter }),
       ...this.propertiesEditabilityPart(document.location, text, frontMatter),
       ...this.picturesVersionPart(document.location),
+      ...this.fetchTimePart(document.location),
     };
+  }
+
+  private fetchTimePart({ canonicalKey }: DocumentLocation): { fetchedAtMs?: number } {
+    const status = this.dependencies.session.webDocumentStatus(canonicalKey);
+    return status?.state === 'shown' ? { fetchedAtMs: status.fetchedAtMs } : {};
   }
 
   private picturesVersionPart({ canonicalKey }: DocumentLocation): { picturesVersion?: object } {

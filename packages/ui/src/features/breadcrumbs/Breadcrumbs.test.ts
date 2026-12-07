@@ -57,6 +57,55 @@ describe('Breadcrumbs', () => {
     expect(onSelectHeading).toHaveBeenCalledWith(OUTLINE[0]);
   });
 
+  describe('web document', () => {
+    function renderWebBreadcrumbs(webAddress: string, displayPath = webAddress) {
+      render(Breadcrumbs, {
+        displayPath,
+        fileName: 'setup.md',
+        hasFolder: false,
+        webAddress,
+        outline: [],
+        translator: createTranslator(),
+        onRevealInExplorer: vi.fn(),
+        onSelectHeading: vi.fn(),
+      });
+      const trail = screen.getByRole('navigation', { name: 'Breadcrumbs' });
+      return {
+        trail,
+        parts: [...trail.querySelectorAll('li')].map((part) => part.textContent.trim()),
+      };
+    }
+
+    it('marker and source shown: the breadcrumbs of a web document show its host and path as text', () => {
+      const { parts } = renderWebBreadcrumbs('https://docs.example.org/guides/caf%C3%A9/setup.md');
+
+      expect(parts).toEqual(['docs.example.org', 'guides', 'café', 'setup.md']);
+      expect(screen.queryAllByRole('button')).toEqual([]);
+    });
+
+    it('takes the host and folders from the key when the address was given with a hidden character in front', () => {
+      const webAddress = 'https://docs.example.org/guides/setup.md';
+      const { parts } = renderWebBreadcrumbs(webAddress, `\u2028${webAddress}`);
+
+      expect(parts).toEqual(['docs.example.org', 'guides', 'setup.md']);
+    });
+
+    it('keeps the host and the nearest folders of a deep address', () => {
+      const { parts } = renderWebBreadcrumbs('https://docs.example.org/a/b/c/d/setup.md');
+
+      expect(parts).toEqual(['docs.example.org', '…', 'b', 'c', 'd', 'setup.md']);
+    });
+
+    it('keeps each web crumb left to right inside right-to-left text', () => {
+      const { trail } = renderWebBreadcrumbs('https://docs.example.org/guides/setup.md');
+      const directions = [...trail.querySelectorAll('.web-folder, .file')].map((crumb) =>
+        crumb.getAttribute('dir'),
+      );
+
+      expect(directions).toEqual(['ltr', 'ltr', 'ltr']);
+    });
+  });
+
   it('shows only the document name for a new document', () => {
     renderBreadcrumbs({ hasFolder: false });
 

@@ -63,6 +63,87 @@ describe('StatusBar', () => {
     expect(statusBar.textContent).toContain('Untitled-1.md (not saved)');
   });
 
+  describe('web document', () => {
+    const FETCHED_AT_MS = Date.UTC(2026, 11, 7, 9, 30);
+    const webDocument: RenderedActiveDocument = {
+      ...savedDocument,
+      canonicalKey: 'https://docs.example.org/guides/caf%C3%A9.md',
+      displayPath: 'https://docs.example.org/guides/caf%C3%A9.md',
+      fileName: 'café.md',
+      fetchedAtMs: FETCHED_AT_MS,
+    };
+
+    function renderWebStatusBar(document = webDocument) {
+      const onCopyWebAddress = vi.fn();
+      render(StatusBar, {
+        document,
+        zoomPercent: 100,
+        isSourceView: false,
+        translator: createTranslator(),
+        onResetZoom: vi.fn(),
+        onCopyWebAddress,
+      });
+      return {
+        onCopyWebAddress,
+        statusBar: screen.getByRole('contentinfo', { name: 'Document information' }),
+      };
+    }
+
+    it('marker and source shown: the status bar shows the host, read-only and the fetch time', () => {
+      const { statusBar } = renderWebStatusBar();
+      const fetchedAt = createTranslator().translate('statusBar.webDocument.fetchedAt', {
+        fetchedAt: new Date(FETCHED_AT_MS),
+      });
+
+      expect(statusBar.querySelector('[data-icon="web"]')).not.toBeNull();
+      expect(statusBar.textContent).toContain('From docs.example.org');
+      expect(statusBar.textContent).toContain('Read-only');
+      expect(statusBar.textContent).toContain(fetchedAt);
+      expect(fetchedAt).toContain('2026');
+    });
+
+    it('shows the readable address in place of a path', () => {
+      const { statusBar } = renderWebStatusBar();
+
+      expect(statusBar.textContent).toContain('https://docs.example.org/guides/café.md');
+    });
+
+    it.each([
+      ['a byte order mark', '\uFEFF'],
+      ['a line separator', '\u2028'],
+    ])('shows the host and address from the key of an address given with %s in front', (_, prefix) => {
+      const { statusBar } = renderWebStatusBar({
+        ...webDocument,
+        displayPath: `${prefix}${webDocument.canonicalKey}`,
+      });
+
+      expect(statusBar.querySelector('.location')?.textContent).toBe(
+        'https://docs.example.org/guides/café.md',
+      );
+      expect(statusBar.textContent).toContain('From docs.example.org');
+    });
+
+    it('keeps the address left to right inside right-to-left text', () => {
+      const { statusBar } = renderWebStatusBar();
+
+      expect(statusBar.querySelector('.location')?.getAttribute('dir')).toBe('ltr');
+    });
+
+    it('copies the address with its Copy Address button', async () => {
+      const { onCopyWebAddress } = renderWebStatusBar();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Copy Address' }));
+
+      expect(onCopyWebAddress).toHaveBeenCalledOnce();
+    });
+
+    it('offers no reopening with another encoding', () => {
+      renderWebStatusBar();
+
+      expect(screen.getByRole('button', { name: /^Encoding: UTF-8/ })).toHaveProperty('disabled', true);
+    });
+  });
+
   describe('zoom stepper', () => {
     function renderAtZoom(zoomPercent: number) {
       const onZoomIn = vi.fn();

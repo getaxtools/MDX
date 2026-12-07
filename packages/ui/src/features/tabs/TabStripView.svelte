@@ -1,11 +1,14 @@
 <script lang="ts">
   import type { Tab } from '@mdx/core';
   import type { Translator } from '@mdx/i18n';
-  import { isUntitledLocation, type PathStatus } from '@mdx/platform';
+  import { isRemoteLocation, isUntitledLocation, type PathStatus } from '@mdx/platform';
   import ContextMenu from '../../components/ContextMenu.svelte';
   import { contextMenuPosition, isContextMenuKey } from '../../components/ContextMenuItem';
   import { logicalArrowKey } from '../../components/textDirection';
   import type { PathCommand } from '../file-paths/pathCommands';
+  import TreeItemIcon from '../folder-tree/TreeItemIcon.svelte';
+  import type { CopyWebAddressCommand } from '../remote-documents/webAddressCommands';
+  import { webDocumentTooltip } from '../remote-documents/webDocumentTooltip';
   import type { TabCommand } from './tabCommands';
   import { commandForTabMenuItem, tabContextMenuItems, type TabMenuItemId } from './tabContextMenu';
   import SidebarToggleButton from '../view/SidebarToggleButton.svelte';
@@ -17,7 +20,7 @@
     unsavedKeys?: ReadonlySet<string>;
     translator: Translator;
     onActivate: (canonicalKey: string) => void;
-    onCommand: (command: TabCommand | PathCommand) => void;
+    onCommand: (command: TabCommand | PathCommand | CopyWebAddressCommand) => void;
     /** Given while the side bar is hidden: the strip then starts with Show side bar. */
     onShowSidebar?: (() => void) | undefined;
   }
@@ -42,6 +45,13 @@
     if (isMissing(tab)) return translator.translate('tabs.status.missing', { fileName });
     if (isUntitledLocation(tab.location)) return translator.translate('tabs.status.notSaved', { fileName });
     return fileName;
+  }
+
+  function tooltipOf(tab: Tab): string {
+    if (isMissing(tab))
+      return translator.translate('tabs.status.missing', { fileName: tab.location.displayPath });
+    if (isRemoteLocation(tab.location)) return webDocumentTooltip(tab.location, translator);
+    return tab.location.displayPath;
   }
 
   const PRIMARY_MOUSE_BUTTON = 0;
@@ -140,9 +150,7 @@
           role="tab"
           aria-selected={isActive}
           tabindex={isActive ? 0 : -1}
-          title={isMissing(tab)
-            ? translator.translate('tabs.status.missing', { fileName: tab.location.displayPath })
-            : tab.location.displayPath}
+          title={tooltipOf(tab)}
           onclick={() => onActivate(tab.location.canonicalKey)}
           onkeydown={(event) => handleKeydown(event, index)}
           onauxclick={(event) => handleAuxClick(event, tab.location.canonicalKey)}
@@ -150,7 +158,11 @@
           onpointerdown={(event) => startDrag(event, tab.location.canonicalKey)}
         >
           {#if tab.isPinned}<span class="pin" aria-hidden="true">📌</span>{/if}
+          {#if isRemoteLocation(tab.location)}<span class="web-marker"><TreeItemIcon kind="web" /></span>{/if}
           {labelOf(tab)}
+          {#if isRemoteLocation(tab.location)}
+            <span class="visually-hidden">{translator.translate('webDocument.marker')}</span>
+          {/if}
           {#if unsavedKeys.has(tab.location.canonicalKey)}
             <span class="unsaved-dot" aria-hidden="true">●</span>
             <span class="visually-hidden">{translator.translate('tabs.status.unsavedHint')}</span>
@@ -248,6 +260,12 @@
 
   .pin {
     font-size: 0.75em;
+  }
+
+  .web-marker {
+    display: inline-flex;
+    vertical-align: middle;
+    margin-inline-end: var(--space-1);
   }
 
   .tab-close {

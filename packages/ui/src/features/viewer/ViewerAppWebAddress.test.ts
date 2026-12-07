@@ -59,7 +59,7 @@ describe('ViewerApp web addresses', () => {
 
     await userEvent.type(input, `${GUIDE_ADDRESS}{Enter}`);
 
-    expect(await screen.findByRole('tab', { name: 'guide.md', selected: true })).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: 'guide.md (web document)', selected: true })).toBeTruthy();
     const article = await screen.findByRole('article', { name: 'guide.md' });
     await vi.waitFor(() => expect(document.activeElement).toBe(article.closest('main')));
     expect(screen.queryByRole('dialog', { name: 'Open Web Address' })).toBeNull();

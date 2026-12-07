@@ -447,6 +447,12 @@ export {
 } from './protected-notes/protectedAttachments';
 export { searchProtectedNotes } from './protected-notes/searchProtectedNotes';
 export { canonicalWebKey } from './remote-documents/canonicalWebKey';
+export {
+  readableAddressPart,
+  readableWebAddress,
+  webAddressParts,
+  type WebAddressParts,
+} from './remote-documents/readableWebAddress';
 export { readmeCandidates } from './remote-documents/readmeCandidates';
 export { toPageAddress, toRawAddress } from './remote-documents/hostRewrites';
 export {

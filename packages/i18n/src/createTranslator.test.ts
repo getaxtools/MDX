@@ -33,6 +33,8 @@ const SAMPLE_VALUES = {
   year: 2026,
   url: 'https://example.com',
   address: 'example.com/project',
+  host: 'example.com',
+  fetchedAt: new Date(0),
   query: 'theme',
   matches: 3,
   documents: 2,

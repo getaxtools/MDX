@@ -33,6 +33,26 @@ describe('RecentFilesSection', () => {
     expect(screen.getByRole('treeitem', { name: 'Notes.md (not found)' })).toBeTruthy();
   });
 
+  it('recent web document: lists the entry with the globe marker and its readable address', () => {
+    const webGuide = {
+      canonicalKey: 'https://docs.example.org/caf%C3%A9.md',
+      displayPath: 'https://docs.example.org/caf%C3%A9.md',
+      fileName: 'café.md',
+    };
+    render(RecentFilesSection, {
+      recentFiles: RecentFilesList.empty().add(webGuide, 1).entries(),
+      pathStatuses: new Map(),
+      translator: createTranslator(),
+      onOpen: vi.fn(),
+      onCommand: vi.fn(),
+    });
+
+    const entry = screen.getByRole('treeitem', { name: 'café.md (web document)' });
+
+    expect(entry.querySelector('[data-icon="web"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(entry.title).toBe('https://docs.example.org/café.md\nWeb document from docs.example.org');
+  });
+
   it('pins an unpinned recent file from its context menu', async () => {
     const { onCommand } = renderRecentFiles();
 

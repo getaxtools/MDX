@@ -24,6 +24,7 @@
   import type { FolderTreeCommand } from '../folder-tree/folderTreeCommands';
   import type { ExplorerActionCommand } from '../explorer/explorerCommands';
   import ExplorerSectionHeader from '../explorer/ExplorerSectionHeader.svelte';
+  import { webDocumentTooltip } from '../remote-documents/webDocumentTooltip';
 
   interface Props {
     favourites: readonly Favourite[];
@@ -283,7 +284,9 @@
         tabindex="-1"
         aria-level={level}
         class:unavailable={(pathStatuses.get(favourite.location.canonicalKey) ?? 'available') !== 'available'}
-        title={favourite.location.displayPath}
+        title={isRemoteLocation(favourite.location)
+          ? webDocumentTooltip(favourite.location, translator)
+          : favourite.location.displayPath}
         aria-expanded={favourite.kind === 'folder'
           ? expandedFolderKeys.has(favourite.location.canonicalKey)
           : undefined}
@@ -297,9 +300,12 @@
           <TreeItemIcon kind={isExpanded ? 'openFolder' : 'folder'} />
         {:else}
           <span class="chevron-space" aria-hidden="true"></span>
-          <TreeItemIcon kind="document" />
+          <TreeItemIcon kind={isRemoteLocation(favourite.location) ? 'web' : 'document'} />
         {/if}
         <span class="name">{labelOf(favourite)}</span>
+        {#if isRemoteLocation(favourite.location)}
+          <span class="visually-hidden">{translator.translate('webDocument.marker')}</span>
+        {/if}
       </div>
       {#if expandedFolderKeys.has(favourite.location.canonicalKey)}
         <FolderContents
@@ -473,6 +479,15 @@
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .group-items {

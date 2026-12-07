@@ -1,14 +1,11 @@
 import { isRemoteLocation, type DocumentLocation } from '@mdx/platform';
 import { canonicalWebKey } from './canonicalWebKey';
+import { readableAddressPart } from './readableWebAddress';
 
 function lastPathSegment(webKey: string): string {
   const url = new URL(webKey);
   const segment = url.pathname.split('/').findLast((part) => part !== '') ?? url.hostname;
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
+  return readableAddressPart(segment);
 }
 
 /** Where a web document shows: under its web key, named by the address as given; undefined for an unacceptable address. */
