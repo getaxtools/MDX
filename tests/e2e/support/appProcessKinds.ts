@@ -59,6 +59,11 @@ export function classifyProcess(row: ProcessRow): ProcessKind {
   return 'other';
 }
 
+/** The command line the app's WebView2 browser process started with, or undefined when none runs. */
+export function webviewBrowserCommandLine(rows: readonly ProcessRow[]): string | undefined {
+  return appProcessTree(rows).find((row) => classifyProcess(row) === 'webview-browser')?.commandLine;
+}
+
 export interface PrivateWorkingSetByKind {
   readonly megabytesByKind: Readonly<Record<ProcessKind, number>>;
   readonly totalMegabytes: number;

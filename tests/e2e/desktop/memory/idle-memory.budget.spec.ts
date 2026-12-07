@@ -1,8 +1,12 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
-import { privateWorkingSetOfProcessKinds } from '../../support/appMemory';
-import { PROCESS_KINDS } from '../../support/appProcessKinds';
+import { processRowsWithMemory } from '../../support/appMemory';
+import {
+  PROCESS_KINDS,
+  privateWorkingSetByKind,
+  webviewBrowserCommandLine,
+} from '../../support/appProcessKinds';
 import { DesktopApp } from '../../support/DesktopApp';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
@@ -52,13 +56,20 @@ describe('idle memory', () => {
         await delay(COLLECTION_GAP_MS);
       }
 
-      const { megabytesByKind, processCountByKind, totalMegabytes } = privateWorkingSetOfProcessKinds();
+      const processes = processRowsWithMemory();
+      const { megabytesByKind, processCountByKind, totalMegabytes } = privateWorkingSetByKind(processes);
+      const browserArguments = (webviewBrowserCommandLine(processes) ?? '')
+        .split(' ')
+        .filter((part) => part.startsWith('--') && !part.includes('\\'));
 
       const byKind = PROCESS_KINDS.map(
         (kind) =>
           `${kind} ${megabytesByKind[kind].toFixed(1)} MB (${String(processCountByKind[kind])} process${processCountByKind[kind] === 1 ? '' : 'es'})`,
       ).join(', ');
-      record(`empty app, release-like build: private working set ${totalMegabytes.toFixed(1)} MB: ${byKind}`);
+      record(
+        `empty app, release-like build: private working set ${totalMegabytes.toFixed(1)} MB: ${byKind}; webview started with ${browserArguments.join(' ')}`,
+      );
+      expect(browserArguments).toContain(MEASURING_BROWSER_ARGUMENTS);
       expect(processCountByKind.app).toBe(1);
       expect(processCountByKind.renderer).toBeGreaterThan(0);
       expect(processCountByKind.gpu).toBeGreaterThan(0);

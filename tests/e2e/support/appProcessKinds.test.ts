@@ -5,6 +5,7 @@ import {
   parseProcessRows,
   privateWorkingSetByKind,
   type ProcessRow,
+  webviewBrowserCommandLine,
 } from './appProcessKinds';
 
 const MEGABYTE = 1024 * 1024;
@@ -68,6 +69,23 @@ describe('finding the app processes', () => {
 
   it('finds nothing when the app is not running', () => {
     expect(appProcessTree([row([1, 0], 'explorer.exe')])).toEqual([]);
+  });
+});
+
+describe('reading the arguments the webview started with', () => {
+  it("gives the command line of the app's own webview browser, not of its helpers or of another app", () => {
+    const rows = [
+      row([5, 1], 'msedgewebview2.exe', { commandLine: '--embedded-browser-webview=1 --other-app' }),
+      row([10, 1], 'mdx-ui-test.exe'),
+      row([12, 11], 'msedgewebview2.exe', { commandLine: '--type=gpu-process --disable-gpu' }),
+      row([11, 10], 'msedgewebview2.exe', { commandLine: '--embedded-browser-webview=1 --disable-gpu' }),
+    ];
+
+    expect(webviewBrowserCommandLine(rows)).toBe('--embedded-browser-webview=1 --disable-gpu');
+  });
+
+  it('gives nothing when the app runs no webview', () => {
+    expect(webviewBrowserCommandLine([row([10, 1], 'mdx-ui-test.exe')])).toBeUndefined();
   });
 });
 

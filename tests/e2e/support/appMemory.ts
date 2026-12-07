@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { parseProcessRows, privateWorkingSetByKind, type PrivateWorkingSetByKind } from './appProcessKinds';
+import { parseProcessRows, type ProcessRow } from './appProcessKinds';
 
 /** The UI-test app's identifier, which names its WebView2 data folder. */
 const UI_TEST_APP_IDENTIFIER = 'io.github.getaxtools.mdx.uitest';
@@ -27,10 +27,10 @@ export function privateWorkingSetMegabytes(): number {
 }
 
 /**
- * The private working set of the UI-test app and each process under it, added up by kind of process
- * (app, WebView2 browser, renderer, GPU, utility services), in megabytes.
+ * Every process on the machine with its parent, command line and private working set, from which
+ * `privateWorkingSetByKind` adds up the app's processes by kind.
  */
-export function privateWorkingSetOfProcessKinds(): PrivateWorkingSetByKind {
+export function processRowsWithMemory(): ProcessRow[] {
   const script = [
     '$memory = @{}',
     'Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $memory[[int]$_.IDProcess] = [UInt64]$_.WorkingSetPrivate }',
@@ -46,5 +46,5 @@ export function privateWorkingSetOfProcessKinds(): PrivateWorkingSetByKind {
     windowsHide: true,
     maxBuffer: 64 * 1024 * 1024,
   });
-  return privateWorkingSetByKind(parseProcessRows(output));
+  return parseProcessRows(output);
 }
