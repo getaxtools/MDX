@@ -53,6 +53,10 @@ import type {
   TextSearchOptions,
   ViewMenuState,
   WorkspaceFileContents,
+  CachedRemoteDocument,
+  RemoteCacheSize,
+  RemoteDocumentAnswer,
+  RemoteDocumentRequest,
 } from '@mdx/platform';
 import type { AppInfo } from '@mdx/ui';
 
@@ -234,6 +238,16 @@ export const tauriCommands = {
   importFavourites: () => invoke<string | null>('import_favourites'),
   exportDocument: (contents: string, suggestedFileName: string, format: ExportFormat) =>
     invoke<string | null>('export_document', { contents, suggestedFileName, format }),
+  // Built field by field: the command refuses a request with a field it does not know.
+  fetchRemoteDocument: ({ requestId, address, etag, lastModified }: RemoteDocumentRequest) =>
+    invoke<RemoteDocumentAnswer>('fetch_remote_document', {
+      request: { requestId, address, etag: etag ?? null, lastModified: lastModified ?? null },
+    }),
+  cancelRemoteRequest: (requestId: string) => invoke<null>('cancel_remote_request', { requestId }),
+  openCachedRemoteDocument: (documentKey: string) =>
+    invoke<CachedRemoteDocument>('open_cached_remote_document', { documentKey }),
+  remoteCacheSize: () => invoke<RemoteCacheSize>('remote_cache_size'),
+  clearRemoteCache: () => invoke<number>('clear_remote_cache'),
 };
 
 export const OPEN_DOCUMENTS_EVENT = 'open-documents';

@@ -203,3 +203,19 @@ export {
   type UnlockResult,
 } from './ProtectedNotesPort';
 export { InMemoryProtectedNotes } from './fakes/InMemoryProtectedNotes';
+export {
+  REMOTE_CACHE_FAILURES,
+  REMOTE_DOCUMENT_FAILURES,
+  RemoteCacheError,
+  RemoteDocumentError,
+  type CachedRemoteDocument,
+  type RemoteCacheFailure,
+  type RemoteCacheSize,
+  type RemoteDocumentAnswer,
+  type RemoteDocumentFailure,
+  type RemoteDocumentRequest,
+  type RemoteDocumentsPort,
+  type RemoteDocumentText,
+  type RemoteValidators,
+} from './RemoteDocumentsPort';
+export { InMemoryRemoteDocuments } from './fakes/InMemoryRemoteDocuments';
