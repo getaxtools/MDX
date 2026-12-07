@@ -107,6 +107,14 @@
     color: var(--color-accent-text);
   }
 
+  button.primary:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+  }
+
+  button.primary:active:not(:disabled) {
+    background: var(--color-accent-pressed);
+  }
+
   button.primary[aria-disabled='true'] {
     opacity: 0.6;
   }
