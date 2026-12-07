@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
-import { FIXTURE_HOST, fixtureRequests, GUIDE_ADDRESS, WebDocumentPage } from '../../pages/WebDocumentPage';
+import {
+  FIXTURE_HOST,
+  fixtureRequests,
+  GUIDE_ADDRESS,
+  SETUP_ADDRESS,
+  WebDocumentPage,
+} from '../../pages/WebDocumentPage';
 import { DesktopApp } from '../../support/DesktopApp';
 import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
@@ -36,6 +42,21 @@ describe('opening a web document', () => {
     }
     expect(fixtureRequests(workspace.profileFolder).map((request) => request.url)).toEqual([GUIDE_ADDRESS]);
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);
+  });
+
+  it('relative markdown link: opens the linked file in a second web document tab', async () => {
+    await webDocument.openWithDialog(GUIDE_ADDRESS);
+    await mainWindow.waitForDocumentHeading('Guide');
+
+    await mainWindow.clickDocumentLink('setup');
+
+    await mainWindow.waitForDocumentHeading('Setup');
+    await webDocument.waitForWebTab('setup.md');
+    await webDocument.waitForWebTab('guide.md');
+    expect(fixtureRequests(workspace.profileFolder).map((request) => request.url)).toEqual([
+      GUIDE_ADDRESS,
+      SETUP_ADDRESS,
+    ]);
   });
 
   it('opens an address typed in the command palette', async () => {

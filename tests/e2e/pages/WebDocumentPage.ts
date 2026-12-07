@@ -10,6 +10,8 @@ const FIXTURE_REQUEST_LOG_FILE = 'fixture-requests.log';
 
 export const FIXTURE_HOST = 'fixtures.mdx.test';
 export const GUIDE_ADDRESS = `https://${FIXTURE_HOST}/docs/guide.md`;
+/** The document the guide links to with the relative link `setup.md`. */
+export const SETUP_ADDRESS = `https://${FIXTURE_HOST}/docs/setup.md`;
 export const GUIDE_FIXTURE = join(
   import.meta.dirname,
   ...['..', '..', 'fixtures', 'remote', FIXTURE_HOST, 'docs', 'guide.md'],

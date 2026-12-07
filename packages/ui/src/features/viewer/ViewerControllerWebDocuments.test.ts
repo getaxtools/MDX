@@ -107,6 +107,39 @@ async function viewerWithClosedWebEntry({ isFavourite = false } = {}) {
   };
 }
 
+/** A viewer showing one web document, with every web document its links lead to available. */
+async function viewerWithOpenGuide({ guideKey = GUIDE_KEY } = {}) {
+  const remoteDocuments = new InMemoryRemoteDocuments();
+  for (const key of [
+    guideKey,
+    OTHER_KEY,
+    'https://docs.example.org/guide/setup.md',
+    'https://github.com/owner/repo/raw/main/docs/a.md',
+  ]) {
+    remoteDocuments.answers.set(key, fetchedAnswer(key, '# Linked\n\n## Install\n'));
+  }
+  const documentFiles = new InMemoryDocumentFiles({});
+  const session = new ViewerSession({
+    documentFiles,
+    appState: new InMemoryAppState(),
+    now: () => 0,
+    remoteDocuments,
+  });
+  const links = new InMemoryDocumentLinks();
+  const controller = new ViewerController({
+    session,
+    requests: new InMemoryDocumentRequests([]),
+    renderer: createMarkdownRenderer({ window }),
+    translator: createTranslator(),
+    links,
+  });
+  let latest: ViewerSnapshot | undefined;
+  controller.subscribe((snapshot) => (latest = snapshot));
+  await controller.start();
+  await controller.execute({ kind: 'openWebAddress', address: guideKey });
+  return { controller, session, remoteDocuments, links, documentFiles, snapshot: () => latest };
+}
+
 function onlyEntryOf<Entry>(entries: readonly Entry[]): Entry {
   const [entry] = entries;
   if (entry === undefined || entries.length !== 1) throw new Error('expected exactly one entry');
@@ -137,6 +170,97 @@ describe('ViewerController web documents', () => {
     expect(resolving).not.toHaveBeenCalled();
     expect(inspecting).not.toHaveBeenCalled();
     expect(documentFiles.openedPaths).toEqual([]);
+  });
+
+  it('relative markdown link: opens the linked file in a web document tab', async () => {
+    const { controller, session, remoteDocuments, documentFiles } = await viewerWithOpenGuide();
+
+    await controller.openLink({ kind: 'document', href: 'guide/setup.md' });
+
+    expect(activeKeyOf(session)).toBe('https://docs.example.org/guide/setup.md');
+    expect(remoteDocuments.requests.at(-1)).toMatchObject({
+      address: 'https://docs.example.org/guide/setup.md',
+    });
+    expect(documentFiles.openedPaths).toEqual([]);
+  });
+
+  it('opens an absolute link to a markdown file on a known host as its raw file', async () => {
+    const { controller, session } = await viewerWithOpenGuide();
+
+    await controller.openLink({
+      kind: 'external',
+      href: 'https://github.com/owner/repo/blob/main/docs/a.md',
+    });
+
+    expect(activeKeyOf(session)).toBe('https://github.com/owner/repo/raw/main/docs/a.md');
+  });
+
+  it('link to a source file: asks before the browser opens its page', async () => {
+    const { controller, session, remoteDocuments, links, snapshot } = await viewerWithOpenGuide({
+      guideKey: HOME_README_KEY,
+    });
+    const requestCount = remoteDocuments.requests.length;
+
+    await controller.openLink({ kind: 'document', href: 'src/main.rs' });
+
+    expect(snapshot()?.externalLinkRequest).toBe('https://github.com/owner/repo/blob/HEAD/src/main.rs');
+    expect(links.openedExternalLinks).toEqual([]);
+    controller.answerExternalLink(true);
+    expect(links.openedExternalLinks).toEqual(['https://github.com/owner/repo/blob/HEAD/src/main.rs']);
+    expect(remoteDocuments.requests).toHaveLength(requestCount);
+    expect(activeKeyOf(session)).toBe(HOME_README_KEY);
+  });
+
+  it.each(['mailto:someone@example.org', 'http://example.org/page'])(
+    'asks before the browser opens %s, as in local documents',
+    async (href) => {
+      const { controller, remoteDocuments, snapshot } = await viewerWithOpenGuide();
+      const requestCount = remoteDocuments.requests.length;
+
+      await controller.openLink({ kind: 'external', href });
+
+      expect(snapshot()?.externalLinkRequest).toBe(href);
+      expect(remoteDocuments.requests).toHaveLength(requestCount);
+    },
+  );
+
+  it.each([
+    '../../../Windows/win.ini',
+    '/C:/Users/secret.md',
+    'C:/Users/secret.md',
+    'file:///C:/Users/secret.md',
+    String.raw`\\server\share\secret.md`,
+    '%2e%2e/secret.md',
+    '//127.0.0.1/secret.md',
+  ])('reaches no local file and fetches nothing local for the link %j', async (href) => {
+    const { controller, session, remoteDocuments, links, documentFiles } = await viewerWithOpenGuide();
+    const resolving = vi.spyOn(links, 'resolveDocumentLink');
+
+    await controller.openLink({ kind: 'document', href });
+
+    expect(resolving).not.toHaveBeenCalled();
+    expect(documentFiles.openedPaths).toEqual([]);
+    for (const request of remoteDocuments.requests)
+      expect(request.address).toMatch(/^https:\/\/docs\.example\.org\//);
+    expect(activeKeyOf(session)?.startsWith('https://')).toBe(true);
+  });
+
+  it('opens a linked web document at the heading its fragment names', async () => {
+    const { controller, snapshot } = await viewerWithOpenGuide();
+
+    await controller.openLink({ kind: 'document', href: 'other.md#install' });
+
+    expect(snapshot()?.linkedHeadingRequest).toMatchObject({ canonicalKey: OTHER_KEY, fragment: 'install' });
+  });
+
+  it('a link to the document itself with a fragment moves to that heading without a request', async () => {
+    const { controller, remoteDocuments, snapshot } = await viewerWithOpenGuide();
+    const requestCount = remoteDocuments.requests.length;
+
+    await controller.openLink({ kind: 'external', href: `${GUIDE_KEY}#usage` });
+
+    expect(snapshot()?.linkedHeadingRequest).toMatchObject({ canonicalKey: GUIDE_KEY, fragment: 'usage' });
+    expect(remoteDocuments.requests).toHaveLength(requestCount);
   });
 
   it('opening a recent web document shows its tab and reads no local file', async () => {

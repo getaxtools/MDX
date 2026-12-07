@@ -34,7 +34,7 @@ describe('AboutDialog', () => {
     const dialog = screen.getByRole('dialog', { name: 'About MDX' });
 
     expect(dialog.textContent).toContain(
-      'MDX connects to the internet only when you open a web address, open a web document from recent files or favourites, or refresh or fetch one again.',
+      'MDX connects to the internet only when you open a web address, follow a link to another web document, open a web document from recent files or favourites, or refresh or fetch one again.',
     );
     expect(dialog.textContent).toContain(
       'It asks only for that document and sends no cookies or sign-in details. A refresh sends back the version tag or date the site gave for its copy. The site sees your IP address, as with any request.',

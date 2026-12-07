@@ -29,6 +29,7 @@ import {
   NO_JUMP_LIST_REMOVALS,
   type SpecSearchFilter,
   canonicalWebKey,
+  resolveWebLink,
 } from '@mdx/core';
 import type { EmbedResolver, WikiLinkSuggester } from '@mdx/editor';
 import type { MessageKey, Translator } from '@mdx/i18n';
@@ -1503,15 +1504,20 @@ export class ViewerController {
   }
 
   async openLink(link: DocumentLink): Promise<void> {
-    if (link.kind === 'external') {
-      this.externalLinkRequest = link.href;
-      this.externalLinkSourceKey = this.activeDocument?.canonicalKey;
-      this.publish(this.composeSnapshot(this.snapshot.notice));
+    const activeLocation = this.dependencies.session.currentState().tabStrip.activeTab()?.location;
+    if (activeLocation && isRemoteLocation(activeLocation)) {
+      if (link.kind !== 'unresolvedNote') await this.openWebDocumentLink(activeLocation.canonicalKey, link);
       return;
     }
-    const { links, session } = this.dependencies;
-    const activeLocation = session.currentState().tabStrip.activeTab()?.location;
-    if (!activeLocation || !hasFile(activeLocation)) return;
+    if (link.kind === 'external') {
+      this.askToOpenInBrowser(link.href);
+      return;
+    }
+    if (activeLocation && hasFile(activeLocation)) await this.openLocalDocumentLink(activeLocation, link);
+  }
+
+  private async openLocalDocumentLink(activeLocation: DocumentLocation, link: DocumentLink): Promise<void> {
+    const { links } = this.dependencies;
     if (link.kind === 'unresolvedNote') {
       this.notesActions?.offerNoteFor(link.href, activeLocation);
       return;
@@ -1520,6 +1526,43 @@ export class ViewerController {
       return;
     }
     await this.openDocumentLink(activeLocation.displayPath, link.href);
+  }
+
+  private askToOpenInBrowser(address: string): void {
+    this.externalLinkRequest = address;
+    this.externalLinkSourceKey = this.activeDocument?.canonicalKey;
+    this.publish(this.composeSnapshot(this.snapshot.notice));
+  }
+
+  /**
+   * A link in a web document never reaches a local file: it opens another web document, the
+   * browser after the usual question, or a heading of the same document.
+   */
+  private async openWebDocumentLink(documentKey: string, link: DocumentLink): Promise<void> {
+    const target = resolveWebLink(documentKey, link.href);
+    if (target.kind === 'anchor') {
+      this.revealHeadingOf(documentKey, target.fragment);
+    } else if (target.kind === 'browser') {
+      this.askToOpenInBrowser(target.address);
+    } else if (target.kind === 'webDocument') {
+      await this.openLinkedWebDocument(target.key, target.fragment);
+    } else if (link.kind === 'external') {
+      // Like a link in a local document, such as `mailto:`: only the browser opens it, after the question.
+      this.askToOpenInBrowser(link.href);
+    } else {
+      this.showNotice('errors.remote.invalidAddress');
+    }
+  }
+
+  private async openLinkedWebDocument(key: string, fragment: string): Promise<void> {
+    const entry = checkWebAddress(key);
+    if (!entry.isOpenable) {
+      this.showNotice(entry.problemKey);
+      return;
+    }
+    await this.openWebTab(key, entry.fetchedAddress);
+    const opened = this.dependencies.session.currentState().tabStrip.activeTab()?.location;
+    if (opened?.canonicalKey === entry.fetchedAddress) this.revealHeadingOf(opened.canonicalKey, fragment);
   }
 
   async answerOutsideLink(shouldOpen: boolean): Promise<void> {
@@ -1560,9 +1603,13 @@ export class ViewerController {
   private revealLinkedHeading(href: string): void {
     const fragment = href.split('#')[1];
     const opened = this.dependencies.session.currentState().tabStrip.activeTab()?.location;
-    if (!fragment || !opened) return;
+    if (fragment && opened) this.revealHeadingOf(opened.canonicalKey, fragment);
+  }
+
+  private revealHeadingOf(canonicalKey: string, fragment: string): void {
+    if (fragment === '') return;
     this.linkedHeadingRequest = {
-      canonicalKey: opened.canonicalKey,
+      canonicalKey,
       fragment,
       number: (this.linkedHeadingRequest?.number ?? 0) + 1,
     };

@@ -116,7 +116,7 @@
   "about.copyright": "Copyright © {year} getaxtools",
   "about.license": "Licensed under the MIT License or the Apache License 2.0, at your option.",
   "about.privacy": "MDX doesn't collect or send any data about you.",
-  "about.networkUse": "MDX connects to the internet only when you open a web address, open a web document from recent files or favourites, or refresh or fetch one again. It asks only for that document and sends no cookies or sign-in details. A refresh sends back the version tag or date the site gave for its copy. The site sees your IP address, as with any request.",
+  "about.networkUse": "MDX connects to the internet only when you open a web address, follow a link to another web document, open a web document from recent files or favourites, or refresh or fetch one again. It asks only for that document and sends no cookies or sign-in details. A refresh sends back the version tag or date the site gave for its copy. The site sees your IP address, as with any request.",
   "about.webCopies": "MDX keeps copies of the web documents you open on this PC, so that open web tabs come back after a restart without the internet. Copies for open tabs are always kept; the others are removed, least recently used first, once all copies pass 100 MB. Clear All Data removes them.",
   "about.dataLocation": "Your settings, favourites, recent files and open tabs are stored only on this PC, in {path}.",
   "about.projectAddress": "New versions and the source code: {address}",
