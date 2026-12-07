@@ -222,18 +222,27 @@ impl ProtectedNotes {
 
     /// The user accepts the folder as it is: what this PC saw of it is updated.
     /// Refused unless a folder warning waits for this location, so nothing else can update the record.
+    /// A new password from a recovery unlock is added under the same hold, so no lock or unlock can
+    /// come between the acceptance and the password; when it cannot be added, both keep waiting.
     fn accept_folder(&self, place: &SectionPlace) -> Answer<()> {
-        self.with_section(place, |_| {
-            match self.awaiting().remove(&place.location_key) {
-                Some(_) => Ok(()),
-                None => Err(ProtectedCommandError::InvalidRequest),
+        let has_new_password = self.with_section(place, |section| {
+            if !self.awaiting().contains_key(&place.location_key) {
+                return Err(ProtectedCommandError::InvalidRequest);
             }
+            let pending = self
+                .pending_recovery_passwords()
+                .get(&place.location_key)
+                .cloned();
+            if let Some((new_password, parameters)) = &pending {
+                section.add_password_slot(new_password, *parameters)?;
+            }
+            self.awaiting().remove(&place.location_key);
+            self.pending_recovery_passwords()
+                .remove(&place.location_key);
+            Ok(pending.is_some())
         })?;
-        let pending = self
-            .pending_recovery_passwords()
-            .remove(&place.location_key);
-        if let Some((new_password, parameters)) = pending {
-            self.replace_password(place, &new_password, parameters)?;
+        if has_new_password {
+            self.finish_password_change(place)?;
             self.note_this_pc_device_slot(place)?;
         }
         Ok(())
@@ -243,8 +252,16 @@ impl ProtectedNotes {
         self.sections.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn is_unlocked(&self, location_key: &str) -> bool {
-        self.sections().contains_key(location_key)
+    /// Text may be copied from the section's notes only while they could be opened.
+    pub fn may_copy_from(&self, location_key: &str) -> Answer<()> {
+        let sections = self.sections();
+        if !sections.contains_key(location_key) {
+            return Err(ProtectedCommandError::Locked);
+        }
+        if self.awaiting().contains_key(location_key) {
+            return Err(ProtectedCommandError::FolderWarningPending);
+        }
+        Ok(())
     }
 
     /// The notes locations whose sections are unlocked now.
@@ -1150,7 +1167,7 @@ impl ProtectedNotes {
         let taken = self.with_accepted_section(place, |section| Ok(section.take_out(note_id)?))?;
         let written = write_plain(&root, &into, &taken.title, &taken.bytes)?;
         // Compared and removed under one hold of the section, so no save can slip in between.
-        let removal = self.with_section(place, |section| {
+        let removal = self.with_accepted_section(place, |section| {
             if section.take_out(note_id)?.bytes != taken.bytes {
                 return Err(ProtectedCommandError::ProtectedNoteChanged);
             }
@@ -2126,6 +2143,67 @@ mod tests {
         assert!(notes.unlocked_location_keys().is_empty());
         assert!(notes.awaiting().is_empty());
         assert!(notes.pending_recovery_passwords().is_empty());
+    }
+
+    #[test]
+    fn no_unlock_can_slip_in_between_accepting_a_folder_and_taking_its_new_password() {
+        let (_folder, notes, place) = start();
+        notes.set_up(&place, PASSWORD, QUICK).unwrap();
+        notes
+            .awaiting()
+            .insert(place.location_key.clone(), FolderWarning::ChangedVault);
+        let mut pending = notes.pending_recovery_passwords();
+        pending.insert(
+            place.location_key.clone(),
+            (Zeroizing::new("staple tuna lighthouse".to_owned()), QUICK),
+        );
+
+        let could_slip_in = std::thread::scope(|scope| {
+            let accepting = scope.spawn(|| notes.accept_folder(&place));
+            let deadline = Instant::now() + Duration::from_millis(500);
+            let mut could_slip_in = false;
+            while !could_slip_in && Instant::now() < deadline {
+                let is_folder_accepted = !notes.awaiting().contains_key(&place.location_key);
+                could_slip_in = is_folder_accepted && notes.sections.try_lock().is_ok();
+                std::thread::yield_now();
+            }
+            drop(pending);
+            accepting.join().unwrap().unwrap();
+            could_slip_in
+        });
+
+        assert!(!could_slip_in);
+    }
+
+    #[test]
+    fn a_new_password_that_cannot_be_added_leaves_the_folder_warning_and_the_password_waiting() {
+        let (_folder, notes, place) = start();
+        notes.set_up(&place, PASSWORD, QUICK).unwrap();
+        notes
+            .awaiting()
+            .insert(place.location_key.clone(), FolderWarning::ChangedVault);
+        let below_the_floor = KdfParameters {
+            memory_kib: 1,
+            iterations: 1,
+            parallelism: 1,
+        };
+        notes.pending_recovery_passwords().insert(
+            place.location_key.clone(),
+            (
+                Zeroizing::new("staple tuna lighthouse".to_owned()),
+                below_the_floor,
+            ),
+        );
+
+        let accepted = notes.accept_folder(&place);
+
+        assert!(accepted.is_err());
+        assert!(notes.awaiting().contains_key(&place.location_key));
+        assert!(
+            notes
+                .pending_recovery_passwords()
+                .contains_key(&place.location_key)
+        );
     }
 
     #[test]

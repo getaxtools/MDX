@@ -148,6 +148,20 @@ fn work_on_a_section_whose_folder_warning_waits_never_runs() {
 }
 
 #[test]
+fn nothing_is_copied_while_a_folder_warning_waits() {
+    let warned = section_with_a_folder_warning();
+
+    let refused = warned.notes.may_copy_from(&warned.place.location_key);
+
+    assert_eq!(refused, Err(ProtectedCommandError::FolderWarningPending));
+    warned.notes.accept_folder(&warned.place).unwrap();
+    assert_eq!(
+        warned.notes.may_copy_from(&warned.place.location_key),
+        Ok(())
+    );
+}
+
+#[test]
 fn accepting_the_folder_drops_its_warning_and_the_notes_list_again() {
     let warned = section_with_a_folder_warning();
 

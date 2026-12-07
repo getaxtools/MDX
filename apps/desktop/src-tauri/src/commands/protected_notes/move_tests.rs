@@ -483,6 +483,32 @@ fn nothing_moves_out_while_a_folder_warning_waits() {
 }
 
 #[test]
+fn a_folder_warning_that_comes_while_a_note_moves_out_keeps_the_protected_note() {
+    let (opened, note_id) = moved_in();
+
+    let moved = opened
+        .notes
+        .move_out_writing(
+            &opened.place,
+            &move_out_request(&note_id, &opened.notes_folder, true),
+            &|root, into, title, bytes| {
+                let written = write_plain_note(root, into, title, bytes);
+                opened
+                    .notes
+                    .awaiting()
+                    .insert(opened.place.location_key.clone(), FolderWarning::OlderNotes);
+                written
+            },
+        )
+        .unwrap();
+    opened.notes.accept_folder(&opened.place).unwrap();
+
+    assert!(moved.is_protected_copy_kept);
+    assert_eq!(fs::read(&moved.note.display_path).unwrap(), BYTES);
+    assert!(opened.notes.open(&opened.place, &note_id).is_ok());
+}
+
+#[test]
 fn a_plain_note_changed_before_its_delete_is_kept_and_the_move_undone() {
     let opened = opened();
     let plain = opened.notes_folder.join("Bank details.md");

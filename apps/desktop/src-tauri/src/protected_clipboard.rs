@@ -54,7 +54,7 @@ struct SectionCopy<Copy> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CopyRefused {
-    SectionLocked,
+    Section(ProtectedCommandError),
     TooLarge,
     ClipboardUnavailable,
 }
@@ -73,22 +73,20 @@ impl<C: PrivateClipboard> ProtectedClipboard<C> {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Copies text from the section's notes while it is unlocked. The check and the copy happen
-    /// under one guard that clearing takes as well, so a lock in between cannot leave the copy
-    /// behind.
+    /// Copies text from the section's notes while the section allows it. The check and the copy
+    /// happen under one guard that clearing takes as well, so a lock in between cannot leave the
+    /// copy behind.
     pub fn copy(
         &self,
         location_key: &str,
         text: &str,
-        is_unlocked: impl FnOnce(&str) -> bool,
+        may_copy_from: impl FnOnce(&str) -> Result<(), ProtectedCommandError>,
     ) -> Result<(), CopyRefused> {
         if text.len() > MAX_PROTECTED_COPY_BYTES {
             return Err(CopyRefused::TooLarge);
         }
         let mut last_copy = self.last_copy();
-        if !is_unlocked(location_key) {
-            return Err(CopyRefused::SectionLocked);
-        }
+        may_copy_from(location_key).map_err(CopyRefused::Section)?;
         let copy = self
             .clipboard
             .copy_outside_history(text)
@@ -125,7 +123,8 @@ pub fn clear_clipboard_after_lock(app: &AppHandle, locked_location_keys: &[Strin
     }
 }
 
-/// Copies text from a note of the protected section this window shows, refused while it is locked.
+/// Copies text from a note of the protected section this window shows, refused while it is locked
+/// or its folder warning waits.
 #[tauri::command]
 pub async fn protected_copy_text(
     location: String,
@@ -137,9 +136,9 @@ pub async fn protected_copy_text(
     let clipboard = Arc::clone(&window.state::<Arc<ProtectedClipboard<SystemClipboard>>>());
     run_blocking(move || {
         clipboard
-            .copy(&location_key, &text, |key| notes.is_unlocked(key))
+            .copy(&location_key, &text, |key| notes.may_copy_from(key))
             .map_err(|refused| match refused {
-                CopyRefused::SectionLocked => ProtectedCommandError::Locked,
+                CopyRefused::Section(refusal) => refusal,
                 CopyRefused::TooLarge => ProtectedCommandError::TooLarge,
                 CopyRefused::ClipboardUnavailable => ProtectedCommandError::Unavailable,
             })
@@ -199,12 +198,16 @@ mod tests {
         }
     }
 
-    fn unlocked(_location_key: &str) -> bool {
-        true
+    fn unlocked(_location_key: &str) -> Result<(), ProtectedCommandError> {
+        Ok(())
     }
 
-    fn locked(_location_key: &str) -> bool {
-        false
+    fn locked(_location_key: &str) -> Result<(), ProtectedCommandError> {
+        Err(ProtectedCommandError::Locked)
+    }
+
+    fn waiting_for_a_folder_warning(_location_key: &str) -> Result<(), ProtectedCommandError> {
+        Err(ProtectedCommandError::FolderWarningPending)
     }
 
     #[test]
@@ -259,7 +262,26 @@ mod tests {
 
         let copied = clipboard.copy(JOURNAL, "PIN 4821", locked);
 
-        assert_eq!(copied, Err(CopyRefused::SectionLocked));
+        assert_eq!(
+            copied,
+            Err(CopyRefused::Section(ProtectedCommandError::Locked))
+        );
+        assert_eq!(clipboard.clipboard.text().as_deref(), Some("shopping list"));
+    }
+
+    #[test]
+    fn nothing_is_copied_while_the_sections_folder_warning_waits() {
+        let clipboard = ProtectedClipboard::new(FakeClipboard::default());
+        clipboard.clipboard.copy_as_another_program("shopping list");
+
+        let copied = clipboard.copy(JOURNAL, "PIN 4821", waiting_for_a_folder_warning);
+
+        assert_eq!(
+            copied,
+            Err(CopyRefused::Section(
+                ProtectedCommandError::FolderWarningPending
+            ))
+        );
         assert_eq!(clipboard.clipboard.text().as_deref(), Some("shopping list"));
     }
 
