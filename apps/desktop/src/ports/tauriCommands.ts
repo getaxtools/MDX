@@ -239,9 +239,15 @@ export const tauriCommands = {
   exportDocument: (contents: string, suggestedFileName: string, format: ExportFormat) =>
     invoke<string | null>('export_document', { contents, suggestedFileName, format }),
   // Built field by field: the command refuses a request with a field it does not know.
-  fetchRemoteDocument: ({ requestId, address, etag, lastModified }: RemoteDocumentRequest) =>
+  fetchRemoteDocument: ({ requestId, address, etag, lastModified, openTabKeys }: RemoteDocumentRequest) =>
     invoke<RemoteDocumentAnswer>('fetch_remote_document', {
-      request: { requestId, address, etag: etag ?? null, lastModified: lastModified ?? null },
+      request: {
+        requestId,
+        address,
+        etag: etag ?? null,
+        lastModified: lastModified ?? null,
+        openTabKeys,
+      },
     }),
   cancelRemoteRequest: (requestId: string) => invoke<null>('cancel_remote_request', { requestId }),
   openCachedRemoteDocument: (documentKey: string) =>

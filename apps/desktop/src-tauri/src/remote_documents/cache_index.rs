@@ -75,6 +75,13 @@ impl CacheIndex {
         }
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "image consent is asked for once web images are shown"
+        )
+    )]
     pub fn allow_images(&mut self, key: &str) -> bool {
         let Some(entry) = self.entries.get_mut(key) else {
             return false;

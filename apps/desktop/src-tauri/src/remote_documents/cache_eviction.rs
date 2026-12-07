@@ -2,6 +2,13 @@ use super::cache_index::CacheEntry;
 
 const BYTES_PER_MEGABYTE: u64 = 1024 * 1024;
 pub const DEFAULT_CACHE_LIMIT_MEGABYTES: u32 = 100;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the limit is set in the privacy settings, added later"
+    )
+)]
 pub const MAX_CACHE_LIMIT_MEGABYTES: u32 = 1000;
 /// Many tiny copies would make the index slow to read long before they fill the limit; this many
 /// entries with the longest fields still make an index the cache reads back.
@@ -14,6 +21,13 @@ pub struct CacheLimit {
 }
 
 impl CacheLimit {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the limit is set in the privacy settings, added later"
+        )
+    )]
     pub fn from_megabytes(megabytes: u32) -> Option<Self> {
         (megabytes <= MAX_CACHE_LIMIT_MEGABYTES).then_some(Self { megabytes })
     }

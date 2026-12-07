@@ -14,6 +14,7 @@ pub use window_labels::{
 
 use crate::commands::app_windows::StartupWorkspaceNotice;
 use crate::commands::live_reload::stop_watching_for;
+use crate::commands::remote_documents::OfflineCopies;
 use crate::notes_index::NotesIndexes;
 use crate::open_requests::MAIN_WINDOW_LABEL;
 use crate::storage::{AppValueKey, JsonText, WindowId, WorkspaceDatabase, WorkspaceId};
@@ -180,6 +181,10 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
         WindowEvent::Destroyed => {
             stop_watching_for(window);
             window.state::<Arc<NotesIndexes>>().hide(window.label());
+            window
+                .state::<OfflineCopies>()
+                .open_tabs
+                .forget_window(window.label());
             if windows.closed(window.label()) {
                 let database = window.state::<WorkspaceDatabase>();
                 forget_window_sessions(&database, window.label());

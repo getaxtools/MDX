@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{State, WebviewWindow};
 
+use crate::commands::remote_documents::OfflineCopies;
 use crate::documents::{LineEnding, detect_line_ending};
-use crate::remote_documents::{CacheSize, RemoteCache, RemoteCacheError, StoredCopy};
+use crate::remote_documents::{
+    CacheSize, RemoteCache, RemoteCacheError, StoredCopy, is_canonical_web_key,
+};
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,10 +28,10 @@ pub struct CachedRemoteDocument {
 #[tauri::command]
 pub async fn open_cached_remote_document(
     document_key: String,
-    cache: State<'_, Arc<RemoteCache>>,
+    window: WebviewWindow,
+    offline: State<'_, OfflineCopies>,
 ) -> Result<CachedRemoteDocument, RemoteCacheError> {
-    let cache = Arc::clone(&cache);
-    in_background(move || open_cached_copy(&cache, &document_key)).await
+    open_for_window(&offline, window.label(), document_key).await
 }
 
 /// How much the offline copies of web documents take.
@@ -47,6 +50,21 @@ pub async fn clear_remote_cache(
 ) -> Result<usize, RemoteCacheError> {
     let cache = Arc::clone(&cache);
     in_background(move || cache.clear()).await
+}
+
+/// The tab joins the window's open tabs before the read waits, so a later fetch never pushes its
+/// copy out and a window closed meanwhile stays forgotten.
+async fn open_for_window(
+    offline: &OfflineCopies,
+    window: &str,
+    document_key: String,
+) -> Result<CachedRemoteDocument, RemoteCacheError> {
+    if !is_canonical_web_key(&document_key) {
+        return Err(RemoteCacheError::InvalidRequest);
+    }
+    offline.open_tabs.add(window, &document_key);
+    let cache = Arc::clone(&offline.cache);
+    in_background(move || open_cached_copy(&cache, &document_key)).await
 }
 
 fn open_cached_copy(
@@ -88,7 +106,7 @@ mod tests {
     use super::*;
     use crate::remote_documents::{
         CacheLimit, CacheRules, CopyToStore, DocumentRequest, FetchOutcome, FixtureFetcher,
-        RemoteRequests, UrlPolicy, Validators,
+        OpenWebTabs, RemoteRequests, UrlPolicy, Validators,
     };
 
     const GUIDE_KEY: &str = "https://fixtures.mdx.test/docs/guide.md";
@@ -110,6 +128,7 @@ mod tests {
             key: GUIDE_KEY,
             document: &document,
             fetched_at_ms: 1_796_119_200_000,
+            clear_count_at_fetch: 0,
         };
         let rules = CacheRules {
             limit: CacheLimit::default(),
@@ -175,6 +194,58 @@ mod tests {
             assert_eq!(result, Err(RemoteCacheError::InvalidRequest), "{key:?}");
         }
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    }
+
+    fn offline_in(folder: &tempfile::TempDir) -> OfflineCopies {
+        OfflineCopies {
+            cache: Arc::new(RemoteCache::new(folder.path())),
+            open_tabs: OpenWebTabs::default(),
+        }
+    }
+
+    #[test]
+    fn a_tab_opened_from_its_copy_joins_the_window_s_open_tabs() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        fetch_and_store(&offline.cache);
+
+        tauri::async_runtime::block_on(open_for_window(&offline, "main", GUIDE_KEY.to_owned()))
+            .unwrap();
+
+        assert_eq!(
+            offline.open_tabs.open_anywhere(),
+            HashSet::from([GUIDE_KEY.to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_tab_whose_copy_is_not_stored_still_joins_the_window_s_open_tabs() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+
+        let failure =
+            tauri::async_runtime::block_on(open_for_window(&offline, "main", GUIDE_KEY.to_owned()));
+
+        assert_eq!(failure, Err(RemoteCacheError::NotStored));
+        assert_eq!(
+            offline.open_tabs.open_anywhere(),
+            HashSet::from([GUIDE_KEY.to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_key_that_is_not_a_web_document_adds_no_open_tab() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+
+        let failure = tauri::async_runtime::block_on(open_for_window(
+            &offline,
+            "main",
+            "https://fixtures.mdx.test/docs/guide.md#part".to_owned(),
+        ));
+
+        assert_eq!(failure, Err(RemoteCacheError::InvalidRequest));
+        assert_eq!(offline.open_tabs.open_anywhere(), HashSet::new());
     }
 
     #[test]

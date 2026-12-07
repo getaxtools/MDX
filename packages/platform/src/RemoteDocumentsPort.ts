@@ -60,7 +60,16 @@ export interface RemoteValidators {
 export interface RemoteDocumentRequest extends RemoteValidators {
   /** Chosen by the caller, to cancel the request while it runs: up to 64 of `A-Z a-z 0-9 - _`. */
   readonly requestId: string;
+  /**
+   * A fetched document is kept offline under the web key of this address, so `openCachedCopy` finds
+   * it later only when given that key.
+   */
   readonly address: string;
+  /**
+   * The keys of the web tabs open in the window, whose offline copies a new copy may not push out.
+   * List the most important tabs first: only the first 200 are protected, the rest are ignored.
+   */
+  readonly openTabKeys: readonly string[];
 }
 
 export interface RemoteDocumentText extends RemoteValidators {
@@ -75,7 +84,7 @@ export interface RemoteDocumentText extends RemoteValidators {
 
 /** `notModified` answers only a request that carried validators. */
 export type RemoteDocumentAnswer =
-  | (RemoteDocumentText & { readonly outcome: 'fetched' })
+  | (RemoteDocumentText & { readonly outcome: 'fetched'; readonly fetchedAtMs: number })
   | (RemoteValidators & { readonly outcome: 'notModified' });
 
 export interface CachedRemoteDocument extends RemoteDocumentText {
@@ -89,7 +98,7 @@ export interface RemoteCacheSize {
 }
 
 export interface RemoteDocumentsPort {
-  /** Asks the web for a document; rejects with a `RemoteDocumentError`. */
+  /** Asks the web for a document and keeps an offline copy of a fetched one; rejects with a `RemoteDocumentError`. */
   fetch(request: RemoteDocumentRequest): Promise<RemoteDocumentAnswer>;
   /** Stops a running fetch, which then fails as `cancelled`; an id that is not running is ignored. Rejects with a `RemoteDocumentError`. */
   cancel(requestId: string): Promise<void>;

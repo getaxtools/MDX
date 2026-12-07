@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use serde::Serialize;
@@ -41,6 +42,9 @@ pub struct CopyToStore<'a> {
     pub key: &'a str,
     pub document: &'a FetchedDocument,
     pub fetched_at_ms: u64,
+    /// `RemoteCache::clear_count` before the fetch began, so a copy fetched across a clear is
+    /// never kept.
+    pub clear_count_at_fetch: u64,
 }
 
 /// What a new copy may push out: the cache stays within its limit, but never by removing the copy
@@ -55,6 +59,8 @@ pub enum StoreOutcome {
     Stored,
     /// The copy is larger than the cache may hold, so none is kept for its key.
     NotStored,
+    /// The offline copies were cleared while the document was fetched.
+    ClearedDuringFetch,
 }
 
 /// An offline copy as it reads back: the same text the fetch showed, and what was known of it.
@@ -80,6 +86,8 @@ pub struct RemoteCache {
     folder: PathBuf,
     /// Read on first use, so starting the app reads nothing from the cache.
     index: Mutex<Option<CacheIndex>>,
+    /// Changed only while the index is locked, so a store sees every clear that came before it.
+    clears: AtomicU64,
 }
 
 impl RemoteCache {
@@ -87,7 +95,12 @@ impl RemoteCache {
         Self {
             folder: folder.to_path_buf(),
             index: Mutex::new(None),
+            clears: AtomicU64::new(0),
         }
+    }
+
+    pub fn clear_count(&self) -> u64 {
+        self.clears.load(Ordering::SeqCst)
     }
 
     /// Keeps a fetched copy, then removes the least recently used copies of closed documents until
@@ -112,6 +125,9 @@ impl RemoteCache {
             return Err(RemoteCacheError::InvalidRequest);
         }
         self.with_index(|folder, index| {
+            if self.clear_count() != copy.clear_count_at_fetch {
+                return Ok(StoreOutcome::ClearedDuringFetch);
+            }
             let mut unlisted = Vec::new();
             if fits {
                 write_copy(folder, copy.key, &document.bytes)?;
@@ -163,6 +179,13 @@ impl RemoteCache {
     }
 
     /// Records that the user allowed web images in this document, kept with its copy.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "image consent is asked for once web images are shown"
+        )
+    )]
     pub fn allow_images(&self, key: &str) -> Result<(), RemoteCacheError> {
         if !is_canonical_web_key(key) {
             return Err(RemoteCacheError::InvalidRequest);
@@ -187,6 +210,7 @@ impl RemoteCache {
     /// Removes every copy, the index and a set-aside index; returns how many copies were removed.
     pub fn clear(&self) -> Result<usize, RemoteCacheError> {
         let mut index = self.index.lock().unwrap_or_else(PoisonError::into_inner);
+        self.clears.fetch_add(1, Ordering::SeqCst);
         let removed = remove_cache_files(&self.folder);
         // The index file is removed even when a copy is not, so a copy left behind is unlisted and
         // removed the next time the cache is read.
@@ -299,6 +323,7 @@ mod tests {
                     key,
                     document,
                     fetched_at_ms: FETCHED_AT_MS,
+                    clear_count_at_fetch: cache.clear_count(),
                 },
                 rules,
             )
@@ -498,6 +523,7 @@ mod tests {
                     key,
                     document: &document,
                     fetched_at_ms: FETCHED_AT_MS,
+                    clear_count_at_fetch: 0,
                 },
                 &rules(100, &HashSet::new()),
             );
@@ -522,6 +548,7 @@ mod tests {
                 key: GUIDE,
                 document: &document,
                 fetched_at_ms: FETCHED_AT_MS,
+                clear_count_at_fetch: 0,
             },
             &rules(100, &HashSet::new()),
         );
@@ -793,6 +820,7 @@ Set-Cookie: a=b",
                     key: GUIDE,
                     document: &document,
                     fetched_at_ms: FETCHED_AT_MS,
+                    clear_count_at_fetch: 0,
                 },
                 &rules(100, &HashSet::new()),
             );
@@ -909,6 +937,31 @@ Set-Cookie: a=b",
     }
 
     #[test]
+    fn a_copy_fetched_before_a_clear_is_not_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        let clear_count_at_fetch = cache.clear_count();
+        cache.clear().unwrap();
+
+        let stored = cache.store(
+            &CopyToStore {
+                key: GUIDE,
+                document: &fetched(
+                    GUIDE,
+                    b"# Guide
+",
+                ),
+                fetched_at_ms: FETCHED_AT_MS,
+                clear_count_at_fetch,
+            },
+            &rules(100, &HashSet::new()),
+        );
+
+        assert_eq!(stored, Ok(StoreOutcome::ClearedDuringFetch));
+        assert_eq!(cache.open(GUIDE), Err(RemoteCacheError::NotStored));
+    }
+
+    #[test]
     fn a_corrupt_index_leaves_an_empty_cache_that_stores_again() {
         let folder = tempfile::tempdir().unwrap();
         store(
@@ -945,6 +998,7 @@ Set-Cookie: a=b",
                 key: GUIDE,
                 document: &fetched(GUIDE, b"# Guide\n"),
                 fetched_at_ms: FETCHED_AT_MS,
+                clear_count_at_fetch: 0,
             },
             &rules(100, &HashSet::new()),
         );

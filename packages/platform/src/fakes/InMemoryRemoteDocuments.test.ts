@@ -20,18 +20,22 @@ describe('InMemoryRemoteDocuments', () => {
     const remote = new InMemoryRemoteDocuments();
     remote.answers.set(ADDRESS, GUIDE);
 
-    const answer = await remote.fetch({ requestId: 'r1', address: ADDRESS, etag: '"v1"' });
+    const answer = await remote.fetch({ requestId: 'r1', address: ADDRESS, etag: '"v1"', openTabKeys: [] });
 
     expect(answer).toEqual(GUIDE);
-    expect(remote.requests).toEqual([{ requestId: 'r1', address: ADDRESS, etag: '"v1"' }]);
+    expect(remote.requests).toEqual([{ requestId: 'r1', address: ADDRESS, etag: '"v1"', openTabKeys: [] }]);
   });
 
   it('fails a fetch with the canned failure, and as not found without an answer', async () => {
     const remote = new InMemoryRemoteDocuments();
     remote.answers.set(ADDRESS, 'certificateProblem');
 
-    const canned = remote.fetch({ requestId: 'r1', address: ADDRESS });
-    const unknown = remote.fetch({ requestId: 'r2', address: 'https://example.org/none.md' });
+    const canned = remote.fetch({ requestId: 'r1', address: ADDRESS, openTabKeys: [] });
+    const unknown = remote.fetch({
+      requestId: 'r2',
+      address: 'https://example.org/none.md',
+      openTabKeys: [],
+    });
 
     await expect(canned).rejects.toEqual(new RemoteDocumentError('certificateProblem'));
     await expect(unknown).rejects.toEqual(new RemoteDocumentError('notFound'));
@@ -43,7 +47,7 @@ describe('InMemoryRemoteDocuments', () => {
     remote.answers.set(ADDRESS, GUIDE);
     remote.isHeld = true;
 
-    const fetched = remote.fetch({ requestId: 'r1', address: ADDRESS });
+    const fetched = remote.fetch({ requestId: 'r1', address: ADDRESS, openTabKeys: [] });
     remote.release();
 
     await expect(fetched).resolves.toEqual(GUIDE);
@@ -53,7 +57,7 @@ describe('InMemoryRemoteDocuments', () => {
     const remote = new InMemoryRemoteDocuments();
     remote.answers.set(ADDRESS, GUIDE);
     remote.isHeld = true;
-    const fetched = remote.fetch({ requestId: 'r1', address: ADDRESS });
+    const fetched = remote.fetch({ requestId: 'r1', address: ADDRESS, openTabKeys: [] });
 
     await remote.cancel('other');
     await remote.cancel('r1');
@@ -64,12 +68,51 @@ describe('InMemoryRemoteDocuments', () => {
   it('refuses a second fetch under the id of one that is still running', async () => {
     const remote = new InMemoryRemoteDocuments();
     remote.isHeld = true;
-    const request = { requestId: 'r1', address: 'https://example.com/a.md' };
+    const request = { requestId: 'r1', address: 'https://example.com/a.md', openTabKeys: [] };
     const first = remote.fetch(request);
 
     await expect(remote.fetch(request)).rejects.toEqual(new RemoteDocumentError('invalidRequest'));
     await remote.cancel('r1');
     await expect(first).rejects.toEqual(new RemoteDocumentError('cancelled'));
+  });
+
+  it('keeps an offline copy of a fetched document, with the image choice of the copy it replaces', async () => {
+    const remote = new InMemoryRemoteDocuments();
+    remote.answers.set(ADDRESS, { ...COPY, outcome: 'fetched', fetchedAtMs: 1_796_200_000_000 });
+    remote.copies.set(ADDRESS, { ...COPY, imagesAllowed: true });
+
+    await remote.fetch({ requestId: 'r1', address: ADDRESS, openTabKeys: [] });
+
+    await expect(remote.openCachedCopy(ADDRESS)).resolves.toStrictEqual({
+      ...COPY,
+      fetchedAtMs: 1_796_200_000_000,
+      imagesAllowed: true,
+    });
+  });
+
+  it('keeps the copy under the web key of the address, which an http address does not have', async () => {
+    const remote = new InMemoryRemoteDocuments();
+    const fetched = { ...COPY, outcome: 'fetched' as const, fetchedAtMs: 1_796_200_000_000 };
+    remote.answers.set('https://Example.ORG:443/docs/guide.md#install', fetched);
+    remote.answers.set('http://example.org/plain.md', fetched);
+
+    await remote.fetch({
+      requestId: 'r1',
+      address: 'https://Example.ORG:443/docs/guide.md#install',
+      openTabKeys: [],
+    });
+    await remote.fetch({ requestId: 'r2', address: 'http://example.org/plain.md', openTabKeys: [] });
+
+    expect([...remote.copies.keys()]).toStrictEqual(['https://example.org/docs/guide.md']);
+  });
+
+  it('keeps no copy for a document that did not change', async () => {
+    const remote = new InMemoryRemoteDocuments();
+    remote.answers.set(ADDRESS, GUIDE);
+
+    await remote.fetch({ requestId: 'r1', address: ADDRESS, etag: '"v1"', openTabKeys: [] });
+
+    await expect(remote.openCachedCopy(ADDRESS)).rejects.toEqual(new RemoteCacheError('notStored'));
   });
 
   it('opens, measures and clears its offline copies without a request', async () => {

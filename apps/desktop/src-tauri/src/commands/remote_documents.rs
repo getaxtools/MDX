@@ -1,12 +1,15 @@
+use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{State, WebviewWindow};
 
 use crate::documents::{LineEnding, detect_line_ending};
 use crate::remote_documents::{
-    DocumentRequest, FetchOutcome, RemoteError, RemoteFetcher, RemoteRequests, Validators,
-    is_sendable_validator,
+    CacheLimit, CacheRules, CopyToStore, DocumentRequest, FetchOutcome, FetchedDocument,
+    MAX_OPEN_WEB_TABS, OpenWebTabs, RemoteCache, RemoteError, RemoteFetcher, RemoteRequests,
+    Validators, canonical_web_key, is_canonical_web_key, is_sendable_validator,
 };
 
 const MAX_REQUEST_ID_LENGTH: usize = 64;
@@ -22,6 +25,9 @@ pub struct RemoteDocumentRequest {
     etag: Option<String>,
     #[serde(default)]
     last_modified: Option<String>,
+    /// The keys of the web tabs open in the window, whose offline copies a new copy may not push out.
+    #[serde(default)]
+    open_tab_keys: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -37,6 +43,7 @@ pub enum RemoteDocumentAnswer {
         line_ending: LineEnding,
         etag: Option<String>,
         last_modified: Option<String>,
+        fetched_at_ms: u64,
     },
     #[serde(rename_all = "camelCase")]
     NotModified {
@@ -45,15 +52,31 @@ pub enum RemoteDocumentAnswer {
     },
 }
 
-/// Fetches a web document; only `https` addresses on public hosts, with every limit applied in Rust.
+/// Where fetched documents are kept for reading offline, and the tabs whose copies must stay.
+pub struct OfflineCopies {
+    pub cache: Arc<RemoteCache>,
+    pub open_tabs: OpenWebTabs,
+}
+
+/// A fetched document to keep under the key of the address the window asked for.
+struct FetchedCopy {
+    key: String,
+    document: FetchedDocument,
+    fetched_at_ms: u64,
+    clear_count_at_fetch: u64,
+}
+
+/// Fetches a web document and keeps an offline copy of it; only `https` addresses on public hosts,
+/// with every limit applied in Rust.
 #[tauri::command]
 pub async fn fetch_remote_document(
     request: RemoteDocumentRequest,
     window: WebviewWindow,
     requests: State<'_, Arc<RemoteRequests>>,
+    offline: State<'_, OfflineCopies>,
 ) -> Result<RemoteDocumentAnswer, RemoteError> {
     let requests = Arc::clone(&requests);
-    fetch_for_window(&requests, window.label(), request).await
+    fetch_for_window(&requests, &offline, window.label(), request).await
 }
 
 /// Stops a running fetch of this window at once; an id that is not running is ignored.
@@ -69,10 +92,12 @@ pub fn cancel_remote_request(
 
 async fn fetch_for_window<F: RemoteFetcher>(
     requests: &RemoteRequests<F>,
+    offline: &OfflineCopies,
     window: &str,
     request: RemoteDocumentRequest,
 ) -> Result<RemoteDocumentAnswer, RemoteError> {
     let request_id = validated_request_id(&request.request_id)?.to_owned();
+    let open_tab_keys = validated_open_tab_keys(request.open_tab_keys)?;
     let document_request = DocumentRequest {
         address: request.address,
         validators: Validators {
@@ -80,10 +105,93 @@ async fn fetch_for_window<F: RemoteFetcher>(
             last_modified: validated_validator(request.last_modified)?,
         },
     };
+    let key = canonical_web_key(&document_request.address);
+    report_open_tabs(&offline.open_tabs, window, open_tab_keys, key.as_deref());
+    let clear_count_at_fetch = offline.cache.clear_count();
     let outcome = requests
         .fetch(window, &request_id, &document_request)
         .await?;
-    Ok(answer_of(outcome))
+    let mut document = match outcome {
+        FetchOutcome::Fetched(document) => document,
+        FetchOutcome::NotModified(validators) => {
+            return Ok(RemoteDocumentAnswer::NotModified {
+                etag: validators.etag,
+                last_modified: validators.last_modified,
+            });
+        }
+    };
+    let fetched_at_ms = now_ms();
+    // The copy is kept from the received bytes, so the text goes to the answer without a copy.
+    let text = std::mem::take(&mut document.decoded.text);
+    let answer = fetched_answer(&document, text, fetched_at_ms);
+    if let Some(key) = key {
+        let copy = FetchedCopy {
+            key,
+            document,
+            fetched_at_ms,
+            clear_count_at_fetch,
+        };
+        let open_anywhere = offline.open_tabs.open_anywhere();
+        keep_offline_copy(Arc::clone(&offline.cache), copy, open_anywhere).await;
+    }
+    Ok(answer)
+}
+
+/// Reported before the fetch waits, so a slower earlier fetch never brings back an older list,
+/// and a window closed meanwhile stays forgotten. The requested document comes first, then the
+/// window's tabs in their order, up to the limit.
+fn report_open_tabs(
+    open_tabs: &OpenWebTabs,
+    window: &str,
+    keys: Vec<String>,
+    requested_key: Option<&str>,
+) {
+    let mut kept: HashSet<String> = requested_key.map(str::to_owned).into_iter().collect();
+    for key in keys {
+        if kept.len() == MAX_OPEN_WEB_TABS {
+            break;
+        }
+        kept.insert(key);
+    }
+    open_tabs.report(window, kept);
+}
+
+/// A copy that cannot be kept leaves the document shown, only not available offline.
+async fn keep_offline_copy(
+    cache: Arc<RemoteCache>,
+    copy: FetchedCopy,
+    open_tab_keys: HashSet<String>,
+) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let to_store = CopyToStore {
+            key: &copy.key,
+            document: &copy.document,
+            fetched_at_ms: copy.fetched_at_ms,
+            clear_count_at_fetch: copy.clear_count_at_fetch,
+        };
+        let rules = CacheRules {
+            limit: CacheLimit::default(),
+            open_tab_keys: &open_tab_keys,
+        };
+        cache.store(&to_store, &rules)
+    })
+    .await;
+}
+
+/// Only the first keys up to the limit are taken, so a window with more tabs still fetches.
+fn validated_open_tab_keys(mut keys: Vec<String>) -> Result<Vec<String>, RemoteError> {
+    keys.truncate(MAX_OPEN_WEB_TABS);
+    keys.iter()
+        .all(|key| is_canonical_web_key(key))
+        .then_some(keys)
+        .ok_or(RemoteError::InvalidRequest)
+}
+
+fn now_ms() -> u64 {
+    let since_epoch = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX)
 }
 
 fn validated_request_id(request_id: &str) -> Result<&str, RemoteError> {
@@ -109,34 +217,124 @@ fn validated_validator(value: Option<String>) -> Result<Option<String>, RemoteEr
     }
 }
 
-fn answer_of(outcome: FetchOutcome) -> RemoteDocumentAnswer {
-    match outcome {
-        FetchOutcome::Fetched(document) => RemoteDocumentAnswer::Fetched {
-            final_address: document.final_address,
-            line_ending: detect_line_ending(&document.decoded.text),
-            text: document.decoded.text,
-            encoding: document.decoded.encoding,
-            has_byte_order_mark: document.decoded.has_byte_order_mark,
-            has_decoding_errors: document.decoded.has_decoding_errors,
-            etag: document.validators.etag,
-            last_modified: document.validators.last_modified,
-        },
-        FetchOutcome::NotModified(validators) => RemoteDocumentAnswer::NotModified {
-            etag: validators.etag,
-            last_modified: validators.last_modified,
-        },
+fn fetched_answer(
+    document: &FetchedDocument,
+    text: String,
+    fetched_at_ms: u64,
+) -> RemoteDocumentAnswer {
+    RemoteDocumentAnswer::Fetched {
+        final_address: document.final_address.clone(),
+        line_ending: detect_line_ending(&text),
+        text,
+        encoding: document.decoded.encoding,
+        has_byte_order_mark: document.decoded.has_byte_order_mark,
+        has_decoding_errors: document.decoded.has_decoding_errors,
+        etag: document.validators.etag.clone(),
+        last_modified: document.validators.last_modified.clone(),
+        fetched_at_ms,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::net::IpAddr;
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Receiver, Sender, channel};
+
     use serde_json::json;
 
     use super::*;
-    use crate::remote_documents::{FixtureFetcher, MAX_VALIDATOR_LENGTH, UrlPolicy};
+    use crate::remote_documents::{
+        BoxFuture, ExchangeRequest, ExchangeResponse, FixtureFetcher, LookupFailed,
+        MAX_VALIDATOR_LENGTH, RemoteCacheError, TransportFailure, UrlPolicy,
+    };
+
+    const GUIDE_KEY: &str = "https://fixtures.mdx.test/docs/guide.md";
+    const README_KEY: &str = "https://fixtures.mdx.test/README.md";
+
+    /// Serves the fixtures, but holds the exchange for the guide until the test releases it.
+    struct HeldFetcher {
+        fixtures: FixtureFetcher,
+        arrived: Mutex<Sender<()>>,
+        release: Mutex<Receiver<()>>,
+    }
+
+    struct Hold {
+        arrived: Receiver<()>,
+        release: Sender<()>,
+    }
+
+    fn held_requests() -> (RemoteRequests<HeldFetcher>, Hold) {
+        let (arrived_sender, arrived) = channel();
+        let (release, release_receiver) = channel();
+        let fetcher = HeldFetcher {
+            fixtures: FixtureFetcher::for_ui_tests(),
+            arrived: Mutex::new(arrived_sender),
+            release: Mutex::new(release_receiver),
+        };
+        let requests = RemoteRequests::new(fetcher, UrlPolicy::default());
+        (requests, Hold { arrived, release })
+    }
+
+    impl RemoteFetcher for HeldFetcher {
+        fn look_up<'a>(
+            &'a self,
+            host: &'a str,
+        ) -> BoxFuture<'a, Result<Vec<IpAddr>, LookupFailed>> {
+            self.fixtures.look_up(host)
+        }
+
+        fn exchange<'a>(
+            &'a self,
+            request: &'a ExchangeRequest,
+        ) -> BoxFuture<'a, Result<ExchangeResponse, TransportFailure>> {
+            if request.address.url() == GUIDE_KEY {
+                self.arrived.lock().unwrap().send(()).unwrap();
+                self.release.lock().unwrap().recv().unwrap();
+            }
+            self.fixtures.exchange(request)
+        }
+    }
+
+    /// Fetches the guide in the window, runs `while_held` once the guide's exchange has begun, then
+    /// lets the guide answer.
+    fn with_held_guide<T>(
+        (requests, hold): &(RemoteRequests<HeldFetcher>, Hold),
+        offline: &OfflineCopies,
+        (window, open_tab_keys): (&str, &[&str]),
+        while_held: impl FnOnce() -> T,
+    ) -> (Result<RemoteDocumentAnswer, RemoteError>, T) {
+        let request =
+            json!({ "requestId": "held", "address": GUIDE_KEY, "openTabKeys": open_tab_keys });
+        std::thread::scope(|scope| {
+            let held = scope.spawn(|| {
+                tauri::async_runtime::block_on(fetch_for_window(
+                    requests,
+                    offline,
+                    window,
+                    request_from(request),
+                ))
+            });
+            hold.arrived.recv().unwrap();
+            let observed = while_held();
+            hold.release.send(()).unwrap();
+            (held.join().unwrap(), observed)
+        })
+    }
+
+    fn keys(keys: &[&str]) -> HashSet<String> {
+        keys.iter().map(|&key| key.to_owned()).collect()
+    }
 
     fn requests() -> RemoteRequests<FixtureFetcher> {
         RemoteRequests::new(FixtureFetcher::for_ui_tests(), UrlPolicy::default())
+    }
+
+    fn offline_in(folder: &tempfile::TempDir) -> OfflineCopies {
+        OfflineCopies {
+            cache: Arc::new(RemoteCache::new(folder.path())),
+            open_tabs: OpenWebTabs::default(),
+        }
     }
 
     fn request_from(value: serde_json::Value) -> RemoteDocumentRequest {
@@ -147,7 +345,257 @@ mod tests {
         requests: &RemoteRequests<FixtureFetcher>,
         value: serde_json::Value,
     ) -> Result<RemoteDocumentAnswer, RemoteError> {
-        tauri::async_runtime::block_on(fetch_for_window(requests, "main", request_from(value)))
+        let folder = tempfile::tempdir().unwrap();
+        answer_keeping(requests, &offline_in(&folder), value)
+    }
+
+    fn answer_keeping(
+        requests: &RemoteRequests<FixtureFetcher>,
+        offline: &OfflineCopies,
+        value: serde_json::Value,
+    ) -> Result<RemoteDocumentAnswer, RemoteError> {
+        tauri::async_runtime::block_on(fetch_for_window(
+            requests,
+            offline,
+            "main",
+            request_from(value),
+        ))
+    }
+
+    #[test]
+    fn a_fresh_fetch_keeps_an_offline_copy_that_opens_without_a_request() {
+        let folder = tempfile::tempdir().unwrap();
+        let requests = requests();
+        let fetched = answer_keeping(
+            &requests,
+            &offline_in(&folder),
+            json!({ "requestId": "r1", "address": GUIDE_KEY }),
+        )
+        .unwrap();
+        let requests_before = requests.fetcher().requests().len();
+
+        let copy = RemoteCache::new(folder.path()).open(GUIDE_KEY).unwrap();
+
+        let fetched = serde_json::to_value(&fetched).unwrap();
+        assert_eq!(requests.fetcher().requests().len(), requests_before);
+        assert_eq!(fetched["text"], copy.decoded.text);
+        assert_eq!(fetched["fetchedAtMs"], copy.fetched_at_ms);
+        assert_eq!(copy.validators.etag.as_deref(), Some("\"guide-v1\""));
+    }
+
+    #[test]
+    fn a_fresh_fetch_answers_when_it_was_fetched() {
+        let before = now_ms();
+
+        let fetched = answer(
+            &requests(),
+            json!({ "requestId": "r1", "address": GUIDE_KEY }),
+        )
+        .unwrap();
+
+        let fetched_at_ms = serde_json::to_value(&fetched).unwrap()["fetchedAtMs"]
+            .as_u64()
+            .unwrap();
+        assert!((before..=now_ms()).contains(&fetched_at_ms));
+    }
+
+    #[test]
+    fn a_redirected_document_is_kept_under_the_address_the_window_asked_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let moved = "https://fixtures.mdx.test/moved.md";
+
+        answer_keeping(
+            &requests(),
+            &offline_in(&folder),
+            json!({ "requestId": "r1", "address": moved }),
+        )
+        .unwrap();
+
+        let copy = RemoteCache::new(folder.path()).open(moved).unwrap();
+        assert_eq!(copy.final_address, GUIDE_KEY);
+    }
+
+    #[test]
+    fn a_refresh_with_no_changes_keeps_no_copy() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+
+        answer_keeping(
+            &requests(),
+            &offline,
+            json!({ "requestId": "r1", "address": GUIDE_KEY, "etag": "\"guide-v1\"" }),
+        )
+        .unwrap();
+
+        assert_eq!(offline.cache.size().unwrap().copies, 0);
+    }
+
+    #[test]
+    fn the_window_s_open_web_tabs_are_kept_when_a_copy_is_stored() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        let open_tab = "https://example.org/open.md";
+
+        answer_keeping(
+            &requests(),
+            &offline,
+            json!({ "requestId": "r1", "address": GUIDE_KEY, "openTabKeys": [open_tab] }),
+        )
+        .unwrap();
+
+        assert_eq!(
+            offline.open_tabs.open_anywhere(),
+            keys(&[open_tab, GUIDE_KEY])
+        );
+    }
+
+    #[test]
+    fn the_window_s_open_tabs_are_reported_before_the_fetch_waits() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        let open_tab = "https://example.org/open.md";
+
+        let (_, while_held) =
+            with_held_guide(&held_requests(), &offline, ("main", &[open_tab]), || {
+                offline.open_tabs.open_anywhere()
+            });
+
+        assert_eq!(while_held, keys(&[open_tab, GUIDE_KEY]));
+    }
+
+    #[test]
+    fn a_window_closed_while_its_fetch_waits_stays_forgotten() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+
+        let (fetched, ()) = with_held_guide(
+            &held_requests(),
+            &offline,
+            ("second", &["https://example.org/open.md"]),
+            || offline.open_tabs.forget_window("second"),
+        );
+
+        assert!(fetched.is_ok());
+        assert_eq!(offline.open_tabs.open_anywhere(), HashSet::new());
+    }
+
+    #[test]
+    fn a_slower_earlier_fetch_never_brings_back_an_older_list_of_tabs() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        let requests = held_requests();
+        let newer_tab = "https://example.org/newer.md";
+
+        let (older, ()) = with_held_guide(
+            &requests,
+            &offline,
+            ("main", &["https://example.org/older.md"]),
+            || {
+                let newer =
+                    json!({ "requestId": "r2", "address": README_KEY, "openTabKeys": [newer_tab] });
+                tauri::async_runtime::block_on(fetch_for_window(
+                    &requests.0,
+                    &offline,
+                    "main",
+                    request_from(newer),
+                ))
+                .unwrap();
+            },
+        );
+
+        older.unwrap();
+        assert_eq!(
+            offline.open_tabs.open_anywhere(),
+            keys(&[newer_tab, README_KEY])
+        );
+    }
+
+    #[test]
+    fn clearing_the_offline_copies_while_a_fetch_waits_keeps_no_copy_of_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+
+        let (fetched, ()) = with_held_guide(&held_requests(), &offline, ("main", &[]), || {
+            offline.cache.clear().unwrap();
+        });
+
+        assert!(matches!(fetched, Ok(RemoteDocumentAnswer::Fetched { .. })));
+        assert_eq!(
+            offline.cache.open(GUIDE_KEY),
+            Err(RemoteCacheError::NotStored)
+        );
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_kept_still_answers_the_fetched_document() {
+        let folder = tempfile::tempdir().unwrap();
+        let not_a_folder = folder.path().join("remote");
+        std::fs::write(&not_a_folder, "").unwrap();
+        let offline = OfflineCopies {
+            cache: Arc::new(RemoteCache::new(&not_a_folder)),
+            open_tabs: OpenWebTabs::default(),
+        };
+
+        let fetched = answer_keeping(
+            &requests(),
+            &offline,
+            json!({ "requestId": "r1", "address": GUIDE_KEY }),
+        );
+
+        assert!(matches!(fetched, Ok(RemoteDocumentAnswer::Fetched { .. })));
+        assert!(std::fs::metadata(&not_a_folder).unwrap().is_file());
+    }
+
+    #[test]
+    fn refuses_open_tab_keys_that_are_not_web_keys_before_any_request() {
+        let requests = requests();
+        let last_kept_is_not_a_web_key: Vec<String> = (0..MAX_OPEN_WEB_TABS)
+            .map(|number| {
+                if number == MAX_OPEN_WEB_TABS - 1 {
+                    "untitled:1".to_owned()
+                } else {
+                    format!("https://example.org/{number}.md")
+                }
+            })
+            .collect();
+        for keys in [
+            json!([r"C:\Users\tester\Documents\MDX Notes\protected\secret.md"]),
+            json!(["untitled:1"]),
+            json!(["https://Example.org/a.md"]),
+            json!(["https://example.org/a.md#part"]),
+            json!([""]),
+            json!(last_kept_is_not_a_web_key),
+        ] {
+            let result = answer(
+                &requests,
+                json!({ "requestId": "r1", "address": GUIDE_KEY, "openTabKeys": keys }),
+            );
+
+            assert_eq!(result, Err(RemoteError::InvalidRequest));
+        }
+        assert!(requests.fetcher().requests().is_empty());
+    }
+
+    #[test]
+    fn only_the_first_open_tabs_up_to_the_limit_are_kept_with_the_requested_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        let mut reported: Vec<String> = (0..MAX_OPEN_WEB_TABS)
+            .map(|number| format!("https://example.org/{number}.md"))
+            .collect();
+        reported.push("untitled:1".to_owned());
+
+        let fetched = answer_keeping(
+            &requests(),
+            &offline,
+            json!({ "requestId": "r1", "address": GUIDE_KEY, "openTabKeys": reported }),
+        );
+
+        assert!(matches!(fetched, Ok(RemoteDocumentAnswer::Fetched { .. })));
+        let mut expected: HashSet<String> =
+            reported[..MAX_OPEN_WEB_TABS - 1].iter().cloned().collect();
+        expected.insert(GUIDE_KEY.to_owned());
+        assert_eq!(offline.open_tabs.open_anywhere(), expected);
     }
 
     #[test]

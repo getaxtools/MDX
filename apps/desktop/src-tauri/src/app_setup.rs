@@ -11,6 +11,7 @@ use crate::commands::notes_move::NotesMoves;
 use crate::commands::notes_transfer::{NotesImports, PendingImportSource};
 use crate::commands::protected_lock_requests::LockRequests;
 use crate::commands::protected_notes::ProtectedNotes;
+use crate::commands::remote_documents::OfflineCopies;
 use crate::commands::spec_project_link::LinkQuestions;
 use crate::documents::{DocumentAccessList, GrantRecorder};
 use crate::live_reload::{
@@ -25,7 +26,9 @@ use crate::open_requests::{
 };
 use crate::protected_clipboard::{ProtectedClipboard, SystemClipboard};
 use crate::protected_idle_lock::ProtectedIdleLock;
-use crate::remote_documents::{RemoteCache, RemoteRequests, UrlPolicy, fetcher_for_app};
+use crate::remote_documents::{
+    OpenWebTabs, RemoteCache, RemoteRequests, UrlPolicy, fetcher_for_app,
+};
 use crate::secrets::device_secret_store;
 use crate::storage::{
     AppStateStore, OfferedWorkspaceFiles, PendingWorkspaceExport, WorkspaceDatabase,
@@ -76,7 +79,7 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Arc::new(PendingImportSource::default()));
     app.manage(Arc::new(OpenWindows::default()));
     manage_remote_requests(app);
-    app.manage(Arc::new(RemoteCache::new(&remote_cache_folder(app)?)));
+    manage_offline_copies(app, &remote_cache_folder(app)?);
     manage_protected_notes(app, &data_folder);
     app.manage(StartupWorkspaceNotice::default());
     app.manage(WindowWatchSets::<String>::default());
@@ -100,6 +103,16 @@ fn manage_remote_requests(app: &App) {
         fetcher_for_app(&app.config().identifier),
         UrlPolicy::default(),
     )));
+}
+
+/// The cache commands and the fetch share one cache, so a fetched copy is the one they read.
+fn manage_offline_copies(app: &App, folder: &std::path::Path) {
+    let cache = Arc::new(RemoteCache::new(folder));
+    app.manage(Arc::clone(&cache));
+    app.manage(OfflineCopies {
+        cache,
+        open_tabs: OpenWebTabs::default(),
+    });
 }
 
 fn manage_protected_notes(app: &App, data_folder: &std::path::Path) {

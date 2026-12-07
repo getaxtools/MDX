@@ -256,6 +256,7 @@ mod tests {
             key: &address,
             document: &document,
             fetched_at_ms: 0,
+            clear_count_at_fetch: 0,
         };
         let rules = CacheRules {
             limit: CacheLimit::default(),

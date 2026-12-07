@@ -3,13 +3,18 @@ use super::web_address::{DEFAULT_PORT, parse_address};
 /// The key the window gives a web document: an `https` address with a lower-case host, no default
 /// port, no fragment and no user info. A local path, a protected note or any other key is not one.
 pub fn is_canonical_web_key(text: &str) -> bool {
-    parse_address(text).is_ok_and(|address| {
+    canonical_web_key(text).is_some_and(|key| key == text)
+}
+
+/// The key of the document at an address the address rules accept.
+pub fn canonical_web_key(address: &str) -> Option<String> {
+    parse_address(address).ok().map(|address| {
         let port = if address.port == DEFAULT_PORT {
             String::new()
         } else {
             format!(":{}", address.port)
         };
-        format!("https://{}{port}{}", address.host, address.path_and_query) == text
+        format!("https://{}{port}{}", address.host, address.path_and_query)
     })
 }
 
@@ -69,6 +74,15 @@ mod tests {
         ] {
             assert!(!is_canonical_web_key(key), "{key}");
         }
+    }
+
+    #[test]
+    fn the_key_of_an_address_drops_the_fragment_and_default_port_and_lowers_the_host() {
+        assert_eq!(
+            canonical_web_key("https://Example.ORG:443/Docs/a.md#usage").as_deref(),
+            Some("https://example.org/Docs/a.md")
+        );
+        assert_eq!(canonical_web_key("http://example.org/a.md"), None);
     }
 
     #[test]

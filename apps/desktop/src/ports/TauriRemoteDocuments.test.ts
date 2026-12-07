@@ -18,8 +18,10 @@ const DOCUMENT = {
   hasDecodingErrors: false,
   lineEnding: 'lf',
 } as const;
-const FETCHED = { outcome: 'fetched', ...DOCUMENT, etag: '"v1"' } as const;
-const COPY = { ...DOCUMENT, fetchedAtMs: 1_796_119_200_000, imagesAllowed: false };
+const FETCHED_AT_MS = 1_796_119_200_000;
+const FETCHED = { outcome: 'fetched', ...DOCUMENT, etag: '"v1"', fetchedAtMs: FETCHED_AT_MS } as const;
+const COPY = { ...DOCUMENT, fetchedAtMs: FETCHED_AT_MS, imagesAllowed: false };
+const OPEN_TABS = ['https://example.org/open.md'];
 
 type Arguments = Record<string, unknown>;
 
@@ -75,13 +77,13 @@ describe.each<[string, () => RemoteDocumentsPort]>([
   ['TauriRemoteDocuments', backendWithOneDocument],
 ])('%s as a RemoteDocumentsPort', (_name, createPort) => {
   it('answers a fetched document, leaving out the validators the server did not give', async () => {
-    const answer = await createPort().fetch({ requestId: 'r1', address: ADDRESS });
+    const answer = await createPort().fetch({ requestId: 'r1', address: ADDRESS, openTabKeys: OPEN_TABS });
 
     expect(answer).toStrictEqual(FETCHED);
   });
 
   it('fails a fetch with a typed error', async () => {
-    const fetched = createPort().fetch({ requestId: 'r1', address: MISSING });
+    const fetched = createPort().fetch({ requestId: 'r1', address: MISSING, openTabKeys: [] });
 
     await expect(fetched).rejects.toEqual(new RemoteDocumentError('notFound'));
   });
@@ -114,7 +116,7 @@ describe('TauriRemoteDocuments', () => {
     });
     const remote = new TauriRemoteDocuments();
 
-    await remote.fetch({ requestId: 'r1', address: ADDRESS });
+    await remote.fetch({ requestId: 'r1', address: ADDRESS, openTabKeys: OPEN_TABS });
     await remote.cancel('r1');
     await remote.openCachedCopy(ADDRESS);
     await remote.cacheSize();
@@ -123,7 +125,15 @@ describe('TauriRemoteDocuments', () => {
     expect(calls).toStrictEqual([
       {
         command: 'fetch_remote_document',
-        args: { request: { requestId: 'r1', address: ADDRESS, etag: null, lastModified: null } },
+        args: {
+          request: {
+            requestId: 'r1',
+            address: ADDRESS,
+            etag: null,
+            lastModified: null,
+            openTabKeys: OPEN_TABS,
+          },
+        },
       },
       { command: 'cancel_remote_request', args: { requestId: 'r1' } },
       { command: 'open_cached_remote_document', args: { documentKey: ADDRESS } },
@@ -136,13 +146,20 @@ describe('TauriRemoteDocuments', () => {
     const calls = mockCommands({
       fetch_remote_document: () => ({ outcome: 'notModified', etag: null, lastModified: 'Tue' }),
     });
-    const request = { requestId: 'r1', address: ADDRESS, etag: '"v1"', lastModified: 'Mon', text: '# A' };
+    const request = {
+      requestId: 'r1',
+      address: ADDRESS,
+      etag: '"v1"',
+      lastModified: 'Mon',
+      openTabKeys: [],
+      text: '# A',
+    };
 
     const answer = await new TauriRemoteDocuments().fetch(request);
 
     expect(answer).toStrictEqual({ outcome: 'notModified', lastModified: 'Tue' });
     expect(calls[0]?.args).toStrictEqual({
-      request: { requestId: 'r1', address: ADDRESS, etag: '"v1"', lastModified: 'Mon' },
+      request: { requestId: 'r1', address: ADDRESS, etag: '"v1"', lastModified: 'Mon', openTabKeys: [] },
     });
   });
 
@@ -150,7 +167,7 @@ describe('TauriRemoteDocuments', () => {
     mockIPC(() => refuse('somethingNew'));
     const remote = new TauriRemoteDocuments();
 
-    await expect(remote.fetch({ requestId: 'r1', address: ADDRESS })).rejects.toEqual(
+    await expect(remote.fetch({ requestId: 'r1', address: ADDRESS, openTabKeys: OPEN_TABS })).rejects.toEqual(
       new RemoteDocumentError('invalidRequest'),
     );
     await expect(remote.cancel('r1')).rejects.toEqual(new RemoteDocumentError('invalidRequest'));
