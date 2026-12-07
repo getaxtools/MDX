@@ -492,18 +492,26 @@ mod tests {
         let setup = setup();
 
         assert_eq!(
-            saved_test_file(setup.profile.join("copy.md").as_os_str(), &[setup.real.as_path()]),
+            saved_test_file(
+                setup.profile.join("copy.md").as_os_str(),
+                &[setup.real.as_path()]
+            ),
             Ok(dunce::canonicalize(&setup.profile).unwrap().join("copy.md"))
         );
         assert_eq!(
-            saved_test_file(setup.real.join("copy.md").as_os_str(), &[setup.real.as_path()]),
+            saved_test_file(
+                setup.real.join("copy.md").as_os_str(),
+                &[setup.real.as_path()]
+            ),
             Err(FolderOverrideRefusal::RealFolder)
         );
         assert_eq!(
             saved_test_file(OsStr::new("copy.md"), &[]),
             Err(FolderOverrideRefusal::NotAnAbsoluteFolder)
         );
-        assert!(saved_test_file(setup.profile.join("..").join("copy.md").as_os_str(), &[]).is_err());
+        assert!(
+            saved_test_file(setup.profile.join("..").join("copy.md").as_os_str(), &[]).is_err()
+        );
         assert_eq!(
             saved_test_file(std::env::temp_dir().join("copy.md").as_os_str(), &[]),
             Err(FolderOverrideRefusal::OutsideTemporaryFolder)

@@ -518,7 +518,11 @@ mod tests {
         };
 
         fetch(&fetcher, "https://fixtures.mdx.test/README.md");
-        fetch_with(&fetcher, "https://fixtures.mdx.test/docs/guide.md", validators);
+        fetch_with(
+            &fetcher,
+            "https://fixtures.mdx.test/docs/guide.md",
+            validators,
+        );
 
         let lines: Vec<serde_json::Value> = fs::read_to_string(&log_file)
             .unwrap()
