@@ -34,6 +34,7 @@ import type { EmbedResolver, WikiLinkSuggester } from '@mdx/editor';
 import type { MessageKey, Translator } from '@mdx/i18n';
 import {
   DocumentOpenError,
+  RemoteCacheError,
   RemoteDocumentError,
   hasFile,
   isRemoteLocation,
@@ -108,6 +109,7 @@ import {
   type UnsavedChangesRequest,
 } from '../saving/DocumentSaving';
 import { checkWebAddress } from '../remote-documents/webAddressEntry';
+import { webFailureMessageKey } from '../remote-documents/webFailureMessageKey';
 import { SampleActions } from '../samples/SampleActions';
 import { effectiveCommandShortcuts } from '../shortcuts/effectiveCommandShortcuts';
 import { menuShortcutTexts } from '../shortcuts/menuShortcutTexts';
@@ -1320,7 +1322,7 @@ export class ViewerController {
       await this.dependencies.session.openWebDocument(address, requestId);
     } catch (error) {
       if (!(error instanceof RemoteDocumentError && error.failure === 'cancelled')) {
-        this.showOpenFailure(error, address);
+        this.showNotice(webFailureMessageKey(error));
       }
     } finally {
       this.endWebOpening(requestId);
@@ -2314,6 +2316,10 @@ export class ViewerController {
   }
 
   private showOpenFailure(error: unknown, path: string, actions: readonly NoticeAction[] = []): void {
+    if (error instanceof RemoteDocumentError || error instanceof RemoteCacheError) {
+      this.showNotice(webFailureMessageKey(error));
+      return;
+    }
     const key = error instanceof DocumentOpenError ? error.messageKey : 'errors.document.unreadable';
     this.showNotice(key, { path }, actions);
   }

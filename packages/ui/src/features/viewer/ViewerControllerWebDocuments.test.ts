@@ -9,6 +9,7 @@ import {
   InMemoryRemoteDocuments,
   RemoteDocumentError,
   viewLocation,
+  type RemoteDocumentFailure,
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it, vi } from 'vitest';
@@ -305,5 +306,88 @@ describe('ViewerController web documents', () => {
     expect(session.currentState().favourites.favourites()).toMatchObject([
       { location: { canonicalKey: GUIDE_KEY }, kind: 'file' },
     ]);
+  });
+
+  it.each<[string, RemoteDocumentFailure, string]>([
+    ['expired certificate', 'certificateProblem', "The site's certificate could not be trusted"],
+    [
+      'public name that resolves to a private address',
+      'localNetwork',
+      "Local network addresses can't be opened",
+    ],
+    ['too many redirects', 'tooManyRedirects', 'The address redirected too many times'],
+    ['redirect to plain http', 'notHttps', 'Only secure (https) addresses can be opened'],
+    ['oversized document', 'tooLarge', 'The document is too large'],
+    ['slow server', 'timedOut', 'The site took too long to answer'],
+    ['web page instead of markdown', 'webPage', 'This address is a web page, not a Markdown file'],
+    ['not found', 'notFound', 'The document was not found at that address'],
+    ['offline', 'unreachable', 'The site could not be reached'],
+    ['offline, when the name lookup fails', 'hostNotFound', 'The site could not be reached'],
+    ['domain not allowed', 'notAllowedDomain', 'Your organisation does not allow this site'],
+    ['web documents turned off', 'turnedOffByOrganisation', 'turned off by your organisation'],
+  ])('%s', async (_scenario, failure, message) => {
+    const { controller, remoteDocuments, notice } = await viewerWithClosedWebEntry();
+    remoteDocuments.answers.set(GUIDE_KEY, failure);
+
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+
+    expect(notice()).toContain(message);
+  });
+
+  it('loopback address refused', async () => {
+    const { controller, remoteDocuments, notice } = await viewerWithClosedWebEntry();
+
+    await controller.execute({ kind: 'openWebAddress', address: 'https://127.0.0.1:8443/notes.md' });
+
+    expect(notice()).toContain('Local network addresses');
+    expect(remoteDocuments.requests).toEqual([]);
+  });
+
+  it.each(['recent file', 'favourite'])('says why a web %s could not be reopened', async (list) => {
+    const { controller, session, remoteDocuments, notice } = await viewerWithClosedWebEntry({
+      isFavourite: true,
+    });
+    remoteDocuments.answers.set(GUIDE_KEY, 'notFound');
+    const { recentFiles, favourites } = session.currentState();
+
+    if (list === 'favourite') await controller.openFavourite(onlyEntryOf(favourites.favourites()));
+    else await controller.openRecentFile(onlyEntryOf(recentFiles.entries()));
+
+    expect(notice()).toBe('The document was not found at that address.');
+  });
+
+  it('shows no raw error text when opening a web document fails unexpectedly', async () => {
+    const { controller, session, notice } = await viewerWithClosedWebEntry();
+    vi.spyOn(session, 'openWebDocument').mockRejectedValue(new Error('os error 5'));
+
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+
+    expect(notice()).toBe('The web document could not be opened.');
+  });
+
+  it('offline copy missing', async () => {
+    const appState = new InMemoryAppState();
+    const remoteDocuments = new InMemoryRemoteDocuments();
+    remoteDocuments.answers.set(GUIDE_KEY, fetchedAnswer(GUIDE_KEY, '# Guide'));
+    const documentFiles = new InMemoryDocumentFiles({});
+    const newSession = () => new ViewerSession({ documentFiles, appState, now: () => 0, remoteDocuments });
+    const first = newSession();
+    await first.openWebDocument(GUIDE_KEY, 'open-guide');
+    await first.save();
+    remoteDocuments.copies.delete(GUIDE_KEY);
+    remoteDocuments.requests.splice(0);
+    const controller = new ViewerController({
+      session: newSession(),
+      requests: new InMemoryDocumentRequests([]),
+      renderer: createMarkdownRenderer({ window }),
+      translator: createTranslator(),
+    });
+    let latest: ViewerSnapshot | undefined;
+    controller.subscribe((snapshot) => (latest = snapshot));
+
+    await controller.start();
+
+    await vi.waitFor(() => expect(latest?.notice).toBe('This document is not stored on this PC.'));
+    expect(remoteDocuments.requests).toEqual([]);
   });
 });
