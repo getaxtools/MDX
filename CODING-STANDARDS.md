@@ -129,7 +129,7 @@ Flaky tests are bugs: tag them `@flaky`, open an issue, and fix within a week. N
 | Every rendered document goes through the shared HTML sanitizer. No bypasses        | security tests in `tests/security/`, review |
 | Strict Content Security Policy: no `unsafe-eval`, no remote origins                | config test                                 |
 | Rust commands validate every argument; paths are canonicalized before use          | Rust tests, review                          |
-| No network calls (first release)                                                   | UI test with a network guard                |
+| Network calls only for a web document the user asked for, from one module          | lint boundary check, UI test network guard  |
 | No new dependency without a reason (size, license, maintenance)                    | review                                      |
 | Allowed licenses: MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, MPL-2.0, Unicode-3.0 | `cargo deny`, license check in `just audit` |
 | No known High/Critical advisories                                                  | `cargo deny`, `pnpm audit`, `osv-scanner`   |

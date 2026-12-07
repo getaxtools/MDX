@@ -63,7 +63,7 @@
     "homepage": "https://github.com/getaxtools/mdx",
     "category": "Productivity",
     "shortDescription": "A fast, private Markdown viewer",
-    "longDescription": "MDX - Markdown Explorer is a fast, private Markdown viewer. It collects no data and makes no network connections.",
+    "longDescription": "MDX - Markdown Explorer is a fast, private Markdown viewer. It collects no data and connects to the internet only when you open a web document.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

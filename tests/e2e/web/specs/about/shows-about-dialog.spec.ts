@@ -21,7 +21,7 @@ describe('About', () => {
     await dialog.waitFor();
     const text = await dialog.innerText();
     expect(text).toMatch(/Version \d+\.\d+\.\d+/);
-    expect(text).toContain("MDX doesn't collect or send any data.");
+    expect(text).toContain("MDX doesn't collect or send any data about you.");
     expect(text).toContain('Command palette that finds documents by name');
     expect(await findAccessibilityViolations(app.page)).toEqual([]);
   });

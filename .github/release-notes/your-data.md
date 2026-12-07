@@ -1,7 +1,8 @@
 ## Your data
 
 - **No telemetry, analytics or crash uploads.** MDX itself doesn't collect anything about you or your documents.
-- **No network connections.** This version never connects to the internet.
+- **The internet only when you ask.** MDX connects to the internet only when you open a web address, open a web document from recent files or favourites, or refresh or fetch one again. Each time it asks over HTTPS for that document only, and follows the site's redirects, which can lead to another site. For a repository home address it may try more than one README location. It names itself as `MDX` and sends no cookies, sign-in details, referrer or language; a refresh sends back the version tag or date the site gave for its copy. The site sees your IP address, as with any request, and Windows may fetch the details it needs to check the site's certificate. Addresses on your local network are refused unless your organisation allows them. Your own files never make MDX connect.
+- **Offline copies of web documents.** MDX keeps a copy of each web document you open in `%LOCALAPPDATA%\getaxtools\MDX\Cache\remote`, and once all copies pass 100 MB removes the least recently used ones first. Copies for open tabs are always kept, so the folder can grow past 100 MB while many web tabs are open. Web tabs that were open come back from these copies after a restart, without connecting. Clear All Data removes them.
 - **No account.** Nothing to sign up for.
 - **Local storage only.** Tabs, favourites and recent files are saved in `%APPDATA%\getaxtools\MDX` on your PC.
 

@@ -47,6 +47,8 @@
     </ul>
   {/each}
   <p>{translator.translate('about.privacy')}</p>
+  <p>{translator.translate('about.networkUse')}</p>
+  <p>{translator.translate('about.webCopies')}</p>
   <p>{translator.translate('about.dataLocation', { path: appInfo.dataFolder })}</p>
   <p>{translator.translate('about.projectAddress', { address: PROJECT_ADDRESS })}</p>
   <p>{translator.translate('specViewer.notAffiliated')}</p>

@@ -31,6 +31,7 @@ In scope:
 - the MDX desktop application and its installer
 - the Markdown rendering pipeline (for example script execution or HTML injection through a crafted document)
 - file access outside what the user opened
+- opening web documents (for example a request MDX should have refused, data sent that the user didn't ask for, or a web document reaching local files)
 
 Out of scope:
 
@@ -41,4 +42,5 @@ Out of scope:
 
 - Releases are code-signed and published with `SHA256SUMS.txt`, a software bill of materials (CycloneDX) and build provenance attestations.
 - Every pull request runs dependency audits, static analysis (CodeQL) and the test suite, including a corpus of malicious Markdown documents.
-- MDX makes no network connections in its first release and collects no data.
+- MDX collects no data. It connects to the internet only when the user opens a web address, opens a web document from recent files or favourites, or refreshes or fetches one again. Those requests come from one module in the app's Rust core, never from the window that shows documents. They use HTTPS only, go to public addresses only (local-network addresses need an organisation policy; through a proxy, the proxy looks up the host name itself, so only the rules that need no lookup apply), check every redirect again, stop at a size and time limit, and send no cookies, credentials, referrer or language. A refresh sends back the version tag or date (`If-None-Match`, `If-Modified-Since`) the site gave for the stored copy, and only to that site. To check a site's certificate, Windows may download the issuer certificates and revocation data that the certificate names, and requests go through the system proxy when one is set.
+- Copies of opened web documents are kept in `%LOCALAPPDATA%\getaxtools\MDX\Cache\remote`. Once they pass 100 MB the least recently used are removed, but copies for open tabs are always kept. Clear All Data removes them all.

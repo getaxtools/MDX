@@ -70,6 +70,15 @@ describe('ViewerApp web addresses', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(article.closest('main')));
     expect(screen.queryByRole('dialog', { name: 'Open Web Address' })).toBeNull();
   });
+
+  it('Clear All Data says it also removes the copies of web documents', async () => {
+    const { controller } = await renderViewerOnline();
+
+    await controller.execute({ kind: 'confirmClearAllData' });
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('the copies of web documents');
+  });
 });
 
 describe('ViewerApp web documents and the editor', () => {

@@ -199,6 +199,16 @@ describe('SettingsDialog', () => {
     expect(onCommand).toHaveBeenCalledWith({ kind: 'confirmClearAllData' });
   });
 
+  it('says where the copies of web documents are kept', () => {
+    renderSettings();
+
+    const privacy = screen.getByRole('region', { name: 'Privacy' });
+
+    expect(privacy.textContent).toContain(
+      'Copies of the web documents you open are kept in %LOCALAPPDATA%\\getaxtools\\MDX\\Cache\\remote.',
+    );
+  });
+
   it('finds Clear All Data by searching', async () => {
     renderSettings();
 

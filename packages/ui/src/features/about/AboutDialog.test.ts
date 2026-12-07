@@ -22,10 +22,35 @@ describe('AboutDialog', () => {
     const dialog = screen.getByRole('dialog', { name: 'About MDX' });
 
     expect(dialog.textContent).toContain('Version 1.2.3');
-    expect(dialog.textContent).toContain('makes no network connections');
+    expect(dialog.textContent).toContain("MDX doesn't collect or send any data about you.");
     expect(dialog.textContent).toContain('Your settings, favourites, recent files and open tabs');
     expect(dialog.textContent).toContain('C:\\Users\\Ada\\AppData\\Roaming\\getaxtools\\MDX');
     expect(dialog.textContent).toContain('Copyright © 2026 getaxtools');
+  });
+
+  it('about text: lists the user actions that make the app connect and says no data about the user is collected or sent', () => {
+    renderAbout();
+
+    const dialog = screen.getByRole('dialog', { name: 'About MDX' });
+
+    expect(dialog.textContent).toContain(
+      'MDX connects to the internet only when you open a web address, open a web document from recent files or favourites, or refresh or fetch one again.',
+    );
+    expect(dialog.textContent).toContain(
+      'It asks only for that document and sends no cookies or sign-in details. A refresh sends back the version tag or date the site gave for its copy. The site sees your IP address, as with any request.',
+    );
+    expect(dialog.textContent).toContain("MDX doesn't collect or send any data about you.");
+    expect(dialog.textContent).not.toContain('no network connections');
+  });
+
+  it('says where copies of web documents are kept and what removes them', () => {
+    renderAbout();
+
+    const dialog = screen.getByRole('dialog', { name: 'About MDX' });
+
+    expect(dialog.textContent).toContain(
+      'MDX keeps copies of the web documents you open on this PC, so that open web tabs come back after a restart without the internet. Copies for open tabs are always kept; the others are removed, least recently used first, once all copies pass 100 MB. Clear All Data removes them.',
+    );
   });
 
   it('shows where to get new versions and the source code', () => {
