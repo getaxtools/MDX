@@ -327,6 +327,77 @@ describe('SettingsDialog', () => {
       );
       expect(onCommand).toHaveBeenCalledWith({ kind: 'toggleProtectedContentHiddenFromCapture' });
     });
+
+    it('what protection covers follows the protected notes settings, reached by keyboard and opened with Enter', async () => {
+      renderSettings();
+      section().getByRole('checkbox', { name: 'Hide protected notes from screen capture' }).focus();
+
+      await userEvent.tab();
+      await userEvent.keyboard('{Enter}');
+
+      const disclosure = section().getByRole('button', { name: 'What protection covers' });
+      expect(globalThis.document.activeElement).toBe(disclosure);
+      expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+      expect(section().getByRole('heading', { level: 4, name: 'What it covers' })).toBeTruthy();
+      expect(section().getByRole('heading', { level: 4, name: 'What Lock does' })).toBeTruthy();
+      expect(section().getByRole('heading', { level: 4, name: 'What it does not cover' })).toBeTruthy();
+    });
+
+    it('searching for words of the help shows it open in the Protected notes section', async () => {
+      renderSettings();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'crash dumps');
+
+      const disclosure = section().getByRole('button', { name: 'What protection covers' });
+      expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+      expect(
+        section().queryByRole('checkbox', { name: 'Hide protected notes from screen capture' }),
+      ).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Appearance' })).toBeNull();
+    });
+
+    it('a search that finds only the help shows the Protected notes section with the help alone', async () => {
+      renderSettings();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Credential Manager');
+
+      expect(
+        screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent.trim()),
+      ).toEqual(['Protected notes']);
+      expect(section().queryByRole('spinbutton')).toBeNull();
+      expect(section().queryByRole('checkbox')).toBeNull();
+      expect(
+        section().getByRole('button', { name: 'What protection covers' }).getAttribute('aria-expanded'),
+      ).toBe('true');
+    });
+
+    it('a search that finds neither its settings nor the help hides the Protected notes section', async () => {
+      renderSettings();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'zebra');
+
+      expect(screen.queryByRole('region', { name: 'Protected notes' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'What protection covers' })).toBeNull();
+    });
+
+    it('the help stays closed when the search finds only a protected notes setting', async () => {
+      renderSettings();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'idle');
+
+      expect(neverBox()).toBeTruthy();
+      expect(
+        section().getByRole('button', { name: 'What protection covers' }).getAttribute('aria-expanded'),
+      ).toBe('false');
+    });
+
+    it('the help stays closed while no search is typed', () => {
+      renderSettings();
+
+      const disclosure = section().getByRole('button', { name: 'What protection covers' });
+
+      expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+    });
   });
 
   it('closes with Escape', async () => {

@@ -19,6 +19,8 @@
     type SnippetLibrary,
   } from '@mdx/core';
   import NotesSettingsSection from '../notes/NotesSettingsSection.svelte';
+  import ProtectedNotesHelp from '../protected-notes/ProtectedNotesHelp.svelte';
+  import { protectedNotesHelpText } from '../protected-notes/protectedNotesHelpTopics';
   import {
     SETTING_SECTIONS,
     descriptionKeyOf,
@@ -66,11 +68,17 @@
   $effect(() => searchInput?.focus());
 
   const shownSettings = $derived(matchingSettings(query, translator));
+  const isProtectedNotesHelpFound = $derived(
+    query.trim() !== '' && matchesQuery(query, protectedNotesHelpText(translator)),
+  );
   const shownSections = $derived(
     SETTING_SECTIONS.map((section) => ({
       section,
       settings: shownSettings.filter((setting) => setting.section === section),
-    })).filter(({ settings: sectionSettings }) => sectionSettings.length > 0),
+    })).filter(
+      ({ section, settings: sectionSettings }) =>
+        sectionSettings.length > 0 || (section === 'protectedNotes' && isProtectedNotesHelpFound),
+    ),
   );
 
   const isSnippetsShown = $derived(
@@ -252,6 +260,9 @@
           </div>
         {/if}
       {/each}
+      {#if section === 'protectedNotes'}
+        <ProtectedNotesHelp isOpenedBySearch={isProtectedNotesHelpFound} {translator} />
+      {/if}
     </section>
   {/each}
   {#if isSnippetsShown}
