@@ -7,6 +7,7 @@ import {
   InMemoryDocumentLinks,
   InMemoryDocumentRequests,
   InMemoryRemoteDocuments,
+  RemoteCacheError,
   RemoteDocumentError,
   viewLocation,
   type RemoteDocumentFailure,
@@ -430,5 +431,146 @@ describe('ViewerController web documents', () => {
 
     await vi.waitFor(() => expect(latest?.notice).toBe('This document is not stored on this PC.'));
     expect(remoteDocuments.requests).toEqual([]);
+    const fetchAgain = onlyEntryOf(latest?.noticeActions ?? []);
+    expect(fetchAgain.label).toBe('Fetch Again');
+
+    await controller.runNoticeAction(fetchAgain);
+
+    expect(remoteDocuments.requests).toMatchObject([{ address: GUIDE_KEY }]);
+    await vi.waitFor(() => expect(latest?.activeDocument?.html).toContain('Guide'));
+  });
+
+  it('edit attempt', async () => {
+    const { controller, remoteDocuments, snapshot } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+
+    await controller.execute({ kind: 'toggleEditing' });
+
+    expect(snapshot()?.notice).toBe('Web documents are read-only. Save a copy to edit it.');
+    expect(snapshot()?.isActiveDocumentEditing).toBeUndefined();
+    await controller.runNoticeAction(onlyEntryOf(snapshot()?.noticeActions ?? []));
+    expect(remoteDocuments.savedCopies).toMatchObject([{ documentKey: GUIDE_KEY, text: '# Guide' }]);
+  });
+
+  it('saves a copy where the user chose and offers to open it', async () => {
+    const { controller, session, documentFiles, snapshot } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    const copyPath = String.raw`C:\Copies\document.md`;
+    documentFiles.write(copyPath, '# Guide');
+
+    await controller.execute({ kind: 'saveWebDocumentCopy', canonicalKey: GUIDE_KEY });
+
+    expect(snapshot()?.notice).toBe(`Saved a copy to ${copyPath}.`);
+    const openCopy = onlyEntryOf(snapshot()?.noticeActions ?? []);
+    expect(openCopy.label).toBe('Open Copy');
+    await controller.runNoticeAction(openCopy);
+    expect(session.currentState().tabStrip.activeTab()?.location.displayPath).toBe(copyPath);
+  });
+
+  it('says nothing when saving a copy is cancelled', async () => {
+    const { controller, remoteDocuments, notice } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    remoteDocuments.copyDestination = undefined;
+
+    await controller.execute({ kind: 'saveWebDocumentCopy', canonicalKey: GUIDE_KEY });
+
+    expect(notice()).toBeUndefined();
+    expect(remoteDocuments.savedCopies).toEqual([]);
+  });
+
+  it.each([
+    {
+      reason: 'another window stored a newer version',
+      notice: 'The copy on this PC is not the version shown. Fetch the document again, then save a copy.',
+      leaveCopy: (remoteDocuments: InMemoryRemoteDocuments) =>
+        remoteDocuments.fetch({ requestId: 'other-window', address: GUIDE_KEY, openTabKeys: [] }),
+    },
+    {
+      reason: 'the offline copy is gone',
+      notice: 'This document is not stored on this PC.',
+      leaveCopy: (remoteDocuments: InMemoryRemoteDocuments) => remoteDocuments.copies.delete(GUIDE_KEY),
+    },
+  ])('offers fetch again without validators when $reason before a copy is saved', async (setup) => {
+    const { controller, remoteDocuments, snapshot } = await viewerWithClosedWebEntry();
+    remoteDocuments.answers.set(GUIDE_KEY, { ...fetchedAnswer(GUIDE_KEY, '# Guide'), etag: '"v1"' });
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    remoteDocuments.answers.set(GUIDE_KEY, { ...fetchedAnswer(GUIDE_KEY, '# Guide v2'), fetchedAtMs: 9_000 });
+    await setup.leaveCopy(remoteDocuments);
+
+    await controller.execute({ kind: 'saveWebDocumentCopy', canonicalKey: GUIDE_KEY });
+
+    expect(snapshot()?.notice).toBe(setup.notice);
+    expect(remoteDocuments.savedCopies).toEqual([]);
+    const fetchAgain = onlyEntryOf(snapshot()?.noticeActions ?? []);
+    expect(fetchAgain.label).toBe('Fetch Again');
+    await controller.runNoticeAction(fetchAgain);
+    expect(remoteDocuments.requests.at(-1)).not.toHaveProperty('etag');
+    await controller.execute({ kind: 'saveWebDocumentCopy', canonicalKey: GUIDE_KEY });
+    expect(remoteDocuments.savedCopies).toMatchObject([{ text: '# Guide v2' }]);
+  });
+
+  it('a failed fetch again still offers fetch again', async () => {
+    const { controller, remoteDocuments, snapshot } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    remoteDocuments.answers.set(GUIDE_KEY, 'unreachable');
+
+    await controller.execute({ kind: 'fetchWebDocumentAgain', canonicalKey: GUIDE_KEY });
+
+    expect(snapshot()?.notice).toContain('The site could not be reached');
+    const fetchAgain = onlyEntryOf(snapshot()?.noticeActions ?? []);
+    expect(fetchAgain.label).toBe('Fetch Again');
+    remoteDocuments.answers.set(GUIDE_KEY, fetchedAnswer(GUIDE_KEY, '# Guide, reached'));
+    await controller.runNoticeAction(fetchAgain);
+    await vi.waitFor(() => expect(snapshot()?.activeDocument?.html).toContain('reached'));
+  });
+
+  it('says why a copy could not be saved', async () => {
+    const { controller, remoteDocuments, snapshot } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    vi.spyOn(remoteDocuments, 'saveCopy').mockRejectedValue(new RemoteCacheError('notSaved'));
+
+    await controller.execute({ kind: 'saveWebDocumentCopy', canonicalKey: GUIDE_KEY });
+
+    expect(snapshot()?.notice).toBe('The copy could not be saved there. Choose another folder.');
+    expect(snapshot()?.noticeActions ?? []).toEqual([]);
+  });
+
+  it('no changes', async () => {
+    const { controller, remoteDocuments, notice } = await viewerWithClosedWebEntry();
+    const fetchedAtMs = Date.UTC(2026, 5, 15, 12);
+    remoteDocuments.answers.set(GUIDE_KEY, {
+      ...fetchedAnswer(GUIDE_KEY, '# Guide'),
+      etag: '"v1"',
+      fetchedAtMs,
+    });
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    remoteDocuments.answers.set(GUIDE_KEY, { outcome: 'notModified' });
+
+    await controller.execute({ kind: 'reloadActiveDocument' });
+
+    expect(remoteDocuments.requests.at(-1)).toMatchObject({ address: GUIDE_KEY, etag: '"v1"' });
+    expect(notice()).toMatch(/^No changes since Jun 15, 2026 at .+\.$/);
+  });
+
+  it('changed document', async () => {
+    const { controller, remoteDocuments, notice, snapshot } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    await vi.waitFor(() => expect(snapshot()?.activeDocument?.html).toContain('Guide'));
+    remoteDocuments.answers.set(GUIDE_KEY, fetchedAnswer(GUIDE_KEY, '# Guide, second edition'));
+
+    await controller.execute({ kind: 'reloadActiveDocument' });
+
+    await vi.waitFor(() => expect(snapshot()?.activeDocument?.html).toContain('second edition'));
+    expect(notice()).toBeUndefined();
+  });
+
+  it('says why a web document could not be refreshed', async () => {
+    const { controller, remoteDocuments, notice } = await viewerWithClosedWebEntry();
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_KEY });
+    remoteDocuments.answers.set(GUIDE_KEY, 'unreachable');
+
+    await controller.execute({ kind: 'reloadActiveDocument' });
+
+    expect(notice()).toContain('The site could not be reached');
   });
 });

@@ -85,6 +85,7 @@
   import WordGoalDialog from '../word-goals/WordGoalDialog.svelte';
   import OpenWebAddressDialog from '../remote-documents/OpenWebAddressDialog.svelte';
   import WebAddressProgress from '../remote-documents/WebAddressProgress.svelte';
+  import type { WebDocumentStatusCommand } from '../remote-documents/webAddressCommands';
   import WorkspaceDialogs from '../workspaces/WorkspaceDialogs.svelte';
   import { isWorkspaceDialog } from '../workspaces/WorkspaceActions';
   import WorkspaceKindsPage from '../workspaces/WorkspaceKindsPage.svelte';
@@ -412,7 +413,8 @@
       shownEditor.editFormulaInOrder(formula.index, formula.source);
       return;
     }
-    pendingFormulaEdit = formula;
+    const isWebDocument = snapshot?.activeDocument !== undefined && isRemoteLocation(snapshot.activeDocument);
+    pendingFormulaEdit = isWebDocument ? undefined : formula;
     if (!editedDocument) void controller.execute({ kind: 'toggleEditing' });
   }
 
@@ -1003,9 +1005,8 @@
         onZoomIn={() => void controller.execute({ kind: 'zoomIn' })}
         onZoomOut={() => void controller.execute({ kind: 'zoomOut' })}
         {shortcuts}
-        onCopyWebAddress={() =>
-          activeTab &&
-          void controller.execute({ kind: 'copyWebAddress', canonicalKey: activeTab.location.canonicalKey })}
+        onWebDocumentCommand={(kind: WebDocumentStatusCommand) =>
+          activeTab && void controller.execute({ kind, canonicalKey: activeTab.location.canonicalKey })}
         onReopenWithEncoding={(encoding: string | undefined) =>
           void controller.execute(
             encoding === undefined

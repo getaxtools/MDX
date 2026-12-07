@@ -22,6 +22,7 @@ const FETCHED_AT_MS = 1_796_119_200_000;
 const FETCHED = { outcome: 'fetched', ...DOCUMENT, etag: '"v1"', fetchedAtMs: FETCHED_AT_MS } as const;
 const COPY = { ...DOCUMENT, fetchedAtMs: FETCHED_AT_MS, imagesAllowed: false };
 const OPEN_TABS = ['https://example.org/open.md'];
+const SAVED_COPY = String.raw`C:\Users\tester\Documents\guide.md`;
 
 type Arguments = Record<string, unknown>;
 
@@ -59,6 +60,10 @@ function backendWithOneDocument() {
       copies = 0;
       return cleared;
     },
+    save_remote_document_copy: (args) => {
+      if (args.documentKey !== ADDRESS) return refuse('notStored');
+      return args.fetchedAtMs === FETCHED_AT_MS ? SAVED_COPY : refuse('otherVersionStored');
+    },
   });
   return new TauriRemoteDocuments();
 }
@@ -67,6 +72,7 @@ function fakeWithOneDocument() {
   const remote = new InMemoryRemoteDocuments();
   remote.answers.set(ADDRESS, FETCHED);
   remote.copies.set(ADDRESS, COPY);
+  remote.copyDestination = SAVED_COPY;
   return remote;
 }
 
@@ -99,6 +105,19 @@ describe.each<[string, () => RemoteDocumentsPort]>([
     await expect(port.openCachedCopy(MISSING)).rejects.toEqual(new RemoteCacheError('notStored'));
   });
 
+  it('saves a copy where the user chose and reports a document without a copy as not stored', async () => {
+    const port = createPort();
+
+    await expect(port.saveCopy(ADDRESS, FETCHED_AT_MS)).resolves.toBe(SAVED_COPY);
+    await expect(port.saveCopy(MISSING, FETCHED_AT_MS)).rejects.toEqual(new RemoteCacheError('notStored'));
+  });
+
+  it('refuses to save a copy of a version other than the one shown', async () => {
+    const saving = createPort().saveCopy(ADDRESS, FETCHED_AT_MS + 1);
+
+    await expect(saving).rejects.toEqual(new RemoteCacheError('otherVersionStored'));
+  });
+
   it('measures and clears the offline copies', async () => {
     const port = createPort();
 
@@ -121,6 +140,7 @@ describe('TauriRemoteDocuments', () => {
     await remote.openCachedCopy(ADDRESS);
     await remote.cacheSize();
     await remote.clearCache();
+    await remote.saveCopy(ADDRESS, FETCHED_AT_MS);
 
     expect(calls).toStrictEqual([
       {
@@ -139,7 +159,14 @@ describe('TauriRemoteDocuments', () => {
       { command: 'open_cached_remote_document', args: { documentKey: ADDRESS } },
       { command: 'remote_cache_size', args: {} },
       { command: 'clear_remote_cache', args: {} },
+      { command: 'save_remote_document_copy', args: { documentKey: ADDRESS, fetchedAtMs: FETCHED_AT_MS } },
     ]);
+  });
+
+  it('answers a cancelled save as no copy', async () => {
+    mockCommands({ save_remote_document_copy: () => null });
+
+    await expect(new TauriRemoteDocuments().saveCopy(ADDRESS, FETCHED_AT_MS)).resolves.toBeUndefined();
   });
 
   it('sends the validators of a refresh and nothing the command does not know', async () => {

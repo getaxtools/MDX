@@ -1,13 +1,22 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use percent_encoding::percent_decode_str;
 use serde::Serialize;
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 
+use crate::commands::documents::MARKDOWN_FILTER_EXTENSIONS;
 use crate::commands::remote_documents::OfflineCopies;
-use crate::documents::{LineEnding, detect_line_ending};
+use crate::documents::{
+    DocumentAccessList, DocumentError, LineEnding, detect_line_ending, is_reserved_device_name,
+    locate_document, validated_file_name, with_markdown_extension, write_bytes_atomically,
+};
 use crate::remote_documents::{
     CacheSize, RemoteCache, RemoteCacheError, StoredCopy, is_canonical_web_key,
 };
+
+const FALLBACK_COPY_NAME: &str = "document.md";
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +59,94 @@ pub async fn clear_remote_cache(
 ) -> Result<usize, RemoteCacheError> {
     let cache = Arc::clone(&cache);
     in_background(move || cache.clear()).await
+}
+
+/// Asks where to keep a copy of a web document and writes the bytes as they were fetched; returns
+/// the saved path, or `None` on cancel. The window names only the document and the fetch time of the
+/// version it shows, never a path or bytes.
+#[tauri::command]
+pub async fn save_remote_document_copy(
+    document_key: String,
+    fetched_at_ms: u64,
+    window: WebviewWindow,
+    offline: State<'_, OfflineCopies>,
+) -> Result<Option<String>, RemoteCacheError> {
+    if !is_canonical_web_key(&document_key) {
+        return Err(RemoteCacheError::InvalidRequest);
+    }
+    let cache = Arc::clone(&offline.cache);
+    let access = Arc::clone(&window.state::<Arc<DocumentAccessList>>());
+    in_background(move || {
+        let bytes = cache.stored_bytes(&document_key, fetched_at_ms)?;
+        // Owned by the window, so the dialog is modal.
+        let Some(chosen) = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .add_filter("Markdown", &MARKDOWN_FILTER_EXTENSIONS)
+            .set_file_name(suggested_copy_name(&document_key))
+            .blocking_save_file()
+            .and_then(|file| file.into_path().ok())
+        else {
+            return Ok(None);
+        };
+        write_copy_to(&access, &bytes, chosen).map(Some)
+    })
+    .await
+}
+
+/// The last part of the address path, readable, or a plain name when it could mislead or is not a
+/// safe file name.
+fn suggested_copy_name(document_key: &str) -> String {
+    let path = document_key.split(['?', '#']).next().unwrap_or_default();
+    let last_part = path.rsplit('/').next().unwrap_or_default();
+    let decoded = percent_decode_str(last_part).decode_utf8_lossy();
+    match validated_file_name(&decoded) {
+        Ok(name) if is_plain_file_name(name) => name.to_owned(),
+        _ => FALLBACK_COPY_NAME.to_owned(),
+    }
+}
+
+fn is_plain_file_name(name: &str) -> bool {
+    let is_plain_character = |character: char| {
+        !character.is_control()
+            && !is_format_control(character)
+            && !r#"<>:"/\|?*%"#.contains(character)
+    };
+    name.chars().all(is_plain_character)
+        && !name.ends_with(['.', ' '])
+        && !is_reserved_device_name(name)
+}
+
+/// Invisible characters that change how a name reads, such as a right-to-left override that shows
+/// `dm.exe` as `exe.md`.
+fn is_format_control(character: char) -> bool {
+    matches!(
+        character,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+    )
+}
+
+fn write_copy_to(
+    access: &DocumentAccessList,
+    bytes: &[u8],
+    chosen: PathBuf,
+) -> Result<String, RemoteCacheError> {
+    let write = || -> Result<String, DocumentError> {
+        let destination = with_markdown_extension(chosen);
+        access.check_writable_destination(&destination)?;
+        write_bytes_atomically(&destination, bytes)?;
+        access.grant_folder_of(&destination)?;
+        Ok(locate_document(&destination)?.display_path)
+    };
+    write().map_err(|_| RemoteCacheError::NotSaved)
 }
 
 /// The tab joins the window's open tabs before the read waits, so a later fetch never pushes its
@@ -307,6 +404,100 @@ mod tests {
 
         assert_eq!(failure, Err(RemoteCacheError::InvalidRequest));
         assert_eq!(offline.open_tabs.open_anywhere(), HashSet::new());
+    }
+
+    #[test]
+    fn copy_keeps_the_bytes_in_the_file_the_user_chose() {
+        let folder = tempfile::tempdir().unwrap();
+        let bytes = b"\xEF\xBB\xBF# Guide\r\nText\r\n";
+        let access = DocumentAccessList::default();
+
+        let saved = write_copy_to(&access, bytes, folder.path().join("guide copy")).unwrap();
+
+        let destination = folder.path().join("guide copy.md");
+        assert_eq!(std::fs::read(&destination).unwrap(), bytes);
+        assert!(saved.ends_with("guide copy.md"));
+        assert_eq!(
+            std::fs::read_dir(folder.path()).unwrap().count(),
+            1,
+            "no temporary file stays behind"
+        );
+    }
+
+    #[test]
+    fn copy_to_a_chosen_program_name_is_kept_as_markdown() {
+        let folder = tempfile::tempdir().unwrap();
+        let access = DocumentAccessList::default();
+
+        write_copy_to(&access, b"# Guide\n", folder.path().join("evil.exe")).unwrap();
+
+        assert_eq!(
+            std::fs::read(folder.path().join("evil.exe.md")).unwrap(),
+            b"# Guide\n"
+        );
+        assert!(!folder.path().join("evil.exe").exists());
+    }
+
+    #[test]
+    fn copy_to_a_folder_that_is_gone_is_reported_as_not_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let access = DocumentAccessList::default();
+        let chosen = folder.path().join("gone").join("guide.md");
+
+        let saved = write_copy_to(&access, b"# Guide\n", chosen);
+
+        assert_eq!(saved, Err(RemoteCacheError::NotSaved));
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    }
+
+    const DOCS: &str = "https://fixtures.mdx.test/docs/";
+
+    #[test]
+    fn suggests_the_last_part_of_the_address_as_the_copy_name() {
+        let cases = [
+            ("guide.md", "guide.md"),
+            ("read%20me.md", "read me.md"),
+            ("guide.md?ref=main", "guide.md"),
+            ("guide.md?path=a/b.md", "guide.md"),
+            ("guide.md#part", "guide.md"),
+        ];
+
+        for (path, expected) in cases {
+            assert_eq!(
+                suggested_copy_name(&format!("{DOCS}{path}")),
+                expected,
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn suggests_a_plain_name_for_an_address_whose_last_part_is_not_a_safe_file_name() {
+        let paths = [
+            "a%2F..%2Fb.md",
+            "%2E%2E",
+            "",
+            "x%3F.md",
+            "NUL.md",
+            "%E2%80%AEdm.exe",
+            "%0Aa.md",
+            "%25APPDATA%25",
+            "guide.md.",
+            "guide.md%20",
+            "a%E2%80%8Bb.md",
+        ];
+
+        for path in paths {
+            assert_eq!(
+                suggested_copy_name(&format!("{DOCS}{path}")),
+                FALLBACK_COPY_NAME,
+                "{path}"
+            );
+        }
+        assert_eq!(
+            suggested_copy_name("https://fixtures.mdx.test/"),
+            FALLBACK_COPY_NAME
+        );
     }
 
     #[test]

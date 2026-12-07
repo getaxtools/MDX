@@ -34,7 +34,13 @@ export const REMOTE_DOCUMENT_FAILURES = [
 export type RemoteDocumentFailure = (typeof REMOTE_DOCUMENT_FAILURES)[number];
 
 /** Why an offline copy could not be used; its message key is `errors.remoteCache.<failure>`. */
-export const REMOTE_CACHE_FAILURES = ['invalidRequest', 'notStored', 'storageUnavailable'] as const;
+export const REMOTE_CACHE_FAILURES = [
+  'invalidRequest',
+  'notStored',
+  'storageUnavailable',
+  'notSaved',
+  'otherVersionStored',
+] as const;
 
 export type RemoteCacheFailure = (typeof REMOTE_CACHE_FAILURES)[number];
 
@@ -109,4 +115,10 @@ export interface RemoteDocumentsPort {
   cacheSize(): Promise<RemoteCacheSize>;
   /** Removes every offline copy and resolves to how many there were; rejects with a `RemoteCacheError`. */
   clearCache(): Promise<number>;
+  /**
+   * Asks where to save a copy of the document's offline copy, byte for byte as it was fetched, and
+   * resolves to the saved path or `undefined` on cancel; rejects with a `RemoteCacheError`, which is
+   * `otherVersionStored` when the stored copy was not fetched at `fetchedAtMs`, the version shown.
+   */
+  saveCopy(documentKey: string, fetchedAtMs: number): Promise<string | undefined>;
 }

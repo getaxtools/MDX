@@ -2,16 +2,17 @@
   import { webAddressParts } from '@mdx/core';
   import type { Translator } from '@mdx/i18n';
   import TreeItemIcon from '../folder-tree/TreeItemIcon.svelte';
+  import type { WebDocumentStatusCommand } from './webAddressCommands';
 
   interface Props {
     /** The document's web key, which carries none of the hidden characters an address may be typed with. */
     address: string;
     fetchedAtMs: number | undefined;
     translator: Translator;
-    onCopyAddress: () => void;
+    onCommand: (command: WebDocumentStatusCommand) => void;
   }
 
-  const { address, fetchedAtMs, translator, onCopyAddress }: Props = $props();
+  const { address, fetchedAtMs, translator, onCommand }: Props = $props();
 
   const host = $derived(webAddressParts(address)?.host ?? '');
 </script>
@@ -24,7 +25,11 @@
 {#if fetchedAtMs !== undefined}
   <span>{translator.translate('statusBar.webDocument.fetchedAt', { fetchedAt: new Date(fetchedAtMs) })}</span>
 {/if}
-<button onclick={onCopyAddress}>{translator.translate('webDocument.copyAddress')}</button>
+<button onclick={() => onCommand('refreshWebDocument')}>{translator.translate('webDocument.refresh')}</button>
+<button onclick={() => onCommand('saveWebDocumentCopy')}
+  >{translator.translate('webDocument.saveCopy')}</button
+>
+<button onclick={() => onCommand('copyWebAddress')}>{translator.translate('webDocument.copyAddress')}</button>
 
 <style>
   .web-source {

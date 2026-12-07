@@ -5,8 +5,10 @@ import {
   type DocumentLocation,
   type OpenedDocument,
   type RemoteCacheFailure,
+  type RemoteDocumentAnswer,
   type RemoteDocumentText,
   type RemoteDocumentsPort,
+  type RemoteValidators,
 } from '@mdx/platform';
 
 /** What a web tab shows: its document with the time it was fetched, or why its offline copy is missing. */
@@ -20,6 +22,11 @@ export interface WebDocumentFetch {
   readonly openTabKeys: readonly string[];
 }
 
+/** What a refresh found: the document unchanged since it was fetched, or its new version, now shown. */
+export type WebDocumentRefresh =
+  | { readonly outcome: 'notModified'; readonly fetchedAtMs: number }
+  | { readonly outcome: 'changed'; readonly document: OpenedDocument };
+
 type FetchedText = RemoteDocumentText & { readonly fetchedAtMs: number };
 
 type CachedCopyOutcome =
@@ -30,6 +37,14 @@ interface ShownWebDocument {
   readonly document: OpenedDocument;
   readonly fetchedAtMs: number;
   readonly finalAddress: string;
+  readonly validators: RemoteValidators;
+}
+
+function validatorsOf({ etag, lastModified }: RemoteValidators): RemoteValidators {
+  return {
+    ...(etag === undefined ? {} : { etag }),
+    ...(lastModified === undefined ? {} : { lastModified }),
+  };
 }
 
 function openedDocumentOf(location: DocumentLocation, fetched: FetchedText): OpenedDocument {
@@ -71,23 +86,35 @@ export class OpenWebDocuments {
     return failure ? { state: 'missingCopy', failure } : undefined;
   }
 
-  /**
-   * Asks the web for the document without validators, so a missing copy is always replaced. Rejects as
-   * cancelled when the tabs were replaced meanwhile, by a workspace switch or Clear All Data.
-   */
-  async fetch({ location, requestId, openTabKeys }: WebDocumentFetch): Promise<OpenedDocument> {
-    if (!this.remoteDocuments) throw new RemoteDocumentError('invalidRequest');
-    const generation = this.generation;
-    const running = { isCancelled: false };
-    this.runningFetches.set(requestId, running);
-    const answer = await this.remoteDocuments
-      .fetch({ requestId, address: location.canonicalKey, openTabKeys })
-      .finally(() => this.runningFetches.delete(requestId));
-    if (generation !== this.generation || running.isCancelled) throw new RemoteDocumentError('cancelled');
+  /** Asks the web for the document without validators, so a missing copy is always replaced. */
+  async fetch(request: WebDocumentFetch): Promise<OpenedDocument> {
+    const answer = await this.ask(request, {});
     if (answer.outcome !== 'fetched') throw new RemoteDocumentError('invalidResponse');
-    const document = openedDocumentOf(location, answer);
-    this.show(document, answer);
-    return document;
+    return this.showFetched(request.location, answer);
+  }
+
+  /**
+   * Asks the web whether the shown document changed, sending what the server gave with it; a changed
+   * one replaces it. Without a shown document this is a plain fetch.
+   */
+  async refresh(request: WebDocumentFetch): Promise<WebDocumentRefresh> {
+    const shown = this.shown.get(request.location.canonicalKey);
+    const answer = await this.ask(request, shown?.validators ?? {});
+    if (answer.outcome === 'fetched') {
+      return { outcome: 'changed', document: this.showFetched(request.location, answer) };
+    }
+    if (!shown) throw new RemoteDocumentError('invalidResponse');
+    return { outcome: 'notModified', fetchedAtMs: shown.fetchedAtMs };
+  }
+
+  /**
+   * Saves the offline copy byte for byte where the user chooses; resolves to its path, or undefined on cancel.
+   * Refuses when the stored copy is not the version shown, as after another window refreshed it.
+   */
+  saveCopy(canonicalKey: string): Promise<string | undefined> {
+    const shown = this.shown.get(canonicalKey);
+    if (!this.remoteDocuments || !shown) return Promise.reject(new RemoteCacheError('notStored'));
+    return this.remoteDocuments.saveCopy(canonicalKey, shown.fetchedAtMs);
   }
 
   /** Stops a running fetch; its answer is dropped even when it was already on its way. */
@@ -128,6 +155,28 @@ export class OpenWebDocuments {
     this.missingCopies.clear();
     this.pendingReads.clear();
     this.revisions.clear();
+  }
+
+  /** Rejects as cancelled when the tabs were replaced meanwhile, by a workspace switch or Clear All Data. */
+  private async ask(
+    { location, requestId, openTabKeys }: WebDocumentFetch,
+    validators: RemoteValidators,
+  ): Promise<RemoteDocumentAnswer> {
+    if (!this.remoteDocuments) throw new RemoteDocumentError('invalidRequest');
+    const generation = this.generation;
+    const running = { isCancelled: false };
+    this.runningFetches.set(requestId, running);
+    const answer = await this.remoteDocuments
+      .fetch({ requestId, address: location.canonicalKey, ...validators, openTabKeys })
+      .finally(() => this.runningFetches.delete(requestId));
+    if (generation !== this.generation || running.isCancelled) throw new RemoteDocumentError('cancelled');
+    return answer;
+  }
+
+  private showFetched(location: DocumentLocation, fetched: FetchedText): OpenedDocument {
+    const document = openedDocumentOf(location, fetched);
+    this.show(document, fetched);
+    return document;
   }
 
   private readCopyOnce(location: DocumentLocation): Promise<void> {
@@ -171,6 +220,7 @@ export class OpenWebDocuments {
       document,
       fetchedAtMs: fetched.fetchedAtMs,
       finalAddress: fetched.finalAddress,
+      validators: validatorsOf(fetched),
     });
   }
 

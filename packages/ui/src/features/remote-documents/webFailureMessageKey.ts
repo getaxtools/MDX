@@ -40,6 +40,8 @@ const KEYS_BY_CACHE_FAILURE: Record<RemoteCacheFailure, MessageKey> = {
   invalidRequest: 'errors.remoteCache.invalidRequest',
   notStored: 'errors.remoteCache.notStored',
   storageUnavailable: 'errors.remoteCache.storageUnavailable',
+  notSaved: 'errors.remoteCache.notSaved',
+  otherVersionStored: 'errors.remoteCache.otherVersionStored',
 };
 
 export function webFailureMessageKey(error: unknown): MessageKey {

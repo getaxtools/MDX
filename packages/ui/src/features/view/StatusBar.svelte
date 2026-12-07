@@ -3,6 +3,7 @@
   import type { MessageKey, Translator } from '@mdx/i18n';
   import { isRemoteLocation } from '@mdx/platform';
   import WebDocumentStatus from '../remote-documents/WebDocumentStatus.svelte';
+  import type { WebDocumentStatusCommand } from '../remote-documents/webAddressCommands';
   import ContextMenu from '../../components/ContextMenu.svelte';
   import KindIcon from '../control-wheel/KindIcon.svelte';
   import { KIND_ICONS, kindColourOf, kindNameOf } from '../control-wheel/kindPresentation';
@@ -54,7 +55,7 @@
     /** The shown Notes workspace's protected section is unlocked, so a Lock button is shown. */
     isProtectedSectionUnlocked?: boolean;
     onLockProtectedNotes?: () => void;
-    onCopyWebAddress?: () => void;
+    onWebDocumentCommand?: (command: WebDocumentStatusCommand) => void;
   }
 
   const {
@@ -80,7 +81,7 @@
     onShowInjectionCheck = () => undefined,
     isProtectedSectionUnlocked = false,
     onLockProtectedNotes = () => undefined,
-    onCopyWebAddress = () => undefined,
+    onWebDocumentCommand = () => undefined,
   }: Props = $props();
 
   let encodingMenuRequest: ContextMenuRequest | undefined = $state();
@@ -184,7 +185,7 @@
         address={document.canonicalKey}
         fetchedAtMs={document.fetchedAtMs}
         {translator}
-        onCopyAddress={onCopyWebAddress}
+        onCommand={onWebDocumentCommand}
       />
     {/if}
     {#if document && injectionCheck}

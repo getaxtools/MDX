@@ -29,6 +29,10 @@ pub enum RemoteCacheError {
     NotStored,
     #[error("the offline copies could not be read or written")]
     StorageUnavailable,
+    #[error("the copy could not be saved")]
+    NotSaved,
+    #[error("the stored copy is not the version shown")]
+    OtherVersionStored,
 }
 
 impl From<io::Error> for RemoteCacheError {
@@ -175,6 +179,25 @@ impl RemoteCache {
                 fetched_at_ms: entry.fetched_at_ms,
                 images_allowed: entry.images_allowed,
             })
+        })
+    }
+
+    /// The offline copy exactly as it was fetched, for a copy saved byte for byte. Another window
+    /// may have stored a newer version since this one was shown, so the fetch time must match.
+    pub fn stored_bytes(
+        &self,
+        key: &str,
+        shown_fetched_at_ms: u64,
+    ) -> Result<Vec<u8>, RemoteCacheError> {
+        if !is_canonical_web_key(key) {
+            return Err(RemoteCacheError::InvalidRequest);
+        }
+        self.with_index(|folder, index| {
+            let entry = index.get(key).ok_or(RemoteCacheError::NotStored)?;
+            if entry.fetched_at_ms != shown_fetched_at_ms {
+                return Err(RemoteCacheError::OtherVersionStored);
+            }
+            read_copy(folder, entry)?.ok_or(RemoteCacheError::NotStored)
         })
     }
 
@@ -469,6 +492,49 @@ mod tests {
             cache.allow_images("https://example.org/never-fetched.md"),
             Err(RemoteCacheError::NotStored)
         );
+    }
+
+    #[test]
+    fn copy_keeps_the_bytes() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        let bytes = b"\xEF\xBB\xBF# Guide\r\nText\r\n";
+        store(&cache, GUIDE, &fetched(GUIDE, bytes));
+
+        let stored = RemoteCache::new(folder.path()).stored_bytes(GUIDE, FETCHED_AT_MS);
+
+        assert_eq!(stored.unwrap(), bytes);
+    }
+
+    #[test]
+    fn copy_of_a_version_other_than_the_one_shown_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        store(
+            &cache,
+            GUIDE,
+            &fetched(GUIDE, b"# Fetched by another window\n"),
+        );
+
+        let stored = cache.stored_bytes(GUIDE, FETCHED_AT_MS - 1);
+
+        assert_eq!(stored, Err(RemoteCacheError::OtherVersionStored));
+        assert_eq!(
+            serde_json::to_string(&RemoteCacheError::OtherVersionStored).unwrap(),
+            r#"{"code":"otherVersionStored"}"#
+        );
+    }
+
+    #[test]
+    fn stored_bytes_refuse_a_missing_copy_and_a_key_that_is_not_a_web_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+
+        let missing = cache.stored_bytes(GUIDE, FETCHED_AT_MS);
+        let local = cache.stored_bytes("C:\\Notes\\guide.md", FETCHED_AT_MS);
+
+        assert_eq!(missing, Err(RemoteCacheError::NotStored));
+        assert_eq!(local, Err(RemoteCacheError::InvalidRequest));
     }
 
     #[test]
@@ -1015,6 +1081,10 @@ Set-Cookie: a=b",
         assert_eq!(
             serde_json::to_string(&RemoteCacheError::StorageUnavailable).unwrap(),
             r#"{"code":"storageUnavailable"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&RemoteCacheError::NotSaved).unwrap(),
+            r#"{"code":"notSaved"}"#
         );
     }
 }

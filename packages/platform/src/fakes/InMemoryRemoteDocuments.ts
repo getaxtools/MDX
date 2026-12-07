@@ -21,6 +21,10 @@ export class InMemoryRemoteDocuments implements RemoteDocumentsPort {
   readonly openedCopyKeys: string[] = [];
   /** While held, fetches wait until `release` or `cancel`, as a slow site would make them. */
   isHeld = false;
+  /** Where the user saves a copy; `undefined` cancels the save. */
+  copyDestination: string | undefined = String.raw`C:\Copies\document.md`;
+  /** Every copy saved, with the text it was saved with. */
+  readonly savedCopies: { readonly documentKey: string; readonly path: string; readonly text: string }[] = [];
   private readonly running = new Map<string, (isCancelled: boolean) => void>();
 
   async fetch(request: RemoteDocumentRequest): Promise<RemoteDocumentAnswer> {
@@ -65,6 +69,15 @@ export class InMemoryRemoteDocuments implements RemoteDocumentsPort {
     const cleared = this.copies.size;
     this.copies.clear();
     return Promise.resolve(cleared);
+  }
+
+  saveCopy(documentKey: string, fetchedAtMs: number): Promise<string | undefined> {
+    const copy = this.copies.get(documentKey);
+    if (!copy) return Promise.reject(new RemoteCacheError('notStored'));
+    if (copy.fetchedAtMs !== fetchedAtMs) return Promise.reject(new RemoteCacheError('otherVersionStored'));
+    const path = this.copyDestination;
+    if (path !== undefined) this.savedCopies.push({ documentKey, path, text: copy.text });
+    return Promise.resolve(path);
   }
 
   private keepCopy(documentKey: string, document: RemoteDocumentText & { fetchedAtMs: number }): void {

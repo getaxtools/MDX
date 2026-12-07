@@ -18,7 +18,7 @@ const NOTES_KEY = 'https://docs.example.org/notes.md';
 const LOCAL_PATH = 'C:\\Docs\\Local.md';
 const FETCHED_AT_MS = 5_000;
 
-function fetched(text: string, finalAddress: string): RemoteDocumentAnswer {
+function fetched(text: string, finalAddress: string): Extract<RemoteDocumentAnswer, { outcome: 'fetched' }> {
   return {
     outcome: 'fetched',
     finalAddress,
@@ -331,6 +331,93 @@ describe('ViewerSession web documents', () => {
       state: 'missingCopy',
       failure: 'notStored',
     });
+  });
+
+  it('no changes', async () => {
+    const { session, remoteDocuments } = createSession();
+    const shown = await session.openWebDocument(GUIDE_KEY, 'open-guide');
+    remoteDocuments.answers.set(GUIDE_KEY, { outcome: 'notModified', etag: '"v1"' });
+
+    const refreshed = await session.refreshWebDocument(GUIDE_KEY, 'refresh-guide');
+
+    expect(refreshed).toEqual({ outcome: 'notModified', fetchedAtMs: FETCHED_AT_MS });
+    expect(remoteDocuments.requests.at(-1)).toEqual({
+      requestId: 'refresh-guide',
+      address: GUIDE_KEY,
+      etag: '"v1"',
+      lastModified: 'Tue, 01 Dec 2026 10:00:00 GMT',
+      openTabKeys: [GUIDE_KEY],
+    });
+    expect(await session.loadActiveDocument()).toBe(shown);
+  });
+
+  it('changed document', async () => {
+    const { session, remoteDocuments } = createSession();
+    await session.openWebDocument(GUIDE_KEY, 'open-guide');
+    session.updateTabs((tabStrip) => tabStrip.updateScrollRatio(GUIDE_KEY, 0.5));
+    remoteDocuments.answers.set(GUIDE_KEY, { ...fetched('# Guide v2', GUIDE_KEY), fetchedAtMs: 9_000 });
+
+    const refreshed = await session.refreshWebDocument(GUIDE_KEY, 'refresh-guide');
+
+    expect(refreshed).toMatchObject({ outcome: 'changed', document: { text: '# Guide v2' } });
+    expect(await session.loadActiveDocument()).toMatchObject({ text: '# Guide v2' });
+    expect(session.webDocumentStatus(GUIDE_KEY)).toMatchObject({ fetchedAtMs: 9_000 });
+    expect(session.currentState().tabStrip.tabs()[0]?.scrollRatio).toBe(0.5);
+  });
+
+  it('refreshes a web tab whose offline copy is missing with a plain fetch', async () => {
+    const first = await restartWithTwoWebTabs();
+    first.remoteDocuments.copies.delete(NOTES_KEY);
+    const second = createSession({ appState: first.appState, remoteDocuments: first.remoteDocuments });
+    await second.session.restore();
+
+    const refreshed = await second.session.refreshWebDocument(NOTES_KEY, 'refresh-notes');
+
+    expect(refreshed).toMatchObject({ outcome: 'changed', document: { text: '# Notes' } });
+    expect(first.remoteDocuments.requests).toEqual([
+      { requestId: 'refresh-notes', address: NOTES_KEY, openTabKeys: [NOTES_KEY, GUIDE_KEY] },
+    ]);
+  });
+
+  it('saves a copy of a web tab where the user chose and nothing for any other tab', async () => {
+    const { session, remoteDocuments } = createSession();
+    await session.openDocument(LOCAL_PATH);
+    await session.openWebDocument(GUIDE_KEY, 'open-guide');
+
+    const savedPath = await session.saveWebDocumentCopy(GUIDE_KEY);
+    const localSave = await session.saveWebDocumentCopy(tabKeysOf(session)[0] ?? '');
+
+    expect(savedPath).toBe(remoteDocuments.copyDestination);
+    expect(localSave).toBeUndefined();
+    expect(remoteDocuments.savedCopies).toEqual([
+      { documentKey: GUIDE_KEY, path: remoteDocuments.copyDestination, text: '# Guide' },
+    ]);
+  });
+
+  it('refuses to save a copy once another window stored a different version', async () => {
+    const first = createSession();
+    await first.session.openWebDocument(GUIDE_KEY, 'open-guide');
+    const other = createSession({ remoteDocuments: first.remoteDocuments });
+    first.remoteDocuments.answers.set(GUIDE_KEY, { ...fetched('# Guide v2', GUIDE_KEY), fetchedAtMs: 9_000 });
+    await other.session.openWebDocument(GUIDE_KEY, 'open-guide-elsewhere');
+
+    const saving = first.session.saveWebDocumentCopy(GUIDE_KEY);
+
+    await expect(saving).rejects.toEqual(new RemoteCacheError('otherVersionStored'));
+    expect(first.remoteDocuments.savedCopies).toEqual([]);
+  });
+
+  it('refuses to save a copy of a web tab whose offline copy is missing', async () => {
+    const first = await restartWithTwoWebTabs();
+    first.remoteDocuments.copies.delete(NOTES_KEY);
+    const second = createSession({ appState: first.appState, remoteDocuments: first.remoteDocuments });
+    await second.session.restore();
+    await second.session.loadActiveDocument().catch(() => undefined);
+
+    const saving = second.session.saveWebDocumentCopy(NOTES_KEY);
+
+    await expect(saving).rejects.toEqual(new RemoteCacheError('notStored'));
+    expect(first.remoteDocuments.savedCopies).toEqual([]);
   });
 
   it('restores a web tab from its key and drops one whose key is not a web key in its own form', async () => {

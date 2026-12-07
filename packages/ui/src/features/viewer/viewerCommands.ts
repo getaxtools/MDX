@@ -24,7 +24,7 @@ import type { SpecViewerCommand } from '../spec-viewer/specViewerCommands';
 import type { ViewCommand } from '../view/viewCommands';
 import type { InjectionCheckCommand } from '../prompt-injection/injectionCheckCommands';
 import type { ProtectedNotesCommand } from '../protected-notes/protectedNotesCommands';
-import type { CopyWebAddressCommand } from '../remote-documents/webAddressCommands';
+import type { WebDocumentCommand } from '../remote-documents/webAddressCommands';
 
 export type ViewerCommand =
   | TabCommand
@@ -53,7 +53,7 @@ export type ViewerCommand =
   | SpecViewerCommand
   | InjectionCheckCommand
   | FileArcCommand
-  | CopyWebAddressCommand
+  | WebDocumentCommand
   | { readonly kind: 'toggleFullScreen' }
   | { readonly kind: 'openLanguageSettings' }
   | { readonly kind: 'openNewWindow' }

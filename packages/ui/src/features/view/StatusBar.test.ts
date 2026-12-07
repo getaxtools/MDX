@@ -74,17 +74,17 @@ describe('StatusBar', () => {
     };
 
     function renderWebStatusBar(document = webDocument) {
-      const onCopyWebAddress = vi.fn();
+      const onWebDocumentCommand = vi.fn();
       render(StatusBar, {
         document,
         zoomPercent: 100,
         isSourceView: false,
         translator: createTranslator(),
         onResetZoom: vi.fn(),
-        onCopyWebAddress,
+        onWebDocumentCommand,
       });
       return {
-        onCopyWebAddress,
+        onWebDocumentCommand,
         statusBar: screen.getByRole('contentinfo', { name: 'Document information' }),
       };
     }
@@ -129,12 +129,25 @@ describe('StatusBar', () => {
       expect(statusBar.querySelector('.location')?.getAttribute('dir')).toBe('ltr');
     });
 
-    it('copies the address with its Copy Address button', async () => {
-      const { onCopyWebAddress } = renderWebStatusBar();
+    it.each([
+      ['Copy Address', 'copyWebAddress'],
+      ['Refresh', 'refreshWebDocument'],
+      ['Save a Copy', 'saveWebDocumentCopy'],
+    ])('runs its %s button', async (name, kind) => {
+      const { onWebDocumentCommand } = renderWebStatusBar();
 
-      await userEvent.click(screen.getByRole('button', { name: 'Copy Address' }));
+      await userEvent.click(screen.getByRole('button', { name }));
 
-      expect(onCopyWebAddress).toHaveBeenCalledOnce();
+      expect(onWebDocumentCommand).toHaveBeenCalledExactlyOnceWith(kind);
+    });
+
+    it('reaches its buttons with the keyboard', async () => {
+      const { onWebDocumentCommand } = renderWebStatusBar();
+      screen.getByRole('button', { name: 'Refresh' }).focus();
+
+      await userEvent.keyboard('{Enter}');
+
+      expect(onWebDocumentCommand).toHaveBeenCalledExactlyOnceWith('refreshWebDocument');
     });
 
     it('offers no reopening with another encoding', () => {

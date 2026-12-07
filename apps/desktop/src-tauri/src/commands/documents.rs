@@ -15,7 +15,7 @@ use crate::open_requests::{MAIN_WINDOW_LABEL, StartupDocuments, grant_documents}
 
 const MAX_PATH_CHARACTERS: usize = 32_767;
 const MAX_STATUS_CHECKS: usize = 500;
-const MARKDOWN_FILTER_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdown", "mkd", "mdx"];
+pub(crate) const MARKDOWN_FILTER_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdown", "mkd", "mdx"];
 
 /// Opens a document, decoded with `encoding` when the user chose one, or else detected.
 #[tauri::command]

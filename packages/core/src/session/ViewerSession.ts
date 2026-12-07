@@ -25,7 +25,11 @@ import { FavouritesList } from '../favourites/FavouritesList';
 import { locationAfterNoteMove, type MovedNote } from '../notes/noteMoves';
 import { OpenProtectedNotes, type ProtectedNoteSaver } from '../protected-notes/OpenProtectedNotes';
 import { RecentFilesList } from '../recent-files/RecentFilesList';
-import { OpenWebDocuments, type WebDocumentStatus } from '../remote-documents/OpenWebDocuments';
+import {
+  OpenWebDocuments,
+  type WebDocumentRefresh,
+  type WebDocumentStatus,
+} from '../remote-documents/OpenWebDocuments';
 import { webDocumentLocation } from '../remote-documents/webDocumentLocation';
 import { webTabKeysByImportance } from '../remote-documents/webTabKeysByImportance';
 import type { ShortcutOverrides } from '../shortcuts/parseShortcutOverrides';
@@ -431,6 +435,29 @@ export class ViewerSession {
     this.webDocuments.keepOnly((key) => this.state.tabStrip.isOpen(key));
     this.replaceState({ ...this.state });
     return document;
+  }
+
+  /** Asks the web whether an open web tab changed; a changed document replaces it at the same reading position. */
+  async refreshWebDocument(canonicalKey: string, requestId: string): Promise<WebDocumentRefresh | undefined> {
+    const tab = this.tabOf(canonicalKey);
+    if (!tab || !isRemoteLocation(tab.location)) return undefined;
+    const refreshed = await this.webDocuments.refresh({
+      location: tab.location,
+      requestId,
+      openTabKeys: webTabKeysByImportance(this.state.tabStrip),
+    });
+    if (refreshed.outcome === 'changed') {
+      this.webDocuments.keepOnly((key) => this.state.tabStrip.isOpen(key));
+      this.replaceState({ ...this.state });
+    }
+    return refreshed;
+  }
+
+  /** Saves the fetched bytes of an open web tab where the user chooses; undefined on cancel or for any other tab. */
+  async saveWebDocumentCopy(canonicalKey: string): Promise<string | undefined> {
+    const tab = this.tabOf(canonicalKey);
+    if (!tab || !isRemoteLocation(tab.location)) return undefined;
+    return this.webDocuments.saveCopy(canonicalKey);
   }
 
   /** What an open web tab shows, or undefined for any other tab. */

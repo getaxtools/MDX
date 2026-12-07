@@ -109,6 +109,7 @@ import {
   type UnsavedChangesRequest,
 } from '../saving/DocumentSaving';
 import { checkWebAddress } from '../remote-documents/webAddressEntry';
+import { WebDocumentActions } from '../remote-documents/WebDocumentActions';
 import { webFailureMessageKey } from '../remote-documents/webFailureMessageKey';
 import { SampleActions } from '../samples/SampleActions';
 import { effectiveCommandShortcuts } from '../shortcuts/effectiveCommandShortcuts';
@@ -533,6 +534,7 @@ export class ViewerController {
   private readonly editing = new DocumentEditing();
   private readonly editingActions: EditingActions;
   private readonly editingModes: EditingModeActions;
+  private readonly webDocumentActions: WebDocumentActions;
   private readonly navigation: DocumentNavigation;
   private readonly samples: SampleActions;
   private readonly documentAttachments: DocumentAttachments | undefined;
@@ -552,6 +554,7 @@ export class ViewerController {
     this.editingActions = this.createEditingActions();
     this.propertyEditing = this.createPropertyEditing();
     this.editingModes = this.createEditingModes();
+    this.webDocumentActions = this.createWebDocumentActions();
     this.liveReload = dependencies.watcher
       ? new LiveReload(dependencies.watcher, dependencies.session, (changedKeys) => {
           this.refreshPathStatuses({ isForced: true });
@@ -579,6 +582,12 @@ export class ViewerController {
     this.specProjectChecks = this.createSpecProjectChecks();
     this.specViewerActions = this.createSpecViewerActions();
     this.injectionChecks = this.createInjectionCheckActions();
+  }
+
+  private createWebDocumentActions(): WebDocumentActions {
+    return new WebDocumentActions(this.dependencies, {
+      showNotice: (key, values, actions) => this.showNotice(key, values, actions),
+    });
   }
 
   private createEditingActions(): EditingActions {
@@ -1669,6 +1678,10 @@ export class ViewerController {
     goForward: () => this.navigation.goForward(),
     copyPath: ({ path }) => this.copyPath(path),
     copyWebAddress: ({ canonicalKey }) => this.copyWebAddress(canonicalKey),
+    refreshWebDocument: ({ canonicalKey }) => this.webDocumentActions.refresh(canonicalKey),
+    fetchWebDocumentAgain: ({ canonicalKey }) => this.webDocumentActions.fetchAgain(canonicalKey),
+    saveWebDocumentCopy: ({ canonicalKey }) => this.webDocumentActions.saveCopy(canonicalKey),
+    openSavedCopy: ({ path }) => this.openDocument(path),
     revealInFileManager: ({ path }) => this.revealInFileManager(path),
     toggleFullScreen: () => this.dependencies.desktopShell?.toggleFullScreen(),
     openLanguageSettings: () => this.dependencies.desktopShell?.openLanguageSettings(),
@@ -1990,7 +2003,9 @@ export class ViewerController {
   }
 
   private toggleActiveDocumentEditing(): void {
-    this.editingActions.toggleActiveDocument();
+    const location = this.dependencies.session.currentState().tabStrip.activeTab()?.location;
+    if (location && isRemoteLocation(location)) this.webDocumentActions.offerCopy(location.canonicalKey);
+    else this.editingActions.toggleActiveDocument();
   }
 
   private showDocumentMode(mode: DocumentMode): void {
@@ -2004,10 +2019,17 @@ export class ViewerController {
     if (this.editingActions.isActiveDocumentEditing() !== shouldEdit) this.toggleActiveDocumentEditing();
   }
 
-  /** Reads the active document from disk again; unsaved edits are dropped only once the user agrees. */
+  /**
+   * Reads the active document from disk again, or asks the site whether a web document changed;
+   * unsaved edits are dropped only once the user agrees.
+   */
   private async reloadActiveDocument(): Promise<void> {
     const { session, translator } = this.dependencies;
     const location = session.currentState().tabStrip.activeTab()?.location;
+    if (location && isRemoteLocation(location)) {
+      await this.webDocumentActions.refresh(location.canonicalKey);
+      return;
+    }
     if (!location || !hasFile(location)) return;
     const { canonicalKey } = location;
     if (!this.editing.hasUnsavedChanges(canonicalKey)) {
@@ -2340,6 +2362,19 @@ export class ViewerController {
     this.showNotice(key, { path }, actions);
   }
 
+  /** A web tab whose offline copy is missing offers to fetch it again, and asks the site only when chosen. */
+  private showActiveDocumentFailure(error: unknown, location: DocumentLocation): void {
+    if (error instanceof RemoteCacheError && isRemoteLocation(location)) {
+      this.showNotice(
+        webFailureMessageKey(error),
+        undefined,
+        this.webDocumentActions.fetchAgainActions(location.canonicalKey),
+      );
+      return;
+    }
+    this.showOpenFailure(error, location.displayPath);
+  }
+
   private handleSessionChange(): void {
     // First, since steps below may publish on their own.
     this.dropLeftProtectedNote();
@@ -2524,7 +2559,7 @@ export class ViewerController {
     try {
       return await this.dependencies.session.loadActiveDocument();
     } catch (error) {
-      this.showOpenFailure(error, activeTab.location.displayPath);
+      this.showActiveDocumentFailure(error, activeTab.location);
       return undefined;
     }
   }
