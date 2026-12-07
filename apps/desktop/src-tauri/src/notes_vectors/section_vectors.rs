@@ -20,7 +20,8 @@ pub struct NoteSectionHashes {
 pub struct VectorWork {
     /// Sections with no stored vector, each hash once, to embed.
     pub hashes_to_embed: Vec<String>,
-    /// Vectors no section uses any more, already deleted, to take out of the search index.
+    /// Vectors no section uses any more or of the wrong length, already deleted, to take out of
+    /// the search index.
     pub dropped: Vec<VectorId>,
 }
 
@@ -30,20 +31,28 @@ pub struct EmbeddedSection {
 }
 
 impl VectorCache {
-    /// Records the notes' sections, then drops the vectors no section uses any more; a note renamed
-    /// within one change set keeps its vectors.
+    /// Records the notes' sections, then drops the vectors no section uses any more and those of
+    /// the wrong length, which are embedded again; a note renamed within one change set keeps its
+    /// vectors.
     pub fn apply_note_changes(
         &mut self,
         changes: &[NoteSectionHashes],
     ) -> Result<VectorWork, VectorCacheError> {
+        let vector_length = self.stored_vector_length();
         let transaction = self.connection.transaction()?;
         let mut released = BTreeSet::new();
         for change in changes {
             released.extend(section_hashes_of(&transaction, &change.note_path)?);
             replace_note_sections(&transaction, change)?;
         }
+        let mut dropped = drop_unused_vectors(&transaction, &released)?;
+        dropped.extend(drop_vectors_of_wrong_length(
+            &transaction,
+            changes,
+            vector_length,
+        )?);
         let work = VectorWork {
-            dropped: drop_unused_vectors(&transaction, &released)?,
+            dropped,
             hashes_to_embed: hashes_without_vectors(&transaction, changes)?,
         };
         transaction.commit()?;
@@ -112,6 +121,30 @@ fn drop_unused_vectors(
     let mut dropped = Vec::new();
     for hash in released {
         if let Some(id) = delete.query_row([hash], |row| row.get(0)).optional()? {
+            dropped.push(VectorId(id));
+        }
+    }
+    Ok(dropped)
+}
+
+fn drop_vectors_of_wrong_length(
+    transaction: &Transaction<'_>,
+    changes: &[NoteSectionHashes],
+    vector_length: i64,
+) -> Result<Vec<VectorId>, rusqlite::Error> {
+    let mut delete = transaction.prepare_cached(
+        "DELETE FROM section_vectors WHERE section_hash = ?1 AND length(vector) <> ?2 RETURNING id",
+    )?;
+    let hashes: BTreeSet<&String> = changes
+        .iter()
+        .flat_map(|change| &change.section_hashes)
+        .collect();
+    let mut dropped = Vec::new();
+    for hash in hashes {
+        if let Some(id) = delete
+            .query_row(params![hash, vector_length], |row| row.get(0))
+            .optional()?
+        {
             dropped.push(VectorId(id));
         }
     }
@@ -322,6 +355,35 @@ mod tests {
         assert_eq!(removed.dropped, [old_id]);
         assert_ne!(new_id, old_id);
         assert!(cache.stored_vectors(&[old_id]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_stored_vector_of_the_wrong_length_is_embedded_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut cache = open_cache(&folder);
+        cache
+            .apply_note_changes(&[note("A.md", &["intro"])])
+            .unwrap();
+        let damaged_id = cache.store_vectors(&[embedded("intro")]).unwrap()[0].unwrap();
+        cache
+            .connection
+            .execute(
+                "UPDATE section_vectors SET vector = x'0102' WHERE id = ?1",
+                [damaged_id.0],
+            )
+            .unwrap();
+
+        let work = cache
+            .apply_note_changes(&[note("A.md", &["intro"])])
+            .unwrap();
+        let rebuilt_id = cache.store_vectors(&[embedded("intro")]).unwrap()[0].unwrap();
+
+        assert_eq!(work.hashes_to_embed, ["intro"]);
+        assert_eq!(work.dropped, [damaged_id]);
+        assert_eq!(
+            cache.stored_vectors(&[rebuilt_id]).unwrap(),
+            [(rebuilt_id, embedded("intro").vector)]
+        );
     }
 
     #[test]

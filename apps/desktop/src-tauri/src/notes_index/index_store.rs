@@ -395,11 +395,14 @@ pub fn erase_note(file_path: &Path, note_path: &str) -> Result<(), IndexError> {
 
 /// Deletes every index file in the folder and nothing else; returns how many indexes there were.
 pub fn remove_index_files_in(index_folder: &Path) -> Result<usize, IndexError> {
-    let Ok(entries) = fs::read_dir(index_folder) else {
-        return Ok(0);
+    let entries = match fs::read_dir(index_folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error.into()),
     };
     let mut removed = 0;
-    for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
+    for entry in entries {
+        let path = entry?.path();
         if path
             .extension()
             .is_some_and(|extension| extension == INDEX_FILE_EXTENSION)

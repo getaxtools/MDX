@@ -161,13 +161,15 @@ fn configure(connection: &Connection) -> Result<(), rusqlite::Error> {
 /// Deletes every vector cache in the folder with its log files, and nothing else; returns how many
 /// caches there were.
 pub fn remove_vector_caches_in(index_folder: &Path) -> io::Result<usize> {
-    let Ok(entries) = fs::read_dir(index_folder) else {
-        return Ok(0);
+    let entries = match fs::read_dir(index_folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
     };
-    let cache_paths: BTreeSet<PathBuf> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| cache_path_of(&entry.path()))
-        .collect();
+    let mut cache_paths = BTreeSet::new();
+    for entry in entries {
+        cache_paths.extend(cache_path_of(&entry?.path()));
+    }
     for cache_path in &cache_paths {
         remove_cache_files(cache_path)?;
     }
@@ -413,6 +415,26 @@ mod tests {
         for name in kept_files {
             assert!(folder.path().join(name).exists(), "{name}");
         }
+    }
+
+    #[test]
+    fn removing_the_caches_of_a_folder_that_cannot_be_listed_is_reported() {
+        let parent = tempfile::tempdir().unwrap();
+        let not_a_folder = parent.path().join("notes-indexes");
+        fs::write(&not_a_folder, b"a file, not a folder").unwrap();
+
+        let result = remove_vector_caches_in(&not_a_folder);
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn removing_the_caches_of_a_missing_folder_removes_none() {
+        let parent = tempfile::tempdir().unwrap();
+
+        let removed = remove_vector_caches_in(&parent.path().join("never-created")).unwrap();
+
+        assert_eq!(removed, 0);
     }
 
     #[test]

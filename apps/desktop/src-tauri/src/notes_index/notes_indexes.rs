@@ -774,4 +774,26 @@ mod tests {
             "# Plan\n"
         );
     }
+
+    #[test]
+    fn clearing_data_reports_an_index_folder_that_cannot_be_listed() {
+        let parent = tempfile::tempdir().unwrap();
+        let not_a_folder = parent.path().join("notes-indexes");
+        fs::write(&not_a_folder, b"a file, not a folder").unwrap();
+        let indexes = NotesIndexes::new(not_a_folder);
+
+        let result = indexes.clear_all();
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn clearing_data_before_any_index_was_built_succeeds() {
+        let parent = tempfile::tempdir().unwrap();
+        let indexes = NotesIndexes::new(parent.path().join("never-created"));
+
+        let removed = indexes.clear_all().unwrap();
+
+        assert_eq!(removed, 0);
+    }
 }

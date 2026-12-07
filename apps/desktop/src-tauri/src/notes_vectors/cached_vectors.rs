@@ -23,7 +23,7 @@ impl VectorCache {
     }
 
     /// One byte per dimension; a vector of another length is never read, as it would rank wrongly.
-    fn stored_vector_length(&self) -> i64 {
+    pub(super) fn stored_vector_length(&self) -> i64 {
         i64::try_from(self.model().dimensions).unwrap_or(i64::MAX)
     }
 }
