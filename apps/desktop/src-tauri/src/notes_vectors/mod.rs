@@ -8,3 +8,5 @@ mod synthetic_vectors;
 mod vector_benchmark;
 mod vector_cache;
 mod vector_index;
+
+pub use vector_cache::remove_vector_caches_in;

@@ -6,19 +6,25 @@ use super::vector_cache::{VectorCache, VectorCacheError};
 use super::vector_index::StoredVectors;
 
 impl VectorCache {
-    /// Hands every stored vector to `visit`, to fill a search index when the workspace opens.
+    /// Hands every stored vector of the model's dimensions to `visit`, to fill a search index when
+    /// the workspace opens.
     pub fn each_stored_vector(
         &self,
         mut visit: impl FnMut(VectorId, Int8Vector),
     ) -> Result<(), VectorCacheError> {
-        let mut statement = self
-            .connection
-            .prepare("SELECT id, scale, vector FROM section_vectors ORDER BY id")?;
-        let mut rows = statement.query([])?;
+        let mut statement = self.connection.prepare(
+            "SELECT id, scale, vector FROM section_vectors WHERE length(vector) = ?1 ORDER BY id",
+        )?;
+        let mut rows = statement.query([self.stored_vector_length()])?;
         while let Some(row) = rows.next()? {
             visit(VectorId(row.get(0)?), vector_from(row, 1)?);
         }
         Ok(())
+    }
+
+    /// One byte per dimension; a vector of another length is never read, as it would rank wrongly.
+    fn stored_vector_length(&self) -> i64 {
+        i64::try_from(self.model().dimensions).unwrap_or(i64::MAX)
     }
 }
 
@@ -27,13 +33,14 @@ impl StoredVectors for VectorCache {
         &self,
         ids: &[VectorId],
     ) -> Result<Vec<(VectorId, Int8Vector)>, VectorCacheError> {
-        let mut statement = self
-            .connection
-            .prepare_cached("SELECT scale, vector FROM section_vectors WHERE id = ?1")?;
+        let mut statement = self.connection.prepare_cached(
+            "SELECT scale, vector FROM section_vectors WHERE id = ?1 AND length(vector) = ?2",
+        )?;
+        let vector_length = self.stored_vector_length();
         let mut found = Vec::with_capacity(ids.len());
         for id in ids {
             if let Some(vector) = statement
-                .query_row([id.0], |row| vector_from(row, 0))
+                .query_row([id.0, vector_length], |row| vector_from(row, 0))
                 .optional()?
             {
                 found.push((*id, vector));
@@ -100,6 +107,28 @@ mod tests {
                 (*ids.get(1).unwrap(), Int8Vector::quantized(&[0.0, -1.0])),
             ]
         );
+    }
+
+    #[test]
+    fn a_stored_vector_of_other_dimensions_is_never_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let (cache, ids) = cache_with_two_vectors(&folder);
+        let first = ids.first().unwrap().unwrap();
+        let second = ids.get(1).unwrap().unwrap();
+        cache
+            .connection
+            .execute(
+                "UPDATE section_vectors SET vector = x'010203' WHERE id = ?1",
+                [second.0],
+            )
+            .unwrap();
+        let mut visited = Vec::new();
+
+        cache.each_stored_vector(|id, _| visited.push(id)).unwrap();
+        let read = cache.stored_vectors(&[first, second]).unwrap();
+
+        assert_eq!(visited, [first]);
+        assert_eq!(read, [(first, Int8Vector::quantized(&[1.0, 0.0]))]);
     }
 
     #[test]

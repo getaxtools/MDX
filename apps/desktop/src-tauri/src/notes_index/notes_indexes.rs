@@ -13,6 +13,8 @@ use super::index_build::{BuildProgress, DiskNoteFolder, NoteChange, reconcile_in
 use super::index_store::{
     IndexError, IndexOpening, NotesIndex, erase_note, index_file_path, remove_index_files_in,
 };
+use crate::notes_vectors::remove_vector_caches_in;
+
 use super::link_updates::{LinkUpdatePlan, NoteMove, plan_link_updates};
 use super::note_links::{
     Backlink, NoteHeading, NoteSuggestion, TagCount, backlinks_of, headings_of_link_target,
@@ -123,9 +125,9 @@ impl NotesIndexes {
         stop_unshown(&mut self.lock_shown(), window_label);
     }
 
-    /// Removes every notes index, for Clear All Data; the notes themselves are never touched.
-    /// The shown indexes are closed first, so their files can be deleted; the count of files removed
-    /// is returned.
+    /// Removes every notes index and the vector cache beside it, for Clear All Data; the notes
+    /// themselves are never touched. The shown indexes are closed first, so their files can be
+    /// deleted; the count of notes indexes removed is returned.
     pub fn clear_all(&self) -> Result<usize, IndexError> {
         let threads: Vec<_> = self
             .lock_shown()
@@ -138,7 +140,9 @@ impl NotesIndexes {
         for thread in threads {
             let _ = thread.join();
         }
-        remove_index_files_in(&self.index_folder)
+        let removed = remove_index_files_in(&self.index_folder)?;
+        remove_vector_caches_in(&self.index_folder)?;
+        Ok(removed)
     }
 
     /// The ids of the shown locations whose folder this is.
@@ -742,5 +746,32 @@ mod tests {
             "# Plan\n"
         );
         assert_eq!(indexes.search("location-1", "plan").unwrap(), None);
+    }
+
+    #[test]
+    fn clearing_data_removes_the_vector_caches_with_their_logs() {
+        let location = tempfile::tempdir().unwrap();
+        fs::write(location.path().join("Plan.md"), "# Plan\n").unwrap();
+        let index_folder = tempfile::tempdir().unwrap();
+        let vector_files = [
+            "location-1.notes-vectors",
+            "location-1.notes-vectors-wal",
+            "location-1.notes-vectors-shm",
+        ];
+        for name in vector_files {
+            fs::write(index_folder.path().join(name), b"vectors").unwrap();
+        }
+        let indexes = NotesIndexes::new(index_folder.path().to_path_buf());
+        wait_until_built(&show(&indexes, location.path()));
+
+        indexes.clear_all().unwrap();
+
+        for name in vector_files {
+            assert!(!index_folder.path().join(name).exists(), "{name}");
+        }
+        assert_eq!(
+            fs::read_to_string(location.path().join("Plan.md")).unwrap(),
+            "# Plan\n"
+        );
     }
 }

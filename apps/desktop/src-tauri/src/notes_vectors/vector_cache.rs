@@ -1,18 +1,22 @@
+use std::collections::BTreeSet;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, params};
 
 /// Raised whenever the tables change; a cache of another version is deleted and built again.
-pub const VECTOR_CACHE_SCHEMA_VERSION: i64 = 1;
+pub const VECTOR_CACHE_SCHEMA_VERSION: i64 = 2;
 const VECTOR_CACHE_FILE_EXTENSION: &str = "notes-vectors";
+/// The log files first, so the suffix of a log file is found before the empty one.
+const CACHE_FILE_SUFFIXES: [&str; 3] = ["-wal", "-shm", ""];
 
 #[derive(Debug, thiserror::Error)]
 pub enum VectorCacheError {
     #[error("the vector cache could not be used: {0}")]
     Database(#[from] rusqlite::Error),
     #[error("the vector cache file could not be changed: {0}")]
-    File(#[from] std::io::Error),
+    File(#[from] io::Error),
 }
 
 /// The model whose vectors a cache holds; vectors of two models never mix in one file.
@@ -92,6 +96,9 @@ fn open_existing(file_path: &Path, model: &VectorModel) -> Result<Connection, Re
         }
         VECTOR_CACHE_SCHEMA_VERSION => {
             configure(&connection).map_err(|_| RebuildReason::Unreadable)?;
+            if !passes_quick_check(&connection) {
+                return Err(RebuildReason::Unreadable);
+            }
             if stored_model(&connection)? != *model {
                 return Err(RebuildReason::OtherModel);
             }
@@ -109,6 +116,12 @@ fn stored_model(connection: &Connection) -> Result<VectorModel, RebuildReason> {
         .map_err(|_| RebuildReason::Unreadable)?;
     let dimensions = usize::try_from(dimensions).map_err(|_| RebuildReason::Unreadable)?;
     Ok(VectorModel { id, dimensions })
+}
+
+fn passes_quick_check(connection: &Connection) -> bool {
+    connection
+        .query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0))
+        .is_ok_and(|result| result == "ok")
 }
 
 fn is_empty(connection: &Connection) -> bool {
@@ -145,13 +158,41 @@ fn configure(connection: &Connection) -> Result<(), rusqlite::Error> {
     Ok(())
 }
 
-fn remove_cache_files(file_path: &Path) -> Result<(), VectorCacheError> {
-    for suffix in ["", "-wal", "-shm"] {
+/// Deletes every vector cache in the folder with its log files, and nothing else; returns how many
+/// caches there were.
+pub fn remove_vector_caches_in(index_folder: &Path) -> io::Result<usize> {
+    let Ok(entries) = fs::read_dir(index_folder) else {
+        return Ok(0);
+    };
+    let cache_paths: BTreeSet<PathBuf> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| cache_path_of(&entry.path()))
+        .collect();
+    for cache_path in &cache_paths {
+        remove_cache_files(cache_path)?;
+    }
+    Ok(cache_paths.len())
+}
+
+/// The cache a file belongs to, for the cache itself and for its `-wal` and `-shm` files.
+fn cache_path_of(file_path: &Path) -> Option<PathBuf> {
+    let file_name = file_path.file_name()?.to_str()?;
+    let cache_file_name = CACHE_FILE_SUFFIXES
+        .iter()
+        .find_map(|suffix| file_name.strip_suffix(suffix))?;
+    let location_id = cache_file_name
+        .strip_suffix(VECTOR_CACHE_FILE_EXTENSION)?
+        .strip_suffix('.')?;
+    (!location_id.is_empty()).then(|| file_path.with_file_name(cache_file_name))
+}
+
+fn remove_cache_files(file_path: &Path) -> io::Result<()> {
+    for suffix in CACHE_FILE_SUFFIXES {
         let path = PathBuf::from(format!("{}{suffix}", file_path.display()));
         match fs::remove_file(&path) {
             Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
         }
     }
     Ok(())
@@ -163,7 +204,7 @@ CREATE TABLE cache_model (
     dimensions INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE section_vectors (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     section_hash TEXT NOT NULL UNIQUE,
     scale REAL NOT NULL,
     vector BLOB NOT NULL
@@ -185,10 +226,16 @@ mod tests {
 
     /// SHA-256 of the schema of each version. A changed schema under the same version would open
     /// an older file as if it had the new tables.
-    const SCHEMA_HASHES_BY_VERSION: &[(i64, &str)] = &[(
-        1,
-        "51c3ec0fb923270958f87ff300fdd569094ce68771464123b333b66ffb3ce170",
-    )];
+    const SCHEMA_HASHES_BY_VERSION: &[(i64, &str)] = &[
+        (
+            1,
+            "51c3ec0fb923270958f87ff300fdd569094ce68771464123b333b66ffb3ce170",
+        ),
+        (
+            2,
+            "629cb4ca0cec4cc1e7c69bd45477c8beebcf3b50144510c7d87f02d8e87c9c18",
+        ),
+    ];
 
     fn small_model(id: &str) -> VectorModel {
         VectorModel {
@@ -286,6 +333,86 @@ mod tests {
 
         assert_eq!(opening, CacheOpening::Rebuilt(RebuildReason::Unreadable));
         assert_eq!(vector_count(&cache), 0);
+    }
+
+    fn overwrite_last_page(path: &Path) {
+        let mut bytes = fs::read(path).unwrap();
+        let page_size = usize::from(u16::from_be_bytes([bytes[16], bytes[17]]));
+        let last_page_start = bytes.len() - page_size;
+        bytes[last_page_start..].fill(0xA5);
+        fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_cache_that_still_opens_is_rebuilt_and_reported() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = vector_cache_file_path(folder.path(), "location-1");
+        let (cache, _) = VectorCache::open(&path, &small_model("model-a")).unwrap();
+        store_a_vector(&cache);
+        drop(cache);
+        overwrite_last_page(&path);
+
+        let (cache, opening) = VectorCache::open(&path, &small_model("model-a")).unwrap();
+
+        assert_eq!(opening, CacheOpening::Rebuilt(RebuildReason::Unreadable));
+        assert_eq!(vector_count(&cache), 0);
+    }
+
+    #[test]
+    fn rebuilding_a_damaged_cache_deletes_only_its_own_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = vector_cache_file_path(folder.path(), "location-1");
+        fs::write(&path, b"not a database").unwrap();
+        let neighbours = [
+            folder.path().join("location-1.notes-index"),
+            folder.path().join("location-2.notes-vectors"),
+            folder.path().join("readme.txt"),
+        ];
+        for neighbour in &neighbours {
+            fs::write(neighbour, b"kept").unwrap();
+        }
+
+        VectorCache::open(&path, &small_model("model-a")).unwrap();
+
+        for neighbour in &neighbours {
+            assert_eq!(fs::read(neighbour).unwrap(), b"kept");
+        }
+    }
+
+    #[test]
+    fn removing_the_caches_of_a_folder_takes_their_logs_and_nothing_else() {
+        let folder = tempfile::tempdir().unwrap();
+        let (cache, _) = VectorCache::open(
+            &vector_cache_file_path(folder.path(), "location-1"),
+            &small_model("model-a"),
+        )
+        .unwrap();
+        drop(cache);
+        let removed_files = [
+            "location-2.notes-vectors",
+            "location-2.notes-vectors-wal",
+            "location-2.notes-vectors-shm",
+            "location-3.notes-vectors-wal",
+        ];
+        let kept_files = [
+            "location-1.notes-index",
+            "location-1.notes-index-wal",
+            "readme.txt",
+        ];
+        for name in removed_files.iter().chain(&kept_files) {
+            fs::write(folder.path().join(name), b"bytes").unwrap();
+        }
+
+        let removed = remove_vector_caches_in(folder.path()).unwrap();
+
+        assert_eq!(removed, 3);
+        assert!(!vector_cache_file_path(folder.path(), "location-1").exists());
+        for name in removed_files {
+            assert!(!folder.path().join(name).exists(), "{name}");
+        }
+        for name in kept_files {
+            assert!(folder.path().join(name).exists(), "{name}");
+        }
     }
 
     #[test]

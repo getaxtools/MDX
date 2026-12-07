@@ -154,6 +154,7 @@ fn store_vector(
 mod tests {
     use super::*;
     use crate::notes_vectors::vector_cache::{VectorModel, vector_cache_file_path};
+    use crate::notes_vectors::vector_index::StoredVectors;
 
     const DIMENSIONS: usize = 4;
 
@@ -301,6 +302,26 @@ mod tests {
         assert!(still_used.dropped.is_empty());
         assert_eq!(unused.dropped.len(), 1);
         assert_eq!(stored_hashes(&cache), ["kept"]);
+    }
+
+    #[test]
+    fn a_dropped_vectors_id_is_never_given_to_another_vector() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut cache = open_cache(&folder);
+        cache
+            .apply_note_changes(&[note("Old.md", &["old text"])])
+            .unwrap();
+        let old_id = cache.store_vectors(&[embedded("old text")]).unwrap()[0].unwrap();
+        let removed = cache.apply_note_changes(&[note("Old.md", &[])]).unwrap();
+        cache
+            .apply_note_changes(&[note("Old.md", &["new text"])])
+            .unwrap();
+
+        let new_id = cache.store_vectors(&[embedded("new text")]).unwrap()[0].unwrap();
+
+        assert_eq!(removed.dropped, [old_id]);
+        assert_ne!(new_id, old_id);
+        assert!(cache.stored_vectors(&[old_id]).unwrap().is_empty());
     }
 
     #[test]
