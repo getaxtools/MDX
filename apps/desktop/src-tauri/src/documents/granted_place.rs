@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use super::{is_too_broad_to_grant, lexical_key, names_network_location};
+use super::{is_too_broad_to_grant, lexical_key, names_a_notes_app_folder, names_network_location};
 
 /// A workspace or favourites file lists at most this many places; the rest are left out.
 pub const MAX_PLACES_PER_FILE: usize = 256;
@@ -60,11 +60,15 @@ impl GrantedPlace {
     }
 
     /// Whether a file the user opened may list this place: a plain local path, never a share, a
-    /// device, a drive root, the user's profile folder or a folder holding it.
+    /// device, a drive root, the user's profile folder or a folder holding it, and nothing of a notes
+    /// location's app folder.
     pub fn is_listable(&self) -> bool {
         let is_too_broad =
             self.kind == GrantedPlaceKind::Folder && is_too_broad_to_grant(&self.path);
-        lexical_key(&self.path).is_some() && !names_network_location(&self.path) && !is_too_broad
+        lexical_key(&self.path).is_some()
+            && !names_network_location(&self.path)
+            && !names_a_notes_app_folder(&self.path)
+            && !is_too_broad
     }
 }
 
@@ -142,6 +146,14 @@ mod tests {
             GrantedPlace::of_document(Path::new(&document)).kind,
             GrantedPlaceKind::Document
         );
+    }
+
+    #[test]
+    fn a_file_may_not_list_the_app_folder_of_a_notes_location() {
+        let protected = Path::new(r"D:\notes\.MDX-Notes\protected");
+
+        assert!(!GrantedPlace::folder(protected).is_listable());
+        assert!(!GrantedPlace::document(&protected.join("a.md")).is_listable());
     }
 
     #[test]
