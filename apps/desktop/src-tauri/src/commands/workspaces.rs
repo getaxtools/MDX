@@ -124,7 +124,6 @@ pub fn load_workspace(
     Ok(database.load_workspace(&workspace_id, &window_id)?)
 }
 
-/// A workspace made from a workspace file the user opened records the places that file lists.
 #[tauri::command]
 pub fn save_workspace(
     workspace: WorkspaceRecordInput,
@@ -132,9 +131,23 @@ pub fn save_workspace(
     offered: State<'_, OfferedWorkspaceFiles>,
 ) -> CommandResult<()> {
     let record = WorkspaceRecord::try_from(workspace)?;
-    database.save_workspace(&record)?;
-    if let Some(source_file) = &record.source_file {
-        offered.remember_places_of(source_file, &database);
+    Ok(save_record(&record, &database, &offered)?)
+}
+
+/// A workspace newly made from a workspace file the user opened records the places that file lists.
+/// A later save records none: reopening the file of an existing workspace asks the user nothing.
+fn save_record(
+    record: &WorkspaceRecord,
+    database: &WorkspaceDatabase,
+    offered: &OfferedWorkspaceFiles,
+) -> Result<(), DatabaseError> {
+    let is_new = !database
+        .load_registry()?
+        .iter()
+        .any(|saved| saved.id.as_str() == record.id.as_str());
+    database.save_workspace(record)?;
+    if let Some(source_file) = record.source_file.as_deref().filter(|_| is_new) {
+        offered.remember_places_of(source_file, database);
     }
     Ok(())
 }
@@ -266,6 +279,7 @@ mod tests {
 
     use super::*;
     use crate::documents::{GrantRecorder, locate_document};
+    use crate::storage::WorkspaceFileContents;
 
     fn ids() -> (WorkspaceId, WindowId) {
         (
@@ -499,5 +513,54 @@ mod tests {
                 "kindData": null
             })
         );
+    }
+
+    fn offer_a_file_listing(offered: &OfferedWorkspaceFiles, folder: &Path, root: &str) {
+        offered.offer(&WorkspaceFileContents {
+            path: folder
+                .join("team.mdxworkspace")
+                .to_string_lossy()
+                .into_owned(),
+            folder: folder.to_string_lossy().into_owned(),
+            text: serde_json::json!({ "roots": [root] }).to_string(),
+        });
+    }
+
+    fn workspace_from_file_in(folder: &Path) -> WorkspaceRecord {
+        WorkspaceRecord::try_from(WorkspaceRecordInput {
+            id: "team".to_owned(),
+            kind_id: "markdownViewer".to_owned(),
+            name: Some("Team".to_owned()),
+            icon: None,
+            colour: None,
+            position: 0,
+            last_shown_at_ms: None,
+            source_file: Some(
+                folder
+                    .join("team.mdxworkspace")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            kind_data: None,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn saving_an_existing_workspace_records_nothing_its_reopened_file_now_lists() {
+        let data = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let database = WorkspaceDatabase::new(data.path());
+        let offered = OfferedWorkspaceFiles::default();
+        let record = workspace_from_file_in(folder.path());
+        offer_a_file_listing(&offered, folder.path(), "guides");
+        save_record(&record, &database, &offered).unwrap();
+        let confirmed = database.granted_places().unwrap();
+
+        offer_a_file_listing(&offered, folder.path(), "added-later");
+        save_record(&record, &database, &offered).unwrap();
+
+        assert_eq!(confirmed.len(), 1);
+        assert_eq!(database.granted_places().unwrap(), confirmed);
     }
 }
