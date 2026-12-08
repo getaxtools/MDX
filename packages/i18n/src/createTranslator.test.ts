@@ -75,6 +75,8 @@ const SAMPLE_VALUES = {
   details: 'Handbook › docs',
   when: 'yesterday',
   ctrl: 'Ctrl',
+  megabytes: 12.5,
+  copies: 2,
 };
 
 describe('createTranslator', () => {

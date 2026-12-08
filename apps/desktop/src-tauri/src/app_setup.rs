@@ -68,9 +68,7 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(startup_workspace_file);
     app.manage(Arc::new(DroppedImages::default()));
     app.manage(Arc::new(LinkQuestions::default()));
-    app.manage(start_document_watcher(app.handle().clone()));
-    app.manage(start_folder_watcher(app.handle().clone()));
-    app.manage(start_spec_project_watcher(app.handle().clone()));
+    manage_watchers(app);
     app.manage(Arc::new(NotesIndexes::new(notes_index_folder(app)?)));
     app.manage(notes_moves(
         &data_folder,
@@ -87,10 +85,16 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     manage_offline_copies(app, &remote_cache_folder(app)?, &policies);
     manage_protected_notes(app, &data_folder);
     app.manage(StartupWorkspaceNotice::default());
+    Ok(())
+}
+
+fn manage_watchers(app: &App) {
+    app.manage(start_document_watcher(app.handle().clone()));
+    app.manage(start_folder_watcher(app.handle().clone()));
+    app.manage(start_spec_project_watcher(app.handle().clone()));
     app.manage(WindowWatchSets::<String>::default());
     app.manage(WindowWatchSets::<WatchedFolder>::default());
     app.manage(WindowWatchSets::<WatchedSpecTree>::default());
-    Ok(())
 }
 
 /// A grant that cannot be stored still works for this session; it is only not restored after a restart.

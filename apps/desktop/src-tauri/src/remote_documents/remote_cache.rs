@@ -129,9 +129,7 @@ impl RemoteCache {
                 return Ok(StoreOutcome::ClearedDuringFetch);
             }
             let limit = self.limit();
-            let fits = !limit.stores_nothing()
-                && size_bytes <= MAX_DOCUMENT_BYTES
-                && size_bytes <= limit.bytes();
+            let fits = fits_in_the_cache(size_bytes, limit);
             let mut unlisted = Vec::new();
             if fits {
                 write_copy(folder, copy.key, &document.bytes)?;
@@ -291,6 +289,10 @@ impl RemoteCache {
         }
         result
     }
+}
+
+fn fits_in_the_cache(size_bytes: u64, limit: CacheLimit) -> bool {
+    !limit.stores_nothing() && size_bytes <= MAX_DOCUMENT_BYTES && size_bytes <= limit.bytes()
 }
 
 fn entry_for(copy: &CopyToStore<'_>, size_bytes: u64) -> CacheEntry {
