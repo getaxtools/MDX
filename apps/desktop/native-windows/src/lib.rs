@@ -40,4 +40,4 @@ pub use session_events::{ShellEvent, ShellEventWatcher, watch_shell_events};
 #[cfg(windows)]
 pub use volumes::{is_network_drive, volume_name_of};
 #[cfg(windows)]
-pub use webview_settings::turn_off_browser_keys;
+pub use webview_settings::{MemoryUsageTarget, set_memory_usage_target, turn_off_browser_keys};

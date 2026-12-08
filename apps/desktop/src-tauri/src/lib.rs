@@ -2,6 +2,8 @@ mod app_setup;
 mod app_windows;
 mod attachments;
 #[cfg(windows)]
+mod background_memory;
+#[cfg(windows)]
 mod browser_keys;
 mod commands;
 mod document_images;
@@ -97,7 +99,9 @@ fn with_plugins(builder: Builder<Wry>, identifier: &str) -> Builder<Wry> {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());
     #[cfg(windows)]
-    let builder = builder.plugin(browser_keys::plugin());
+    let builder = builder
+        .plugin(browser_keys::plugin())
+        .plugin(background_memory::plugin());
     with_ui_test_driver(builder, identifier)
 }
 
