@@ -607,6 +607,35 @@ mod tests {
     }
 
     #[test]
+    fn a_favourite_file_of_a_workspace_file_is_restored_without_its_folder() {
+        let [data, team] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        let [start, beside] = ["start.md", "beside.md"].map(|name| team.path().join(name));
+        fs::write(&start, "# Start").unwrap();
+        fs::write(&beside, "# Beside").unwrap();
+        let file = team.path().join("handbook.mdxworkspace");
+        let listed = serde_json::json!({ "favourites": [{ "kind": "file", "path": "start.md" }] });
+        fs::write(&file, listed.to_string()).unwrap();
+        let database = WorkspaceDatabase::new(data.path());
+        let (offered, access) = (
+            OfferedWorkspaceFiles::default(),
+            DocumentAccessList::default(),
+        );
+
+        read_opened_workspace_file(&file, &offered).unwrap();
+        offered.remember_places_of(&file.to_string_lossy(), &database);
+        let saved = serde_json::json!({ "recentFiles": [
+            { "location": { "displayPath": start } },
+            { "location": { "displayPath": beside } }
+        ] });
+        let granted = database.granted_places().unwrap();
+        restore_saved_paths(&saved.to_string(), &granted, &access);
+
+        assert!(access.is_allowed(&locate_document(&start).unwrap()));
+        assert!(!access.is_allowed(&locate_document(&beside).unwrap()));
+        assert!(!access.is_folder_allowed(&locate_document(team.path()).unwrap()));
+    }
+
+    #[test]
     fn a_hostile_workspace_file_opened_then_declined_records_nothing() {
         let [data, team] = [(); 2].map(|()| tempfile::tempdir().unwrap());
         let profile = std::env::var("USERPROFILE").unwrap_or_else(|_| r"C:\Users\me".to_owned());

@@ -96,8 +96,8 @@ impl OfferedWorkspaceFiles {
     }
 }
 
-/// The roots and favourites a workspace file lists, as the places granting them would grant, leaving
-/// out any a file may not list and any beyond the first `MAX_PLACES_PER_FILE`.
+/// The roots and favourites a workspace file lists, as places to grant, leaving out any a file may
+/// not list and any beyond the first `MAX_PLACES_PER_FILE`.
 pub fn places_listed_in(contents: &WorkspaceFileContents) -> Vec<GrantedPlace> {
     let Ok(file) = serde_json::from_str::<Value>(&contents.text) else {
         return Vec::new();
@@ -116,7 +116,8 @@ pub fn places_listed_in(contents: &WorkspaceFileContents) -> Vec<GrantedPlace> {
             let path = resolved_from(folder, favourite.get("path")?.as_str()?)?;
             match favourite.get("kind")?.as_str()? {
                 "folder" => Some(GrantedPlace::folder(&path)),
-                "file" => Some(GrantedPlace::of_document(&path)),
+                // Alone, not with its folder: the confirmation lists only the file.
+                "file" => Some(GrantedPlace::document(&path)),
                 _ => None,
             }
         });
@@ -265,16 +266,16 @@ mod tests {
 
         let places = places_listed_in(&contents);
 
-        let folders = [
-            r"D:\team\guides",
-            r"D:\shared\specs",
-            r"E:\archive",
-            r"D:\team\guides",
-            r"D:\team\notes",
-        ];
+        let folder = |path: &str| GrantedPlace::folder(Path::new(path));
         assert_eq!(
             places,
-            folders.map(|path| GrantedPlace::folder(Path::new(path)))
+            [
+                folder(r"D:\team\guides"),
+                folder(r"D:\shared\specs"),
+                folder(r"E:\archive"),
+                GrantedPlace::document(Path::new(r"D:\team\guides\start.md")),
+                folder(r"D:\team\notes"),
+            ]
         );
     }
 

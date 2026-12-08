@@ -9,7 +9,7 @@ pub const MAX_PLACES_PER_FILE: usize = 256;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrantedPlaceKind {
     Folder,
-    /// A document granted alone, because its folder would grant too much.
+    /// A document granted alone: its folder would grant too much, or only the file was listed.
     Document,
 }
 
@@ -43,15 +43,19 @@ impl GrantedPlace {
         }
     }
 
+    pub fn document(path: &Path) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            kind: GrantedPlaceKind::Document,
+        }
+    }
+
     /// What granting a document grants: its folder, or the document alone when that folder is a drive
     /// root, the user's profile folder or a folder holding it.
     pub fn of_document(document: &Path) -> Self {
         match document.parent() {
             Some(folder) if !is_too_broad_to_grant(folder) => Self::folder(folder),
-            _ => Self {
-                path: document.to_path_buf(),
-                kind: GrantedPlaceKind::Document,
-            },
+            _ => Self::document(document),
         }
     }
 
