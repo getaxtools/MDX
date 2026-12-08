@@ -32,7 +32,9 @@
   import type { MessageKey, Translator } from '@mdx/i18n';
   import type { CodeHighlighter, OutlineEntry, RichBlockRenderer } from '@mdx/renderer';
   import { tick, untrack } from 'svelte';
-  import CommandPalette from '../command-palette/CommandPalette.svelte';
+  import LazyView from '../lazy-panels/LazyView.svelte';
+  import { preloadWhenIdle } from '../lazy-panels/preloadWhenIdle';
+  import { viewerPanels } from './viewerPanels';
   import { paletteCommands } from '../command-palette/paletteCommands';
   import ExplorerSidebar from '../explorer/ExplorerSidebar.svelte';
   import FileArcHost from '../file-arc/FileArcHost.svelte';
@@ -46,7 +48,6 @@
   import { fileArcListOf, fileArcWordingOf } from '../file-arc/viewerFileArc';
   import { FolderTreeState } from '../folder-tree/FolderTreeState';
   import { NoteTreeMemory } from '../notes/NoteTreeMemory';
-  import FolderSearchPanel from '../folder-search/FolderSearchPanel.svelte';
   import EditingLayout from '../editing/EditingLayout.svelte';
   import type { ScrollSync } from '../editing/ScrollSync';
   import SourceEditorPane from '../editing/SourceEditorPane.svelte';
@@ -59,7 +60,6 @@
   import { editorSpellCheckOf } from '../editing/editorSpellCheck';
   import { isSpellingMenuWanted } from '../editing/spellingMenu';
   import PanelResizer from '../../components/PanelResizer.svelte';
-  import SettingsDialog from '../settings/SettingsDialog.svelte';
   import StartPage from '../start-page/StartPage.svelte';
   import SpecDashboard from '../spec-viewer/SpecDashboard.svelte';
   import { shownDashboardOf } from '../spec-viewer/specDashboard';
@@ -68,7 +68,6 @@
   import SpecPreviewPage from '../spec-viewer/SpecPreviewPage.svelte';
   import SpecFeaturePage from '../spec-viewer/SpecFeaturePage.svelte';
   import { shownFeaturePageOf } from '../spec-viewer/specFeaturePage';
-  import AboutDialog from '../about/AboutDialog.svelte';
   import type { AppInfo } from '../about/AppInfo';
   import type { ThirdPartyLicensesLoader } from '../about/ThirdPartyLicenses';
   import ConfirmDialog from '../../components/ConfirmDialog.svelte';
@@ -81,9 +80,6 @@
     type DocumentLocation,
     type TextSearchOptions,
   } from '@mdx/platform';
-  import KeyboardShortcutsDialog from '../help/KeyboardShortcutsDialog.svelte';
-  import WordGoalDialog from '../word-goals/WordGoalDialog.svelte';
-  import OpenWebAddressDialog from '../remote-documents/OpenWebAddressDialog.svelte';
   import WebAddressConfirmation from '../remote-documents/WebAddressConfirmation.svelte';
   import WebAddressProgress from '../remote-documents/WebAddressProgress.svelte';
   import type { WebDocumentStatusCommand } from '../remote-documents/webAddressCommands';
@@ -104,9 +100,6 @@
   import { workspaceNameOf } from '../workspaces/workspaceCommands';
   import { recentWorkspaceLinks } from '../workspaces/recentWorkspaceLinks';
   import { SessionWordCounts } from '../word-goals/SessionWordCounts';
-  import PasteTableDialog from '../table-paste/PasteTableDialog.svelte';
-  import OutlinePanel from '../outline/OutlinePanel.svelte';
-  import PromptInjectionPanel from '../prompt-injection/PromptInjectionPanel.svelte';
   import type { HeadingRequest } from '../outline/HeadingRequest';
   import { headingIdAtLine } from '../outline/headingIdAtLine';
   import TabStripView from '../tabs/TabStripView.svelte';
@@ -479,6 +472,18 @@
     return controlWheelComponent;
   }
 
+  $effect(() => preloadWhenIdle(Object.values(viewerPanels)));
+
+  function closeDialogThatFailedToLoad() {
+    controller.closeDialog();
+    controller.showNotice('viewer.panel.loadFailed');
+  }
+
+  function leaveSidebarViewThatFailedToLoad() {
+    void controller.execute({ kind: 'showSidebarView', sidebarView: 'explorer' });
+    controller.showNotice('viewer.panel.loadFailed');
+  }
+
   const MOUSE_BACK_BUTTON = 3;
   const MOUSE_FORWARD_BUTTON = 4;
 
@@ -609,36 +614,52 @@
             </div>
           {/if}
           {#if viewSettings.sidebarView === 'search'}
-            <FolderSearchPanel
-              {translator}
-              focusRequest={snapshot.folderSearchFocusRequest}
-              hasFolders={controller.hasSearchableFolders()}
-              onSearch={(query: string, options: TextSearchOptions, specFilter?: SpecSearchFilter) =>
-                controller.searchFolders(query, options, specFilter)}
-              onOpenMatch={(path: string, query: string, options: TextSearchOptions) =>
-                void controller.execute({ kind: 'openSearchMatch', path, query, options })}
-              isNotesSearch={snapshot.notes !== undefined}
-              isSpecSearch={snapshot.specProjects !== undefined}
-              requestedQuery={snapshot.folderSearchQuery}
-              notesIndexStatus={snapshot.notes?.indexStatus}
-            />
+            <LazyView
+              module={viewerPanels.folderSearch}
+              shouldHoldKeys={snapshot.folderSearchFocusRequest !== undefined}
+              onFailed={leaveSidebarViewThatFailedToLoad}
+            >
+              {#snippet children(FolderSearchPanel)}
+                <FolderSearchPanel
+                  {translator}
+                  focusRequest={listedSnapshot.folderSearchFocusRequest}
+                  hasFolders={controller.hasSearchableFolders()}
+                  onSearch={(query: string, options: TextSearchOptions, specFilter?: SpecSearchFilter) =>
+                    controller.searchFolders(query, options, specFilter)}
+                  onOpenMatch={(path: string, query: string, options: TextSearchOptions) =>
+                    void controller.execute({ kind: 'openSearchMatch', path, query, options })}
+                  isNotesSearch={listedSnapshot.notes !== undefined}
+                  isSpecSearch={listedSnapshot.specProjects !== undefined}
+                  requestedQuery={listedSnapshot.folderSearchQuery}
+                  notesIndexStatus={listedSnapshot.notes?.indexStatus}
+                />
+              {/snippet}
+            </LazyView>
           {:else if viewSettings.sidebarView === 'promptInjection'}
-            <PromptInjectionPanel
-              hasDocument={activeTab !== undefined && snapshot.activeDocument !== undefined}
-              check={snapshot.injectionCheck}
-              isShowingHiddenCharacters={viewSettings.isShowingHiddenCharacters}
-              {translator}
-              onCommand={(command: ViewerCommand) => void controller.execute(command)}
-            />
+            <LazyView module={viewerPanels.promptInjection} onFailed={leaveSidebarViewThatFailedToLoad}>
+              {#snippet children(PromptInjectionPanel)}
+                <PromptInjectionPanel
+                  hasDocument={activeTab !== undefined && listedSnapshot.activeDocument !== undefined}
+                  check={listedSnapshot.injectionCheck}
+                  isShowingHiddenCharacters={viewSettings.isShowingHiddenCharacters}
+                  {translator}
+                  onCommand={(command: ViewerCommand) => void controller.execute(command)}
+                />
+              {/snippet}
+            </LazyView>
           {:else if viewSettings.sidebarView === 'outline'}
-            <OutlinePanel
-              outline={activeTab ? snapshot.activeDocument?.outline : undefined}
-              {currentHeadingId}
-              {translator}
-              onSelectHeading={goToHeading}
-              onChangeSection={(entry: OutlineEntry, action: SectionAction) =>
-                void controller.execute({ kind: 'changeOutlineSection', line: entry.line, action })}
-            />
+            <LazyView module={viewerPanels.outline} onFailed={leaveSidebarViewThatFailedToLoad}>
+              {#snippet children(OutlinePanel)}
+                <OutlinePanel
+                  outline={activeTab ? listedSnapshot.activeDocument?.outline : undefined}
+                  {currentHeadingId}
+                  {translator}
+                  onSelectHeading={goToHeading}
+                  onChangeSection={(entry: OutlineEntry, action: SectionAction) =>
+                    void controller.execute({ kind: 'changeOutlineSection', line: entry.line, action })}
+                />
+              {/snippet}
+            </LazyView>
           {:else}
             <ExplorerSidebar
               favourites={shownEntries(snapshot.viewer.favourites.favourites())}
@@ -1075,20 +1096,42 @@
     />
   {/if}
   {#if snapshot.openDialog === 'about'}
-    <AboutDialog {appInfo} {translator} {loadThirdPartyLicenses} onClose={() => controller.closeDialog()} />
+    <LazyView module={viewerPanels.about} isModal shouldHoldKeys onFailed={closeDialogThatFailedToLoad}>
+      {#snippet children(AboutDialog)}
+        <AboutDialog
+          {appInfo}
+          {translator}
+          {loadThirdPartyLicenses}
+          onClose={() => controller.closeDialog()}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'wordGoal'}
-    <WordGoalDialog
-      currentGoal={activeWordGoal}
-      {translator}
-      onCommand={(command: ViewerCommand) => void controller.execute(command)}
-      onClose={() => controller.closeDialog()}
-    />
+    <LazyView module={viewerPanels.wordGoal} isModal shouldHoldKeys onFailed={closeDialogThatFailedToLoad}>
+      {#snippet children(WordGoalDialog)}
+        <WordGoalDialog
+          currentGoal={activeWordGoal}
+          {translator}
+          onCommand={(command: ViewerCommand) => void controller.execute(command)}
+          onClose={() => controller.closeDialog()}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'openWebAddress'}
-    <OpenWebAddressDialog
-      {translator}
-      onCommand={(command: ViewerCommand) => void openFromDialog(command)}
-      onClose={() => controller.closeDialog()}
-    />
+    <LazyView
+      module={viewerPanels.openWebAddress}
+      isModal
+      shouldHoldKeys
+      onFailed={closeDialogThatFailedToLoad}
+    >
+      {#snippet children(OpenWebAddressDialog)}
+        <OpenWebAddressDialog
+          {translator}
+          onCommand={(command: ViewerCommand) => void openFromDialog(command)}
+          onClose={() => controller.closeDialog()}
+        />
+      {/snippet}
+    </LazyView>
   {:else if isWorkspaceDialog(snapshot.openDialog) && snapshot.workspaces}
     <WorkspaceDialogs
       dialog={snapshot.openDialog}
@@ -1146,58 +1189,85 @@
       onCommand={(command: ViewerCommand) => void controller.execute(command)}
     />
   {:else if snapshot.openDialog === 'keyboardShortcuts'}
-    <KeyboardShortcutsDialog
-      {translator}
-      {shortcuts}
-      ctrlWheelAction={viewSettings.ctrlWheelAction}
-      onClose={() => controller.closeDialog()}
-    />
+    <LazyView
+      module={viewerPanels.keyboardShortcuts}
+      isModal
+      shouldHoldKeys
+      onFailed={closeDialogThatFailedToLoad}
+    >
+      {#snippet children(KeyboardShortcutsDialog)}
+        <KeyboardShortcutsDialog
+          {translator}
+          {shortcuts}
+          ctrlWheelAction={viewSettings.ctrlWheelAction}
+          onClose={() => controller.closeDialog()}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'pasteTable'}
-    <PasteTableDialog
-      {translator}
-      renderPreview={(markdown: string) => controller.renderPreview(markdown)}
-      onOpenAsNewDocument={(markdown: string) => controller.openAsNewDocument(markdown)}
-      onClose={() => controller.closeDialog()}
-    />
+    <LazyView module={viewerPanels.pasteTable} isModal shouldHoldKeys onFailed={closeDialogThatFailedToLoad}>
+      {#snippet children(PasteTableDialog)}
+        <PasteTableDialog
+          {translator}
+          renderPreview={(markdown: string) => controller.renderPreview(markdown)}
+          onOpenAsNewDocument={(markdown: string) => controller.openAsNewDocument(markdown)}
+          onClose={() => controller.closeDialog()}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'settings'}
-    <SettingsDialog
-      settings={snapshot.viewer.viewSettings}
-      dataFolder={appInfo.dataFolder}
-      {shortcuts}
-      {platform}
-      snippetLibrary={snapshot.viewer.snippetLibrary}
-      webDocumentCache={controller.webDocumentCache()}
-      {translator}
-      onCommand={(command: ViewerCommand) => void controller.execute(command)}
-      onClose={() => controller.closeDialog()}
-      notesFolder={shownWorkspace ? notesLocationOf(shownWorkspace)?.path : undefined}
-      notesSettings={shownWorkspace ? notesSettingsOf(shownWorkspace) : undefined}
-      workspace={shownWorkspace
-        ? {
-            name: workspaceNameOf(shownWorkspace, translator),
-            overrides: snapshot.viewer.workspaceOverrides ?? {},
-          }
-        : undefined}
-    />
+    <LazyView module={viewerPanels.settings} isModal shouldHoldKeys onFailed={closeDialogThatFailedToLoad}>
+      {#snippet children(SettingsDialog)}
+        <SettingsDialog
+          settings={listedSnapshot.viewer.viewSettings}
+          dataFolder={appInfo.dataFolder}
+          {shortcuts}
+          {platform}
+          snippetLibrary={listedSnapshot.viewer.snippetLibrary}
+          webDocumentCache={controller.webDocumentCache()}
+          {translator}
+          onCommand={(command: ViewerCommand) => void controller.execute(command)}
+          onClose={() => controller.closeDialog()}
+          notesFolder={shownWorkspace ? notesLocationOf(shownWorkspace)?.path : undefined}
+          notesSettings={shownWorkspace ? notesSettingsOf(shownWorkspace) : undefined}
+          workspace={shownWorkspace
+            ? {
+                name: workspaceNameOf(shownWorkspace, translator),
+                overrides: listedSnapshot.viewer.workspaceOverrides ?? {},
+              }
+            : undefined}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'commandPalette'}
-    <CommandPalette
-      {translator}
-      commands={paletteCommands(translator, {
-        shortcuts,
-        workspaceKinds: snapshot.viewer.workspaceKinds,
-        snippets: availableSnippets(snapshot.viewer.snippetLibrary),
-        isNotesWorkspace: snapshot.notes !== undefined,
-        isCaretInLink: editedDocument ? isCaretInLink : false,
-        hasDocument: snapshot.activeDocument !== undefined,
-        areWebDocumentsTurnedOff: snapshot.areWebDocumentsTurnedOff ?? false,
-        ...(snapshot.workspaces ? { workspaces: snapshot.workspaces } : {}),
-      })}
-      loadDocuments={() => controller.quickOpenDocuments()}
-      onRunCommand={(command: ViewerCommand) => void controller.execute(command)}
-      onOpenDocument={(documentPath: string) => void controller.openDocuments([documentPath])}
-      onClose={() => controller.closeDialog()}
-      isWebTurnedOffByOrganization={snapshot.areWebDocumentsTurnedOff ?? false}
-    />
+    <LazyView
+      module={viewerPanels.commandPalette}
+      isModal
+      shouldHoldKeys
+      onPressedOutside={() => controller.closeDialog()}
+      onFailed={closeDialogThatFailedToLoad}
+    >
+      {#snippet children(CommandPalette)}
+        <CommandPalette
+          {translator}
+          commands={paletteCommands(translator, {
+            shortcuts,
+            workspaceKinds: listedSnapshot.viewer.workspaceKinds,
+            snippets: availableSnippets(listedSnapshot.viewer.snippetLibrary),
+            isNotesWorkspace: listedSnapshot.notes !== undefined,
+            isCaretInLink: editedDocument ? isCaretInLink : false,
+            hasDocument: listedSnapshot.activeDocument !== undefined,
+            areWebDocumentsTurnedOff: listedSnapshot.areWebDocumentsTurnedOff ?? false,
+            ...(listedSnapshot.workspaces ? { workspaces: listedSnapshot.workspaces } : {}),
+          })}
+          loadDocuments={() => controller.quickOpenDocuments()}
+          onRunCommand={(command: ViewerCommand) => void controller.execute(command)}
+          onOpenDocument={(documentPath: string) => void controller.openDocuments([documentPath])}
+          onClose={() => controller.closeDialog()}
+          isWebTurnedOffByOrganization={listedSnapshot.areWebDocumentsTurnedOff ?? false}
+        />
+      {/snippet}
+    </LazyView>
   {/if}
   {#if isControlWheelOpen || isControlWheelFading}
     {#await loadControlWheel() then ControlWheel}

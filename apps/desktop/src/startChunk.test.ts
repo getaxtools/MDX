@@ -18,6 +18,19 @@ const LAZY_CODE = [
   /^mathml-to-latex$/,
   /^packages\/ui\/src\/features\/samples\/.*\.md\?raw$/,
 ];
+/** Panels and dialogs the start page does not show, loaded when first opened. */
+const PANELS_OFF_THE_START_PAGE = [
+  'packages/ui/src/features/about/AboutDialog.svelte',
+  'packages/ui/src/features/command-palette/CommandPalette.svelte',
+  'packages/ui/src/features/folder-search/FolderSearchPanel.svelte',
+  'packages/ui/src/features/help/KeyboardShortcutsDialog.svelte',
+  'packages/ui/src/features/remote-documents/OpenWebAddressDialog.svelte',
+  'packages/ui/src/features/outline/OutlinePanel.svelte',
+  'packages/ui/src/features/table-paste/PasteTableDialog.svelte',
+  'packages/ui/src/features/prompt-injection/PromptInjectionPanel.svelte',
+  'packages/ui/src/features/settings/SettingsDialog.svelte',
+  'packages/ui/src/features/word-goals/WordGoalDialog.svelte',
+];
 const MODULE_EXTENSIONS = ['', '.ts', '.svelte', '.js', '/index.ts'];
 /** `import x from 'y'`, `export { x } from 'y'` and `import 'y'`, leaving out type-only imports. */
 const STATIC_IMPORT = /^\s*(?:import|export)\s+(?!type\s)(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gm;
@@ -85,5 +98,14 @@ describe('the start chunk', () => {
 
     expect([...graph].filter((path) => LAZY_CODE.some((pattern) => pattern.test(path)))).toEqual([]);
     expect(graph.has('packages/ui/src/features/viewer/ViewerApp.svelte')).toBe(true);
+  });
+
+  it('the start chunk holds no panel the start page does not show', () => {
+    const graph = startGraph();
+
+    expect(PANELS_OFF_THE_START_PAGE.filter((path) => existsSync(join(REPOSITORY, path)))).toEqual(
+      PANELS_OFF_THE_START_PAGE,
+    );
+    expect(PANELS_OFF_THE_START_PAGE.filter((path) => graph.has(path))).toEqual([]);
   });
 });
