@@ -121,4 +121,6 @@ export interface RemoteDocumentsPort {
    * `otherVersionStored` when the stored copy was not fetched at `fetchedAtMs`, the version shown.
    */
   saveCopy(documentKey: string, fetchedAtMs: number): Promise<string | undefined>;
+  /** True when the organisation turned web documents off, or when that cannot be read; never rejects. */
+  areTurnedOffByOrganisation(): Promise<boolean>;
 }

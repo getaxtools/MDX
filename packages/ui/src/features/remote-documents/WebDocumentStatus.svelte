@@ -8,11 +8,13 @@
     /** The document's web key, which carries none of the hidden characters an address may be typed with. */
     address: string;
     fetchedAtMs: number | undefined;
+    /** Shown from its offline copy only, with nothing that would ask the site again. */
+    isTurnedOffByOrganization?: boolean;
     translator: Translator;
     onCommand: (command: WebDocumentStatusCommand) => void;
   }
 
-  const { address, fetchedAtMs, translator, onCommand }: Props = $props();
+  const { address, fetchedAtMs, isTurnedOffByOrganization = false, translator, onCommand }: Props = $props();
 
   const host = $derived(webAddressParts(address)?.host ?? '');
 </script>
@@ -25,7 +27,13 @@
 {#if fetchedAtMs !== undefined}
   <span>{translator.translate('statusBar.webDocument.fetchedAt', { fetchedAt: new Date(fetchedAtMs) })}</span>
 {/if}
-<button onclick={() => onCommand('refreshWebDocument')}>{translator.translate('webDocument.refresh')}</button>
+{#if isTurnedOffByOrganization}
+  <span>{translator.translate('webDocument.turnedOffByOrganization')}</span>
+{:else}
+  <button onclick={() => onCommand('refreshWebDocument')}
+    >{translator.translate('webDocument.refresh')}</button
+  >
+{/if}
 <button onclick={() => onCommand('saveWebDocumentCopy')}
   >{translator.translate('webDocument.saveCopy')}</button
 >

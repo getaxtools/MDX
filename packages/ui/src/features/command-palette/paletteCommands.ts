@@ -37,6 +37,7 @@ export interface PaletteContext {
   readonly isCaretInLink?: boolean;
   /** A document is shown, so commands that act on it, such as the prompt injection check, are offered. */
   readonly hasDocument?: boolean;
+  readonly areWebDocumentsTurnedOff?: boolean;
 }
 
 const DEFAULT_PALETTE_CONTEXT: PaletteContext = {
@@ -90,6 +91,16 @@ const COMMANDS_WITHOUT_SHORTCUTS: readonly CommandWithoutShortcut[] = [
   },
 ];
 
+function isMenuCommandOffered(
+  kind: string,
+  isNotesWorkspace: boolean,
+  areWebDocumentsTurnedOff: boolean | undefined,
+): boolean {
+  if (kind === 'lockProtectedNotes') return isNotesWorkspace;
+  if (kind === 'showOpenWebAddress') return areWebDocumentsTurnedOff !== true;
+  return true;
+}
+
 /** Every command the palette offers, labelled as in the menus, with its shortcut where it has one. */
 export function paletteCommands(
   translator: Translator,
@@ -101,11 +112,12 @@ export function paletteCommands(
     isNotesWorkspace = false,
     isCaretInLink = false,
     hasDocument = false,
+    areWebDocumentsTurnedOff,
   }: PaletteContext = DEFAULT_PALETTE_CONTEXT,
 ): PaletteCommand[] {
   return [
-    ...menuCommands(shortcuts, translator).filter(
-      ({ command }) => isNotesWorkspace || command.kind !== 'lockProtectedNotes',
+    ...menuCommands(shortcuts, translator).filter(({ command }) =>
+      isMenuCommandOffered(command.kind, isNotesWorkspace, areWebDocumentsTurnedOff),
     ),
     ...(isCaretInLink ? [openLinkCommand(translator)] : []),
     ...workspaceKindCommands(workspaceKinds, translator),

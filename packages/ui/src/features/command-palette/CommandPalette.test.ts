@@ -13,7 +13,7 @@ const DOCUMENTS = [
   location('C:\\Notes\\notes.md'),
 ];
 
-function renderPalette() {
+function renderPalette({ isWebTurnedOffByOrganization = false } = {}) {
   const translator = createTranslator();
   const onRunCommand = vi.fn();
   const onOpenDocument = vi.fn();
@@ -25,6 +25,7 @@ function renderPalette() {
     onRunCommand,
     onOpenDocument,
     onClose,
+    isWebTurnedOffByOrganization,
   });
   return { onRunCommand, onOpenDocument, onClose, input: screen.getByRole('combobox') };
 }
@@ -111,6 +112,15 @@ describe('CommandPalette', () => {
     await screen.findAllByRole('option');
 
     await userEvent.keyboard('http://example.org/notes.md');
+
+    expect(optionNames().some((name) => name.startsWith('Open web address'))).toBe(false);
+  });
+
+  it('policy on: offers no web address for a typed https address', async () => {
+    renderPalette({ isWebTurnedOffByOrganization: true });
+    await screen.findAllByRole('option');
+
+    await userEvent.keyboard('https://example.org/notes.md');
 
     expect(optionNames().some((name) => name.startsWith('Open web address'))).toBe(false);
   });

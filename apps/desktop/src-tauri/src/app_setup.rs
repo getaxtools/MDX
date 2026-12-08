@@ -25,7 +25,7 @@ use crate::open_requests::{
     grant_documents, markdown_paths_from_arguments, web_addresses_from_arguments,
     workspace_file_from_arguments,
 };
-use crate::organisation_policies::{PolicySnapshot, read_system_policies};
+use crate::organisation_policies::{PolicySnapshot, read_system_policies, with_ui_test_policy};
 use crate::protected_clipboard::{ProtectedClipboard, SystemClipboard};
 use crate::protected_idle_lock::ProtectedIdleLock;
 use crate::remote_documents::{OpenWebTabs, RemoteCache, RemoteRequests, fetcher_for_app};
@@ -34,7 +34,8 @@ use crate::storage::{
     AppStateStore, OfferedWorkspaceFiles, PendingWorkspaceExport, WorkspaceDatabase,
 };
 use crate::ui_test_identity::{
-    DATA_FOLDER_VARIABLE, DOCUMENTS_FOLDER_VARIABLE, isolated_folder, ui_test_variable,
+    DATA_FOLDER_VARIABLE, DOCUMENTS_FOLDER_VARIABLE, TURN_OFF_WEB_DOCUMENTS_VARIABLE,
+    isolated_folder, ui_test_variable,
 };
 
 const NOTES_INDEX_FOLDER_NAME: &str = "notes-index";
@@ -78,7 +79,10 @@ pub fn initialize(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Arc::new(NotesImports::default()));
     app.manage(Arc::new(PendingImportSource::default()));
     app.manage(Arc::new(OpenWindows::default()));
-    let policies = read_system_policies();
+    let policies = with_ui_test_policy(
+        read_system_policies(),
+        ui_test_variable(&app.config().identifier, TURN_OFF_WEB_DOCUMENTS_VARIABLE),
+    );
     manage_remote_requests(app, &policies, &arguments, &data_folder);
     manage_offline_copies(app, &remote_cache_folder(app)?, &policies);
     manage_protected_notes(app, &data_folder);

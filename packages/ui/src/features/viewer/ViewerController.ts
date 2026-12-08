@@ -370,6 +370,8 @@ export interface ViewerSnapshot {
   readonly webAddressOpening?: string;
   /** A web address from outside the window that waits for Open or Cancel before any request. */
   readonly webAddressToConfirm?: string;
+  /** The organisation turned web documents off, so nothing may open or refresh one. */
+  readonly areWebDocumentsTurnedOff?: true;
 }
 
 export interface WorkspacesView {
@@ -530,6 +532,8 @@ export class ViewerController {
   private checkedLocationKeys = '';
   private webOpenCount = 0;
   private webOpening: { readonly requestId: string; readonly fetchedAddress: string } | undefined;
+  /** Stays on until the policy is read, and when it cannot be read. */
+  private areWebDocumentsTurnedOff = true;
   private readonly webAddressConfirmations = new WebAddressConfirmations();
   private readonly liveReload: LiveReload | undefined;
   private readonly folderRefresh: FolderRefresh;
@@ -592,6 +596,7 @@ export class ViewerController {
   private createWebDocumentActions(): WebDocumentActions {
     return new WebDocumentActions(this.dependencies, {
       showNotice: (key, values, actions) => this.showNotice(key, values, actions),
+      areWebDocumentsTurnedOff: () => this.areWebDocumentsTurnedOff,
     });
   }
 
@@ -1229,6 +1234,7 @@ export class ViewerController {
 
   async start(): Promise<void> {
     const { session, requests, appWindows } = this.dependencies;
+    this.areWebDocumentsTurnedOff = await session.areWebDocumentsTurnedOff();
     const restoreOutcome = await session.restore(await appWindows?.startupWorkspaceId());
     this.navigation.recordActiveDocument();
     this.publish(this.composeSnapshot(undefined));
@@ -1329,6 +1335,12 @@ export class ViewerController {
 
   /** Only one web open runs at a time: a newer one cancels the earlier fetch. */
   private async openWebTab(address: string, fetchedAddress: string): Promise<void> {
+    if (this.areWebDocumentsTurnedOff) {
+      if (this.dependencies.session.currentState().tabStrip.isOpen(fetchedAddress))
+        this.activateTab(fetchedAddress);
+      else this.showWebDocumentsTurnedOff();
+      return;
+    }
     const earlier = this.webOpening;
     this.webOpenCount += 1;
     const requestId = `web-open-${String(this.webOpenCount)}`;
@@ -1349,7 +1361,29 @@ export class ViewerController {
     }
   }
 
+  private showDialog(dialog: ViewerDialog): void {
+    if (dialog === 'openWebAddress' && this.areWebDocumentsTurnedOff) {
+      this.showWebDocumentsTurnedOff();
+      return;
+    }
+    this.openDialog = dialog;
+    this.publish(this.composeSnapshot(this.snapshot.notice));
+  }
+
+  /** The sidebar counts places among the favourites it shows, so the move is placed beside the same neighbour. */
+  private withHiddenFavouritesCounted(command: ViewerCommand): ViewerCommand {
+    if (command.kind !== 'moveFavourite' || !this.areWebDocumentsTurnedOff) return command;
+    const favourites = this.dependencies.session.currentState().favourites.favourites();
+    const neighbour = favourites.filter(({ location }) => !isRemoteLocation(location))[command.toIndex];
+    return neighbour ? { ...command, toIndex: favourites.indexOf(neighbour) } : command;
+  }
+
+  private showWebDocumentsTurnedOff(): void {
+    this.showNotice('errors.remote.turnedOffByOrganisation');
+  }
+
   private askToOpenAddresses(addresses: readonly string[]): void {
+    if (this.areWebDocumentsTurnedOff) return;
     if (this.webAddressConfirmations.offer(addresses))
       this.publish(this.composeSnapshot(this.snapshot.notice));
   }
@@ -1674,11 +1708,10 @@ export class ViewerController {
       await featureRun;
       return;
     }
-    if (applySessionCommand(this.dependencies.session, command)) return;
+    if (applySessionCommand(this.dependencies.session, this.withHiddenFavouritesCounted(command))) return;
     const dialog = DIALOGS_BY_COMMAND[command.kind];
     if (dialog) {
-      this.openDialog = dialog;
-      this.publish(this.composeSnapshot(this.snapshot.notice));
+      this.showDialog(dialog);
       return;
     }
     const handler = this.commandHandlers[command.kind] as ((command: ViewerCommand) => unknown) | undefined;
@@ -1858,7 +1891,7 @@ export class ViewerController {
       this.showViewStateInMenu();
     },
     openRecentFileAt: (command) => {
-      const recentFile = this.dependencies.session.currentState().recentFiles.entries()[command.index];
+      const recentFile = this.recentFilesForMenu()[command.index];
       return recentFile ? this.openRecentFile(recentFile) : undefined;
     },
   };
@@ -1931,8 +1964,17 @@ export class ViewerController {
       return;
     this.shownRecentFiles = recentFiles;
     this.shownRecentWorkspaces = workspacesKey;
-    const displayPaths = recentFiles.entries().map((recentFile) => recentFile.location.displayPath);
-    void menu.showRecentFiles(displayPaths.slice(0, MAX_RECENT_MENU_ENTRIES), workspaces);
+    const displayPaths = this.recentFilesForMenu().map((recentFile) => recentFile.location.displayPath);
+    void menu.showRecentFiles(displayPaths, workspaces);
+  }
+
+  /** Open Recent places are indexes into this list, so a place opens the entry it shows. */
+  private recentFilesForMenu(): readonly RecentFile[] {
+    const entries = this.dependencies.session.currentState().recentFiles.entries();
+    const shown = this.areWebDocumentsTurnedOff
+      ? entries.filter(({ location }) => !isRemoteLocation(location))
+      : entries;
+    return shown.slice(0, MAX_RECENT_MENU_ENTRIES);
   }
 
   /**
@@ -2768,9 +2810,13 @@ export class ViewerController {
     };
   }
 
-  private webOpeningPart(): Pick<ViewerSnapshot, 'webAddressOpening' | 'webAddressToConfirm'> {
+  private webOpeningPart(): Pick<
+    ViewerSnapshot,
+    'webAddressOpening' | 'webAddressToConfirm' | 'areWebDocumentsTurnedOff'
+  > {
     const addressToConfirm = this.askedAddress();
     return {
+      ...(this.areWebDocumentsTurnedOff ? { areWebDocumentsTurnedOff: true } : {}),
       ...(this.webOpening ? { webAddressOpening: this.webOpening.fetchedAddress } : {}),
       ...(addressToConfirm === undefined ? {} : { webAddressToConfirm: addressToConfirm }),
     };

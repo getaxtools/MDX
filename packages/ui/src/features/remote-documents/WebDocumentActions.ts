@@ -15,6 +15,7 @@ export interface WebDocumentCallbacks {
     values?: Readonly<Record<string, string | number>>,
     actions?: readonly NoticeAction[],
   ) => void;
+  readonly areWebDocumentsTurnedOff: () => boolean;
 }
 
 /** Refresh, Fetch Again and Save a Copy for web tabs, which stay read-only. */
@@ -28,6 +29,7 @@ export class WebDocumentActions {
 
   /** Asks the site whether the document changed; a changed one replaces it at the same reading position. */
   async refresh(canonicalKey: string): Promise<void> {
+    if (this.refuseWhenTurnedOff()) return;
     try {
       const requestId = this.nextRequestId('web-refresh');
       const refreshed = await this.dependencies.session.refreshWebDocument(canonicalKey, requestId);
@@ -39,6 +41,7 @@ export class WebDocumentActions {
   }
 
   async fetchAgain(canonicalKey: string): Promise<void> {
+    if (this.refuseWhenTurnedOff()) return;
     try {
       await this.dependencies.session.fetchWebDocumentAgain(canonicalKey, this.nextRequestId('web-fetch'));
     } catch (error) {
@@ -66,7 +69,14 @@ export class WebDocumentActions {
   }
 
   fetchAgainActions(canonicalKey: string): NoticeAction[] {
+    if (this.callbacks.areWebDocumentsTurnedOff()) return [];
     return [this.action('webDocument.fetchAgain', { kind: 'fetchWebDocumentAgain', canonicalKey })];
+  }
+
+  private refuseWhenTurnedOff(): boolean {
+    if (!this.callbacks.areWebDocumentsTurnedOff()) return false;
+    this.callbacks.showNotice('errors.remote.turnedOffByOrganisation');
+    return true;
   }
 
   private action(labelKey: MessageKey, command: NoticeAction['command']): NoticeAction {

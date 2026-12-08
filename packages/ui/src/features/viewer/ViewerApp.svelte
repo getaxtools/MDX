@@ -408,6 +408,14 @@
     else pendingToolboxActions.push(action);
   }
 
+  /** Hidden only while the policy holds: the stored lists keep them for when it is lifted. */
+  function shownEntries<Entry extends { readonly location: DocumentLocation }>(
+    entries: readonly Entry[],
+  ): readonly Entry[] {
+    if (!snapshot?.areWebDocumentsTurnedOff) return entries;
+    return entries.filter(({ location }) => !isRemoteLocation(location));
+  }
+
   /** Edit Formula in the preview opens the document for editing, then the equation editor on that formula. */
   function editPreviewFormula(formula: RenderedFormula) {
     if (shownEditor && editedDocument) {
@@ -628,13 +636,13 @@
             />
           {:else}
             <ExplorerSidebar
-              favourites={snapshot.viewer.favourites.favourites()}
+              favourites={shownEntries(snapshot.viewer.favourites.favourites())}
               favouriteGroups={snapshot.viewer.favourites.groups()}
               explorerFolders={snapshot.viewer.explorerFolders.folders()}
               collapsedSections={viewSettings.collapsedExplorerSections}
               sectionHeights={viewSettings.explorerSectionHeights}
               activeDocumentKey={activeTab?.location.canonicalKey}
-              recentFiles={snapshot.viewer.recentFiles.entries()}
+              recentFiles={shownEntries(snapshot.viewer.recentFiles.entries())}
               pathStatuses={snapshot.pathStatuses}
               onCommand={(command: ViewerCommand) => void controller.execute(command)}
               onListFolder={(folderPath: string) => controller.listFolderContents(folderPath)}
@@ -774,7 +782,7 @@
             />
           {:else if !activeTab || !isReadingDocuments}
             <StartPage
-              recentFiles={snapshot.viewer.recentFiles.entries()}
+              recentFiles={shownEntries(snapshot.viewer.recentFiles.entries())}
               activeKindId={snapshot.viewer.workspaceKinds.activeKindId()}
               notesWorkspaceName={snapshot.notes && shownWorkspace
                 ? workspaceNameOf(shownWorkspace, translator)
@@ -1006,6 +1014,7 @@
         selectedWords={editedDocument ? selectedWords : 0}
         statusMessage={snapshot.notesMoveStatus}
         isProtectedSectionUnlocked={snapshot.protectedNotes?.state === 'unlocked'}
+        isWebTurnedOffByOrganization={snapshot.areWebDocumentsTurnedOff ?? false}
         onLockProtectedNotes={() => void controller.execute({ kind: 'lockProtectedNotes' })}
         onShowWordGoal={() => void controller.execute({ kind: 'showWordGoal' })}
         injectionCheck={snapshot.injectionCheck}
@@ -1174,12 +1183,14 @@
         isNotesWorkspace: snapshot.notes !== undefined,
         isCaretInLink: editedDocument ? isCaretInLink : false,
         hasDocument: snapshot.activeDocument !== undefined,
+        areWebDocumentsTurnedOff: snapshot.areWebDocumentsTurnedOff ?? false,
         ...(snapshot.workspaces ? { workspaces: snapshot.workspaces } : {}),
       })}
       loadDocuments={() => controller.quickOpenDocuments()}
       onRunCommand={(command: ViewerCommand) => void controller.execute(command)}
       onOpenDocument={(documentPath: string) => void controller.openDocuments([documentPath])}
       onClose={() => controller.closeDialog()}
+      isWebTurnedOffByOrganization={snapshot.areWebDocumentsTurnedOff ?? false}
     />
   {/if}
   {#if isControlWheelOpen || isControlWheelFading}

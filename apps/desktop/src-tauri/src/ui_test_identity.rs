@@ -12,6 +12,8 @@ pub const DOCUMENTS_FOLDER_VARIABLE: &str = "MDX_DOCUMENTS_DIR";
 pub const PICKED_FOLDER_VARIABLE: &str = "MDX_PICKED_FOLDER";
 pub const PICKED_FOLDERS_VARIABLE: &str = "MDX_UI_TEST_PICKED_FOLDERS";
 pub const SAVED_FILE_VARIABLE: &str = "MDX_UI_TEST_SAVED_FILE";
+/// Only ever stricter than the computer's policies, so it is not an override that must be honoured.
+pub const TURN_OFF_WEB_DOCUMENTS_VARIABLE: &str = "MDX_UI_TEST_TURN_OFF_WEB_DOCUMENTS";
 const OVERRIDE_VARIABLES: [&str; 5] = [
     DATA_FOLDER_VARIABLE,
     DOCUMENTS_FOLDER_VARIABLE,

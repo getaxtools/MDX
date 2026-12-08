@@ -253,6 +253,7 @@ fn with_commands(builder: Builder<Wry>) -> Builder<Wry> {
         commands::remote_documents::fetch_remote_document,
         commands::remote_documents::cancel_remote_request,
         commands::remote_documents::take_startup_addresses,
+        commands::remote_documents::are_web_documents_turned_off,
         commands::remote_cache::open_cached_remote_document,
         commands::remote_cache::remote_cache_size,
         commands::remote_cache::clear_remote_cache,

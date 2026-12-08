@@ -17,6 +17,7 @@ pub use view_menu_state::ViewMenuState;
 
 use crate::app_windows::{OpenWindows, save_open_windows, target_window_label};
 use crate::documents::DocumentError;
+use crate::open_requests::are_outside_addresses_offered;
 use crate::storage::WorkspaceDatabase;
 use recent_files_menu::{RecentMenuContents, fill_recent_menu};
 use view_menu_state::{
@@ -76,8 +77,18 @@ const FILE_OPEN_ITEMS: [CommandItem; 5] = [
     ("openNewWindow", "menu.file.newWindow"),
     ("openDocuments", "menu.file.open"),
     ("openFolder", "menu.file.openFolder"),
-    ("showOpenWebAddress", "menu.file.openWebAddress"),
+    (OPEN_WEB_ADDRESS_ITEM_ID, "menu.file.openWebAddress"),
 ];
+
+const OPEN_WEB_ADDRESS_ITEM_ID: &str = "showOpenWebAddress";
+
+/// With web documents turned off by the organisation, the File menu offers no way to open one.
+fn file_open_items(are_web_documents_turned_off: bool) -> Vec<CommandItem> {
+    FILE_OPEN_ITEMS
+        .into_iter()
+        .filter(|(id, _)| !(are_web_documents_turned_off && *id == OPEN_WEB_ADDRESS_ITEM_ID))
+        .collect()
+}
 
 const WORKSPACE_ITEMS: [CommandItem; 6] = [
     ("showWorkspaceSwitcher", "workspaces.switch"),
@@ -322,6 +333,7 @@ fn build_main_menu(
         labels,
         view_items: Vec::new(),
         shortcut_texts,
+        are_web_documents_turned_off: !are_outside_addresses_offered(app),
     };
     let recent_files =
         SubmenuBuilder::new(app, builder.labels.label("menu.file.openRecent")).build()?;
@@ -486,6 +498,7 @@ struct MainMenuBuilder<'a> {
     labels: MenuLabels,
     view_items: Vec<CheckMenuItem<Wry>>,
     shortcut_texts: HashMap<String, String>,
+    are_web_documents_turned_off: bool,
 }
 
 impl MainMenuBuilder<'_> {
@@ -494,7 +507,7 @@ impl MainMenuBuilder<'_> {
             FILE_OTHER_ITEMS.map(|item| self.command_item(item));
         let builder = SubmenuBuilder::new(self.app, self.labels.label("menu.file"));
         let builder = self
-            .with_items(builder, &FILE_OPEN_ITEMS)?
+            .with_items(builder, &file_open_items(self.are_web_documents_turned_off))?
             .item(recent_files)
             .item(&reopen_closed?)
             .item(&self.reopen_with_encoding_menu()?)
@@ -729,6 +742,22 @@ mod tests {
             );
             assert!(labels.has(&encoding_name_key(encoding)), "{encoding}");
         }
+    }
+
+    #[test]
+    fn policy_on_leaves_open_web_address_out_of_the_file_menu() {
+        let ids = |items: Vec<CommandItem>| items.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+
+        assert!(ids(file_open_items(false)).contains(&OPEN_WEB_ADDRESS_ITEM_ID));
+        assert_eq!(
+            ids(file_open_items(true)),
+            [
+                "newDocument",
+                "openNewWindow",
+                "openDocuments",
+                "openFolder"
+            ]
+        );
     }
 
     #[test]

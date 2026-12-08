@@ -851,6 +851,7 @@
   "webDocument.copyAddress": "Copy Address",
   "webDocument.copyFailed": "The address could not be copied to the clipboard.",
   "webDocument.refresh": "Refresh",
+  "webDocument.turnedOffByOrganization": "Turned off by your organization",
   "webDocument.noChangesSince": "No changes since {fetchedAt, date, medium} at {fetchedAt, time, short}.",
   "webDocument.fetchAgain": "Fetch Again",
   "webDocument.readOnlyEditAttempt": "Web documents are read-only. Save a copy to edit it.",

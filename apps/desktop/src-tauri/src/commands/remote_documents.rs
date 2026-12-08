@@ -92,6 +92,12 @@ pub fn cancel_remote_request(
     Ok(())
 }
 
+/// Lets the window hide every way to open a web document while the organisation turns them off.
+#[tauri::command]
+pub fn are_web_documents_turned_off(requests: State<'_, Arc<RemoteRequests>>) -> bool {
+    requests.is_turned_off()
+}
+
 /// The web addresses the app was started with, for the first window to ask about, once.
 #[tauri::command]
 pub fn take_startup_addresses(

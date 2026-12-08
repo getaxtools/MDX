@@ -42,6 +42,17 @@ describe('paletteCommands', () => {
     expect(commands).toContainEqual({ command: { kind: 'showOpenWebAddress' }, label: 'Open Web Address…' });
   });
 
+  it('policy on: leaves out Open Web Address', () => {
+    const turnedOff = paletteCommands(createTranslator(), {
+      shortcuts: effectiveCommandShortcuts({}),
+      workspaceKinds: WorkspaceKindsState.initial(WORKSPACE_KINDS),
+      areWebDocumentsTurnedOff: true,
+    });
+
+    expect(turnedOff.map(({ command }) => command.kind)).not.toContain('showOpenWebAddress');
+    expect(turnedOff.map(({ command }) => command.kind)).toContain('openFolder');
+  });
+
   it('names theme, reading width and typography choices after their menu', () => {
     expect(labels).toContain('Theme: Dark');
     expect(labels).toContain('Reading Width: Full Width');

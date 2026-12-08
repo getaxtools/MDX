@@ -25,10 +25,13 @@ export class InMemoryRemoteDocuments implements RemoteDocumentsPort {
   copyDestination: string | undefined = String.raw`C:\Copies\document.md`;
   /** Every copy saved, with the text it was saved with. */
   readonly savedCopies: { readonly documentKey: string; readonly path: string; readonly text: string }[] = [];
+  /** Set as the organisation's policy would: every fetch is refused, offline copies still open. */
+  isTurnedOffByOrganisation = false;
   private readonly running = new Map<string, (isCancelled: boolean) => void>();
 
   async fetch(request: RemoteDocumentRequest): Promise<RemoteDocumentAnswer> {
     this.requests.push(request);
+    if (this.isTurnedOffByOrganisation) throw new RemoteDocumentError('turnedOffByOrganisation');
     if (this.running.has(request.requestId)) throw new RemoteDocumentError('invalidRequest');
     if (this.isHeld && (await this.isCancelledWhileHeld(request.requestId))) {
       throw new RemoteDocumentError('cancelled');
@@ -78,6 +81,10 @@ export class InMemoryRemoteDocuments implements RemoteDocumentsPort {
     const path = this.copyDestination;
     if (path !== undefined) this.savedCopies.push({ documentKey, path, text: copy.text });
     return Promise.resolve(path);
+  }
+
+  areTurnedOffByOrganisation(): Promise<boolean> {
+    return Promise.resolve(this.isTurnedOffByOrganisation);
   }
 
   private keepCopy(documentKey: string, document: RemoteDocumentText & { fetchedAtMs: number }): void {

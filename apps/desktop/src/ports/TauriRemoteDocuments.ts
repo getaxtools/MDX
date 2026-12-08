@@ -36,6 +36,14 @@ export class TauriRemoteDocuments implements RemoteDocumentsPort {
   async saveCopy(documentKey: string, fetchedAtMs: number): Promise<string | undefined> {
     return (await caching(tauriCommands.saveRemoteDocumentCopy(documentKey, fetchedAtMs))) ?? undefined;
   }
+
+  async areTurnedOffByOrganisation(): Promise<boolean> {
+    try {
+      return (await tauriCommands.areWebDocumentsTurnedOff()) !== false;
+    } catch {
+      return true;
+    }
+  }
 }
 
 /** The backend sends `null` for a validator the server did not give; the port leaves it out. */

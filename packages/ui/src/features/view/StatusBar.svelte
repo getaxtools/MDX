@@ -54,6 +54,7 @@
     onShowInjectionCheck?: () => void;
     /** The shown Notes workspace's protected section is unlocked, so a Lock button is shown. */
     isProtectedSectionUnlocked?: boolean;
+    isWebTurnedOffByOrganization?: boolean;
     onLockProtectedNotes?: () => void;
     onWebDocumentCommand?: (command: WebDocumentStatusCommand) => void;
   }
@@ -80,6 +81,7 @@
     injectionCheck,
     onShowInjectionCheck = () => undefined,
     isProtectedSectionUnlocked = false,
+    isWebTurnedOffByOrganization = false,
     onLockProtectedNotes = () => undefined,
     onWebDocumentCommand = () => undefined,
   }: Props = $props();
@@ -184,6 +186,7 @@
       <WebDocumentStatus
         address={document.canonicalKey}
         fetchedAtMs={document.fetchedAtMs}
+        isTurnedOffByOrganization={isWebTurnedOffByOrganization}
         {translator}
         onCommand={onWebDocumentCommand}
       />

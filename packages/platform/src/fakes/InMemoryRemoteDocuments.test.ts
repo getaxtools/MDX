@@ -139,4 +139,17 @@ describe('InMemoryRemoteDocuments', () => {
 
     expect(remote.openedCopyKeys).toEqual([ADDRESS, 'https://example.org/gone.md']);
   });
+
+  it('policy on: refuses every fetch but still opens offline copies', async () => {
+    const remote = new InMemoryRemoteDocuments();
+    remote.answers.set(ADDRESS, GUIDE);
+    remote.copies.set(ADDRESS, COPY);
+    remote.isTurnedOffByOrganisation = true;
+
+    const fetching = remote.fetch({ requestId: 'r1', address: ADDRESS, openTabKeys: [] });
+
+    await expect(fetching).rejects.toEqual(new RemoteDocumentError('turnedOffByOrganisation'));
+    await expect(remote.areTurnedOffByOrganisation()).resolves.toBe(true);
+    await expect(remote.openCachedCopy(ADDRESS)).resolves.toEqual(COPY);
+  });
 });

@@ -254,6 +254,7 @@ export const tauriCommands = {
   openCachedRemoteDocument: (documentKey: string) =>
     invoke<CachedRemoteDocument>('open_cached_remote_document', { documentKey }),
   remoteCacheSize: () => invoke<RemoteCacheSize>('remote_cache_size'),
+  areWebDocumentsTurnedOff: () => invoke<unknown>('are_web_documents_turned_off'),
   clearRemoteCache: () => invoke<number>('clear_remote_cache'),
   saveRemoteDocumentCopy: (documentKey: string, fetchedAtMs: number) =>
     invoke<string | null>('save_remote_document_copy', { documentKey, fetchedAtMs }),

@@ -500,6 +500,10 @@ export class ViewerSession {
     return this.webDocuments.status(canonicalKey);
   }
 
+  areWebDocumentsTurnedOff(): Promise<boolean> {
+    return this.dependencies.remoteDocuments?.areTurnedOffByOrganisation() ?? Promise.resolve(false);
+  }
+
   /** Opens or focuses a tab that shows a view of the app; it reads nothing and stays out of recent files. */
   openView(location: DocumentLocation): void {
     this.replaceState({ ...this.state, tabStrip: this.state.tabStrip.openOrFocus(location) });

@@ -60,6 +60,7 @@ function backendWithOneDocument() {
       copies = 0;
       return cleared;
     },
+    are_web_documents_turned_off: () => false,
     save_remote_document_copy: (args) => {
       if (args.documentKey !== ADDRESS) return refuse('notStored');
       return args.fetchedAtMs === FETCHED_AT_MS ? SAVED_COPY : refuse('otherVersionStored');
@@ -124,6 +125,10 @@ describe.each<[string, () => RemoteDocumentsPort]>([
     await expect(port.cacheSize()).resolves.toEqual({ bytes: 7, copies: 1 });
     await expect(port.clearCache()).resolves.toBe(1);
     await expect(port.cacheSize()).resolves.toEqual({ bytes: 0, copies: 0 });
+  });
+
+  it('answers that web documents are allowed when no policy turns them off', async () => {
+    await expect(createPort().areTurnedOffByOrganisation()).resolves.toBe(false);
   });
 });
 
@@ -208,5 +213,16 @@ describe('TauriRemoteDocuments', () => {
     );
     await expect(remote.cancel('r1')).rejects.toEqual(new RemoteDocumentError('invalidRequest'));
     await expect(remote.cacheSize()).rejects.toEqual(new RemoteCacheError('storageUnavailable'));
+  });
+
+  it.each<[string, () => unknown]>([
+    ['turned off', () => true],
+    ['an answer that is not a yes or no', () => 'false'],
+    ['no answer', () => null],
+    ['a refusal', () => refuse('somethingNew')],
+  ])('policy on: treats %s as web documents turned off', async (_answer, reply) => {
+    mockCommands({ are_web_documents_turned_off: reply });
+
+    await expect(new TauriRemoteDocuments().areTurnedOffByOrganisation()).resolves.toBe(true);
   });
 });

@@ -15,9 +15,18 @@
     onRunCommand: (command: ViewerCommand) => void;
     onOpenDocument: (documentPath: string) => void;
     onClose: () => void;
+    isWebTurnedOffByOrganization?: boolean;
   }
 
-  const { translator, commands, loadDocuments, onRunCommand, onOpenDocument, onClose }: Props = $props();
+  const {
+    translator,
+    commands,
+    loadDocuments,
+    onRunCommand,
+    onOpenDocument,
+    onClose,
+    isWebTurnedOffByOrganization = false,
+  }: Props = $props();
 
   interface PaletteResult {
     readonly id: string;
@@ -77,7 +86,7 @@
 
   function webAddressResults(text: string): PaletteResult[] {
     const entry = checkWebAddress(text);
-    if (!entry.isOpenable) return [];
+    if (isWebTurnedOffByOrganization || !entry.isOpenable) return [];
     const open = () => onRunCommand({ kind: 'openWebAddress', address: text });
     const label = translator.translate('palette.openWebAddress');
     return [
