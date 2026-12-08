@@ -13,14 +13,25 @@
     translator: Translator;
     onCommand: (command: ViewerCommand) => void;
     onClose: () => void;
+    /** Asked as the popup shows: a late one leaves focus where the user has since moved it. */
+    shouldTakeFocus?: () => boolean;
   }
 
-  const { kinds, anchor = 'wheel', translator, onCommand, onClose }: Props = $props();
+  const {
+    kinds,
+    anchor = 'wheel',
+    translator,
+    onCommand,
+    onClose,
+    shouldTakeFocus = () => true,
+  }: Props = $props();
 
   let popup: HTMLElement | undefined = $state();
   const isSurfaceOpaque = readWheelMediaPreferences(globalThis.document.documentElement).isSurfaceOpaque;
 
-  $effect(() => popup?.querySelector<HTMLElement>('[role="switch"]')?.focus());
+  $effect(() => {
+    if (shouldTakeFocus()) popup?.querySelector<HTMLElement>('[role="switch"]')?.focus();
+  });
 
   function isPlanned(kind: WorkspaceKind): boolean {
     return kind.availability === 'planned';

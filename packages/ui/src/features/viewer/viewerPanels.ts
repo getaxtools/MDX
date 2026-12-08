@@ -44,4 +44,7 @@ export const viewerPanels = {
   noteFromTemplate: new LazyModule(() =>
     import('../notes/NoteFromTemplateDialog.svelte').then((module) => module.default),
   ),
+  kindSettings: new LazyModule(() =>
+    import('../control-wheel/KindSettingsPopup.svelte').then((module) => module.default),
+  ),
 };

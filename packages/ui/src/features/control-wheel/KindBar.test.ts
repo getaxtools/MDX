@@ -88,7 +88,7 @@ describe('KindBar', () => {
 
     await user.click(gear());
     expect(gear().getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('dialog', { name: 'Workspace kinds' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Workspace kinds' })).toBeTruthy();
     await user.keyboard('{Escape}');
 
     expect(screen.queryByRole('dialog', { name: 'Workspace kinds' })).toBeNull();
@@ -99,6 +99,7 @@ describe('KindBar', () => {
     const user = userEvent.setup();
     renderKindBar();
     await user.click(gear());
+    await screen.findByRole('dialog', { name: 'Workspace kinds' });
 
     await fireEvent.pointerDown(document.body);
 

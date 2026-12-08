@@ -13,6 +13,7 @@
     kindSwitcher?: KindSwitcher;
     translator: Translator;
     onCommand: (command: ViewerCommand) => void;
+    onLoadFailed?: (() => void) | undefined;
   }
 
   const {
@@ -22,6 +23,7 @@
     kindSwitcher = 'both',
     translator,
     onCommand,
+    onLoadFailed,
   }: Props = $props();
 
   const explorerCommand: ViewerCommand = { kind: 'toggleSidebarView', sidebarView: 'explorer' };
@@ -34,7 +36,7 @@
 
 <nav class="activity-bar" data-focus-region aria-label={translator.translate('activityBar.label')}>
   {#if kinds}
-    <KindBar {kinds} {kindSwitcher} {translator} {onCommand} />
+    <KindBar {kinds} {kindSwitcher} {translator} {onCommand} {onLoadFailed} />
   {/if}
   <button
     aria-label={translator.translate('activityBar.sidebar')}

@@ -15,6 +15,7 @@ import {
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import * as specViewerCode from '../spec-viewer/specViewerCode';
 import ViewerApp from './ViewerApp.svelte';
@@ -32,6 +33,7 @@ vi.mock('./viewerPanels', async (importOriginal) => {
       workspaceDialogs: failingModule(),
       noteExport: failingModule(),
       noteLinkUpdates: failingModule(),
+      kindSettings: failingModule(),
     },
   };
 });
@@ -192,6 +194,17 @@ describe('ViewerApp panels whose code cannot load', () => {
 
     expect(await screen.findByText(translator.translate('viewer.panel.loadFailed'))).toBeTruthy();
     expect(screen.getByRole('navigation', { name: translator.translate('sidebar.label') })).toBeTruthy();
+  });
+
+  it('says so when the kind choices cannot load, and keeps the kind bar', async () => {
+    await renderViewerInJournal();
+    const gear = screen.getByRole('button', { name: translator.translate('controlWheel.gear.label') });
+
+    await userEvent.click(gear);
+
+    expect(await screen.findByText(translator.translate('viewer.panel.loadFailed'))).toBeTruthy();
+    expect(gear.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(gear);
   });
 
   it('cancels opening a workspace file when its question cannot load, and says so', async () => {

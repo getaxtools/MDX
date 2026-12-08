@@ -22,6 +22,7 @@ const LAZY_CODE = [
 const PANELS_OFF_THE_START_PAGE = [
   'packages/ui/src/features/about/AboutDialog.svelte',
   'packages/ui/src/features/command-palette/CommandPalette.svelte',
+  'packages/ui/src/features/control-wheel/KindSettingsPopup.svelte',
   'packages/ui/src/features/folder-search/FolderSearchPanel.svelte',
   'packages/ui/src/features/help/KeyboardShortcutsDialog.svelte',
   'packages/ui/src/features/notes/NoteExportDialog.svelte',

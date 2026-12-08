@@ -603,6 +603,7 @@
         kindSwitcher={viewSettings.kindSwitcher}
         {translator}
         onCommand={(command: ViewerCommand) => void controller.execute(command)}
+        onLoadFailed={reportViewThatFailedToLoad}
       />
       {#if viewSettings.isSidebarVisible}
         <div class="sidebar-column">
