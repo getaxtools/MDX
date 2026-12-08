@@ -7,11 +7,18 @@ import {
   type InjectionCheckResult,
   type InjectionSeverity,
 } from '@mdx/core';
-import { checkInjectionText } from './checkInjectionText';
+import type { checkInjectionText } from './checkInjectionText';
 import type { InjectionCheckWorker, InjectionCheckWorkerStarter } from './InjectionCheckWorker';
 
 /** 256 KiB: larger documents, counted in UTF-16 code units, are checked in a worker so the window never waits. */
 export const WORKER_THRESHOLD_LENGTH = 262_144;
+
+/** Brings in the code that checks a document in the window; it loads on the first check. */
+export type InjectionCheckLoader = () => Promise<typeof checkInjectionText>;
+
+async function loadCheckInjectionText(): Promise<typeof checkInjectionText> {
+  return (await import('./checkInjectionText')).checkInjectionText;
+}
 
 /** A Markdown file of a spec project, read only when its turn comes. */
 export interface ProjectFile {
@@ -34,12 +41,16 @@ export interface ProjectCheckOptions {
 /**
  * Checks one document at a time: inline when it is small, in a worker started on demand when it is
  * large. A new check cancels the one before it, and the worker is stopped as soon as it is idle.
+ * A check whose code cannot load fails, so it is never shown as passed.
  */
 export class InjectionChecker {
   private generation = 0;
   private worker: InjectionCheckWorker | undefined;
 
-  constructor(private readonly startWorker: InjectionCheckWorkerStarter) {}
+  constructor(
+    private readonly startWorker: InjectionCheckWorkerStarter,
+    private readonly loadCheck: InjectionCheckLoader = loadCheckInjectionText,
+  ) {}
 
   /** Undefined when a newer check or `cancel` took its place before it finished. */
   async checkDocument(request: InjectionCheckRequest): Promise<InjectionCheckResult | undefined> {
@@ -94,7 +105,7 @@ export class InjectionChecker {
   }
 
   private async run(request: InjectionCheckRequest): Promise<InjectionCheckResult | undefined> {
-    if (request.text.length <= WORKER_THRESHOLD_LENGTH) return checkInjectionText(request);
+    if (request.text.length <= WORKER_THRESHOLD_LENGTH) return (await this.loadCheck())(request);
     this.worker ??= this.startWorker();
     return this.worker.check(request);
   }

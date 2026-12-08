@@ -175,7 +175,7 @@ import { jumpListWorkspacesOf } from '../workspaces/jumpListWorkspaces';
 import { applySessionCommand } from './applySessionCommand';
 import { LiveReload } from './LiveReload';
 import { InjectionCheckActions, type InjectionCheckView } from '../prompt-injection/InjectionCheckActions';
-import { InjectionChecker } from '../prompt-injection/InjectionChecker';
+import { InjectionChecker, type InjectionCheckLoader } from '../prompt-injection/InjectionChecker';
 import {
   isInjectionCheckCommand,
   type InjectionCheckCommand,
@@ -274,6 +274,8 @@ export interface ViewerControllerDependencies {
   readonly now?: () => Date;
   /** Starts the worker that checks large documents for prompt injection; tests pass a fake. */
   readonly startInjectionCheckWorker?: InjectionCheckWorkerStarter;
+  /** Loads the prompt injection check code on the first check; tests pass one that is slow or fails. */
+  readonly loadInjectionCheck?: InjectionCheckLoader;
   /** Runs work once the shown document has been drawn; the next animation frame unless a test sets it. */
   readonly afterPaint?: (run: () => void) => void;
   /** Which documents belong to a protected section; none until protected notes supply the rule. */
@@ -646,14 +648,10 @@ export class ViewerController {
   }
 
   private createInjectionCheckActions(): InjectionCheckActions {
-    const {
-      session,
-      startInjectionCheckWorker = startModuleWorker,
-      afterPaint = runAfterNextFrame,
-    } = this.dependencies;
+    const { session, afterPaint = runAfterNextFrame } = this.dependencies;
     return new InjectionCheckActions({
       session,
-      checker: new InjectionChecker(startInjectionCheckWorker),
+      checker: this.createInjectionChecker(),
       afterPaint,
       isAgentContext: (opened) =>
         this.isSpecViewerShown() &&
@@ -661,6 +659,11 @@ export class ViewerController {
       now: () => (this.dependencies.now?.() ?? new Date()).getTime(),
       onChange: () => this.publish(this.composeSnapshot(this.snapshot.notice)),
     });
+  }
+
+  private createInjectionChecker(): InjectionChecker {
+    const { startInjectionCheckWorker = startModuleWorker, loadInjectionCheck } = this.dependencies;
+    return new InjectionChecker(startInjectionCheckWorker, loadInjectionCheck);
   }
 
   private createSpecDocumentRenderings(code: typeof SpecViewerCode): SpecDocumentRenderings {
@@ -729,9 +732,9 @@ export class ViewerController {
   }
 
   private createSpecProjectChecks(code: typeof SpecViewerCode): SpecProjectChecks {
-    const { session, startInjectionCheckWorker = startModuleWorker } = this.dependencies;
+    const { session } = this.dependencies;
     return new code.SpecProjectChecks({
-      checker: new InjectionChecker(startInjectionCheckWorker),
+      checker: this.createInjectionChecker(),
       ignoreEntries: () => session.currentState().injectionIgnoreList.entries(),
       onChange: () => this.publish(this.composeSnapshot(this.snapshot.notice)),
     });

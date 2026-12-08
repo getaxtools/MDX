@@ -136,6 +136,47 @@ describe('InjectionChecker', () => {
     expect(summaries).toEqual([{ location, findingCount: 0 }]);
   });
 
+  it('loads the check code on the first check, not when the checker is made', async () => {
+    let loads = 0;
+    const checker = new InjectionChecker(
+      () => new FakeWorker(),
+      () => {
+        loads += 1;
+        return Promise.resolve(checkInjectionText);
+      },
+    );
+
+    expect(loads).toBe(0);
+    const result = await checker.checkDocument(request('ign​ore'));
+
+    expect(loads).toBe(1);
+    expect(result?.findings.map((finding) => finding.ruleId)).toEqual(['char-zero-width']);
+  });
+
+  it('fails a check whose code cannot load, giving no result', async () => {
+    const checker = new InjectionChecker(
+      () => new FakeWorker(),
+      () => Promise.reject(new Error('The chunk could not be fetched')),
+    );
+
+    await expect(checker.checkDocument(request('plain'))).rejects.toThrow();
+  });
+
+  it('gives no result to a document whose check code arrived after a newer check began', async () => {
+    const loading: ((code: typeof checkInjectionText) => void)[] = [];
+    const checker = new InjectionChecker(
+      () => new FakeWorker(),
+      () => new Promise((resolve) => loading.push(resolve)),
+    );
+
+    const firstCheck = checker.checkDocument(request('ign​ore'));
+    const secondCheck = checker.checkDocument(request('plain'));
+    for (const arrive of loading.splice(0)) arrive(checkInjectionText);
+
+    expect(await firstCheck).toBeUndefined();
+    expect((await secondCheck)?.findings).toEqual([]);
+  });
+
   it('stops a project check when it is cancelled', async () => {
     const { checker } = checkerWithWorkers();
     const files: ProjectFile[] = [

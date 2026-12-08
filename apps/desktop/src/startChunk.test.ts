@@ -60,6 +60,7 @@ const CODE_OF_KINDS_AND_FEATURES: Readonly<Record<string, readonly string[]>> = 
     'packages/ui/src/features/spec-viewer/SpecProblemsList.svelte',
     'packages/ui/src/features/spec-viewer/SpecProjectsSection.svelte',
   ],
+  promptInjectionCheck: ['packages/ui/src/features/prompt-injection/checkInjectionText.ts'],
 };
 const MODULE_EXTENSIONS = ['', '.ts', '.svelte', '.js', '/index.ts'];
 /** `import x from 'y'`, `export { x } from 'y'` and `import 'y'`, leaving out type-only imports. */
@@ -146,5 +147,16 @@ describe('the start chunk', () => {
     expect(kindModules.filter((path) => existsSync(join(REPOSITORY, path)))).toEqual(kindModules);
     expect(kindModules.filter((path) => graph.has(path))).toEqual([]);
     expect(graph.has('packages/ui/src/features/viewer/ViewerController.ts')).toBe(true);
+  });
+
+  it('the core and renderer packages are free of side effects, so lazy code they export can leave the start chunk', () => {
+    const sideEffectsOf = (packageName: string): unknown =>
+      (
+        JSON.parse(readFileSync(join(REPOSITORY, 'packages', packageName, 'package.json'), 'utf8')) as {
+          sideEffects?: unknown;
+        }
+      ).sideEffects;
+
+    expect([sideEffectsOf('core'), sideEffectsOf('renderer')]).toEqual([false, false]);
   });
 });

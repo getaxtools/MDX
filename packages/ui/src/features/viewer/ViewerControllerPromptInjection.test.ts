@@ -8,7 +8,9 @@ import {
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { checkInjectionText } from '../prompt-injection/checkInjectionText';
 import { RECHECK_DELAY_MS } from '../prompt-injection/InjectionCheckActions';
+import type { InjectionCheckLoader } from '../prompt-injection/InjectionChecker';
 import { ViewerController, type ViewerSnapshot } from './ViewerController';
 
 const GUIDE = 'C:\\Docs\\Guide.md';
@@ -16,7 +18,15 @@ const GUIDE_TEXT = '# Guide\n\nign\u200Bore this';
 
 const GUIDE_ONLY: Readonly<Record<string, string>> = { [GUIDE]: GUIDE_TEXT };
 
-function createViewer({ texts = GUIDE_ONLY, appState = new InMemoryAppState() } = {}) {
+function createViewer({
+  texts = GUIDE_ONLY,
+  appState = new InMemoryAppState(),
+  loadInjectionCheck,
+}: {
+  texts?: Readonly<Record<string, string>>;
+  appState?: InMemoryAppState;
+  loadInjectionCheck?: InjectionCheckLoader;
+} = {}) {
   const documentFiles = new InMemoryDocumentFiles(texts);
   const watcher = new InMemoryDocumentWatcher();
   const session = new ViewerSession({ documentFiles, appState, now: () => Date.now() });
@@ -31,6 +41,7 @@ function createViewer({ texts = GUIDE_ONLY, appState = new InMemoryAppState() } 
     startInjectionCheckWorker: () => {
       throw new Error('Small test documents are checked without a worker');
     },
+    ...(loadInjectionCheck ? { loadInjectionCheck } : {}),
   });
   let latest: ViewerSnapshot | undefined;
   controller.subscribe((snapshot) => (latest = snapshot));
@@ -73,6 +84,35 @@ describe('ViewerController prompt injection check', () => {
     expect(snapshot().viewer.viewSettings.sidebarView).toBe('promptInjection');
     expect(snapshot().injectionCheck?.status).toBe('checked');
     expect(ruleIdsIn(snapshot())).toEqual(['char-zero-width']);
+  });
+
+  it('shows the check as running, not checked, until its code arrives', async () => {
+    let arrive: (code: typeof checkInjectionText) => void = () => undefined;
+    const { controller, snapshot } = createViewer({
+      loadInjectionCheck: () => new Promise((resolve) => (arrive = resolve)),
+    });
+    await controller.start();
+
+    const checking = controller.execute({ kind: 'checkForPromptInjection' });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(snapshot().injectionCheck?.status).toBe('checking');
+    expect(snapshot().injectionCheck?.result).toBeUndefined();
+    arrive(checkInjectionText);
+    await checking;
+    expect(snapshot().injectionCheck?.status).toBe('checked');
+  });
+
+  it('reports the check as failed when its code cannot load', async () => {
+    const { controller, snapshot } = createViewer({
+      loadInjectionCheck: () => Promise.reject(new Error('The chunk could not be fetched')),
+    });
+    await controller.start();
+
+    await controller.execute({ kind: 'checkForPromptInjection' });
+
+    expect(snapshot().injectionCheck?.status).toBe('failed');
+    expect(snapshot().injectionCheck?.result).toBeUndefined();
   });
 
   it('runs the check from the View menu item', async () => {

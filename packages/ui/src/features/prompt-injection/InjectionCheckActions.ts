@@ -14,7 +14,7 @@ import {
 } from '@mdx/core';
 import type { EditorTextRange } from '@mdx/editor';
 import { isUntitledLocation, type OpenedDocument } from '@mdx/platform';
-import { isCheckedForCharactersOnly } from './checkInjectionText';
+import { isCheckedForCharactersOnly } from './charactersOnlyCheck';
 import { findingEnd } from './findingEnd';
 import type { InjectionChecker } from './InjectionChecker';
 import { shouldCheckAutomatically } from './shouldCheckAutomatically';
