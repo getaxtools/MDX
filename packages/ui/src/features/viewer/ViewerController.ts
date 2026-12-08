@@ -752,14 +752,13 @@ export class ViewerController {
   }
 
   private async runSpecProjectsCommand(kind: 'checkSpecProjects' | 'refreshSpecProjects'): Promise<void> {
-    if (kind === 'checkSpecProjects') await this.checkSpecProjects();
-    else await this.specViewerActions?.refresh();
+    if (kind === 'refreshSpecProjects') await this.specViewerActions?.refresh();
+    else if (await this.checkSpecProjects()) this.showNotice('specViewer.injection.checkFailed');
   }
 
-  private checkSpecProjects(): Promise<void> {
-    return (
-      this.specProjectChecks?.check(this.specViewerActions?.scannedDocuments() ?? []) ?? Promise.resolve()
-    );
+  /** True when some documents could not be checked; an automatic check leaves that to their badges. */
+  private async checkSpecProjects(): Promise<boolean> {
+    return (await this.specProjectChecks?.check(this.specViewerActions?.scannedDocuments() ?? [])) ?? false;
   }
 
   private createPropertyEditing(): PropertyEditing {

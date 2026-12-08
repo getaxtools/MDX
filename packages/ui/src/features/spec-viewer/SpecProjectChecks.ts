@@ -22,6 +22,13 @@ export interface SpecProjectChecksDependencies {
   readonly onChange: () => void;
 }
 
+/** A file that cannot be read fails its check, so it is never shown as clean. */
+async function readCheckedText(readText: ProjectTextReader, path: string): Promise<string> {
+  const text = await readText(path);
+  if (text === undefined) throw new Error(`The file could not be read: ${path}`);
+  return text;
+}
+
 /** The documents agents read in a scan, by their canonical path, which keys their ignore entries. */
 function checkedFilesOf(
   documents: ScannedDocuments,
@@ -35,7 +42,7 @@ function checkedFilesOf(
       const location = isCaseFolded ? displayPath.toLowerCase() : displayPath;
       return {
         displayPath,
-        file: { location, readText: async () => (await readText(path)) ?? '' },
+        file: { location, readText: () => readCheckedText(readText, path) },
       };
     });
 }
@@ -46,33 +53,48 @@ function checkedFilesOf(
  */
 export class SpecProjectChecks {
   private summaries: ReadonlyMap<string, ProjectFileSummary> = new Map();
+  private latestCheck = 0;
 
   constructor(private readonly dependencies: SpecProjectChecksDependencies) {}
 
-  /** The findings of each checked document with any, by its full path; empty until a check ends. */
+  /** The findings of each document with any, or that could not be checked, by its full path; empty until a check ends. */
   findings(): ReadonlyMap<string, ProjectFileSummary> {
     return this.summaries;
   }
 
-  /** Checks every document again; a newer check replaces one still running. */
-  async check(scanned: readonly ScannedDocuments[]): Promise<void> {
+  /**
+   * Checks every document again; a newer check replaces one still running. True when some
+   * documents could not be checked; a replaced check gives false.
+   */
+  async check(scanned: readonly ScannedDocuments[]): Promise<boolean> {
     const { checker, ignoreEntries, onChange } = this.dependencies;
+    const checkNumber = (this.latestCheck += 1);
     const files = scanned.flatMap(checkedFilesOf);
-    const results = await checker.checkDocuments(
-      files.map(({ file }) => file),
-      { ignoreEntries: ignoreEntries() },
-    );
-    if (!results) return;
+    let results: readonly ProjectFileSummary[] | undefined;
+    try {
+      results = await checker.checkDocuments(
+        files.map(({ file }) => file),
+        { ignoreEntries: ignoreEntries() },
+      );
+    } catch {
+      if (checkNumber !== this.latestCheck) return false;
+      this.summaries = new Map();
+      onChange();
+      return true;
+    }
+    if (!results || checkNumber !== this.latestCheck) return false;
     const displayPathByLocation = new Map(files.map(({ file, displayPath }) => [file.location, displayPath]));
     this.summaries = new Map(
       results
-        .filter((summary) => summary.findingCount > 0)
+        .filter((summary) => summary.findingCount > 0 || summary.checkFailed)
         .map((summary) => [displayPathByLocation.get(summary.location) ?? summary.location, summary]),
     );
     onChange();
+    return results.some((summary) => summary.checkFailed);
   }
 
   clear(): void {
+    this.latestCheck += 1;
     this.dependencies.checker.cancel();
     if (this.summaries.size === 0) return;
     this.summaries = new Map();

@@ -32,6 +32,8 @@ export interface ProjectFileSummary {
   readonly findingCount: number;
   /** Absent when the file has no findings. */
   readonly highestSeverity?: InjectionSeverity;
+  /** The file could not be read or checked, so its count says nothing. */
+  readonly checkFailed?: true;
 }
 
 export interface ProjectCheckOptions {
@@ -66,7 +68,10 @@ export class InjectionChecker {
     }
   }
 
-  /** Checks every file of a spec project in turn, each as agent context; undefined when cancelled. */
+  /**
+   * Checks every file of a spec project in turn, each as agent context; undefined when cancelled.
+   * A file that cannot be checked is marked failed and the files after it are still checked.
+   */
   async checkDocuments(
     files: readonly ProjectFile[],
     { ignoreEntries = [] }: ProjectCheckOptions = {},
@@ -74,23 +79,35 @@ export class InjectionChecker {
     const generation = this.startGeneration();
     const summaries: ProjectFileSummary[] = [];
     for (const file of files) {
-      const text = await file.readText();
-      if (generation !== this.generation) return undefined;
-      const result = await this.run(projectFileRequest(file, text));
-      if (generation !== this.generation || !result) return undefined;
-      summaries.push(
-        summaryOf(
-          file.location,
-          filterIgnoredFindings(result, ignoreEntries, {
-            text,
-            documentKey: file.location,
-            ruleset: Ruleset.bundled(),
-          }).result,
-        ),
-      );
+      let summary: ProjectFileSummary | undefined;
+      try {
+        summary = await this.checkProjectFile(file, ignoreEntries, generation);
+      } catch {
+        if (generation === this.generation) this.stopWorker();
+        summary = { location: file.location, findingCount: 0, checkFailed: true };
+      }
+      if (generation !== this.generation || !summary) return undefined;
+      summaries.push(summary);
     }
     this.stopWorker();
     return summaries;
+  }
+
+  private async checkProjectFile(
+    file: ProjectFile,
+    ignoreEntries: readonly IgnoreEntry[],
+    generation: number,
+  ): Promise<ProjectFileSummary | undefined> {
+    const text = await file.readText();
+    if (generation !== this.generation) return undefined;
+    const result = await this.run(projectFileRequest(file, text));
+    if (!result) return undefined;
+    const kept = filterIgnoredFindings(result, ignoreEntries, {
+      text,
+      documentKey: file.location,
+      ruleset: Ruleset.bundled(),
+    }).result;
+    return summaryOf(file.location, kept);
   }
 
   /** Abandons the running check; a busy worker is stopped at once. */

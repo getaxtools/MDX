@@ -189,4 +189,39 @@ describe('InjectionChecker', () => {
 
     expect(await checking).toBeUndefined();
   });
+
+  it('marks a project file whose check failed and still checks the files after it', async () => {
+    const checker = new InjectionChecker(() => ({
+      check: () => Promise.reject(new Error('The worker failed')),
+      terminate: () => undefined,
+    }));
+
+    const summaries = await checker.checkDocuments([
+      { location: 'c:\\spec\\large.md', readText: () => Promise.resolve(LARGE_TEXT) },
+      { location: 'c:\\spec\\small.md', readText: () => Promise.resolve('Hidden\u{E0068}\u{E0069}') },
+    ]);
+
+    expect(summaries).toEqual([
+      { location: 'c:\\spec\\large.md', findingCount: 0, checkFailed: true },
+      { location: 'c:\\spec\\small.md', findingCount: 1, highestSeverity: 'high' },
+    ]);
+  });
+
+  it('gives no result to a project check whose file check failed after it was cancelled', async () => {
+    const failures: ((error: Error) => void)[] = [];
+    const checker = new InjectionChecker(
+      () => new FakeWorker(),
+      () => new Promise((_resolve, reject) => failures.push(reject)),
+    );
+
+    const checking = checker.checkDocuments([
+      { location: 'c:\\spec\\a.md', readText: () => Promise.resolve('a') },
+    ]);
+    await Promise.resolve();
+    await Promise.resolve();
+    checker.cancel();
+    for (const fail of failures.splice(0)) fail(new Error('The chunk could not be fetched'));
+
+    expect(await checking).toBeUndefined();
+  });
 });

@@ -83,6 +83,9 @@
   /** A row with findings says so after its name, as the badge shows it after the label. */
   function accessibleNameOf(node: SpecTreeNode): string {
     const findings = findingsOf(node);
+    if (findings?.checkFailed) {
+      return `${node.accessibleName}, ${translator.translate('specViewer.injection.notCheckedLabel')}`;
+    }
     if (!findings?.highestSeverity) return node.accessibleName;
     const description = translator.translate('specViewer.injection.findings', {
       count: findings.findingCount,
@@ -137,6 +140,10 @@
           <span class="finding-badge" aria-hidden="true">
             <SeverityIcon severity={findings.highestSeverity} />
             {translator.translate('promptInjection.badge.count', { count: findings.findingCount })}
+          </span>
+        {:else if findings?.checkFailed}
+          <span class="finding-badge" aria-hidden="true">
+            {translator.translate('specViewer.injection.notChecked')}
           </span>
         {/if}
       </div>

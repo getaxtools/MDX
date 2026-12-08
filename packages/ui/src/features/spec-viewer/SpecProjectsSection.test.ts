@@ -261,4 +261,25 @@ describe('SpecProjectsSection', () => {
       expect(onOpenDocument).toHaveBeenCalledWith('C:\\Projects\\shop\\GEMINI.md');
     });
   });
+
+  it('marks a document that could not be checked as not checked, in its badge and its name', async () => {
+    render(SpecProjectsSection, {
+      roots: [scanned(manifestOf(PROJECT_FILES))],
+      translator: createTranslator(),
+      isExpanded: true,
+      onToggleExpanded: vi.fn(),
+      onOpenDocument: vi.fn(),
+      injectionFindings: new Map([
+        [
+          'C:\\Projects\\shop\\GEMINI.md',
+          { location: 'c:\\projects\\shop\\gemini.md', findingCount: 0, checkFailed: true as const },
+        ],
+      ]),
+    });
+    await userEvent.click(screen.getByRole('treeitem', { name: 'Agent instructions, 2 items' }));
+
+    const row = screen.getByRole('treeitem', { name: 'GEMINI.md, not checked for prompt injection' });
+
+    expect(row.querySelector('.finding-badge')?.textContent.trim()).toBe('Not checked');
+  });
 });

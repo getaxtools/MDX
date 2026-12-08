@@ -11,6 +11,7 @@ import {
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it } from 'vitest';
+import type { InjectionCheckLoader } from '../prompt-injection/InjectionChecker';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
 import { dashboardRowsOf, shownDashboardOf } from './specDashboard';
 import * as specViewerCode from './specViewerCode';
@@ -30,6 +31,7 @@ function defaultSpecProjects(): InMemorySpecProjects {
 async function startWithSpecProjects(
   documents: Readonly<Record<string, string>> = {},
   specProjects: InMemorySpecProjects = defaultSpecProjects(),
+  loadInjectionCheck?: InjectionCheckLoader,
 ) {
   const documentFiles = new InMemoryDocumentFiles(documents);
   const folders = new InMemoryFolders();
@@ -53,6 +55,7 @@ async function startWithSpecProjects(
     loadSpecViewerCode: () => Promise.resolve(specViewerCode),
     links,
     afterPaint: (run) => run(),
+    ...(loadInjectionCheck ? { loadInjectionCheck } : {}),
   });
   let latest: ViewerSnapshot | undefined;
   controller.subscribe((snapshot) => (latest = snapshot));
@@ -437,6 +440,23 @@ describe('a Spec viewer workspace', () => {
 
     expect(snapshot().viewer.tabStrip.activeTab()?.location.displayPath).toBe(SPEC_PATH);
     expect(snapshot().injectionCheck?.result?.findings.length).toBeGreaterThan(0);
+  });
+
+  it('marks the documents it could not check quietly, and tells the user only when asked to check', async () => {
+    const { controller, folders, snapshot } = await startWithSpecProjects({}, defaultSpecProjects(), () =>
+      Promise.reject(new Error('The chunk could not be fetched')),
+    );
+    await controller.execute({ kind: 'createWorkspace', name: 'Plans', kindId: 'specViewer' });
+    folders.pickedFolder = PROJECT;
+    await controller.execute({ kind: 'openFolder' });
+    await settled();
+
+    expect(snapshot().notice).toBeUndefined();
+    expect(snapshot().specProjects?.injectionFindings?.get(SPEC_PATH)?.checkFailed).toBe(true);
+
+    await controller.execute({ kind: 'checkSpecProjects' });
+
+    expect(snapshot().notice).toBe(createTranslator().translate('specViewer.injection.checkFailed'));
   });
 
   it('does not scan the folders of a Markdown viewer workspace', async () => {
