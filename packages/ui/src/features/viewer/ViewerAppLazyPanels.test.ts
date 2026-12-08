@@ -9,12 +9,14 @@ import {
   InMemoryNotesIndex,
   InMemoryNotesLocations,
   InMemoryNoteTransfer,
+  InMemorySpecProjects,
   InMemoryWorkspaceFiles,
   InMemoryWorkspaceStore,
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import * as specViewerCode from '../spec-viewer/specViewerCode';
 import ViewerApp from './ViewerApp.svelte';
 import { ViewerController, type ViewerSnapshot } from './ViewerController';
 
@@ -30,6 +32,20 @@ vi.mock('./viewerPanels', async (importOriginal) => {
       workspaceDialogs: failingModule(),
       noteExport: failingModule(),
       noteLinkUpdates: failingModule(),
+    },
+  };
+});
+
+vi.mock('../spec-viewer/specViewerViews', async () => {
+  const { LazyModule } = await import('../lazy-panels/LazyModule');
+  const failingModule = () => new LazyModule<never>(() => Promise.reject(new Error('chunk missing')));
+  return {
+    specViewerViews: {
+      projectsSection: failingModule(),
+      dashboard: failingModule(),
+      changePage: failingModule(),
+      featurePage: failingModule(),
+      previewPage: failingModule(),
     },
   };
 });
@@ -122,7 +138,43 @@ async function renderViewerInJournal() {
   return { controller, noteFiles, notesIndex, snapshot };
 }
 
+async function renderViewerInSpecWorkspace() {
+  let nextId = 0;
+  const session = new ViewerSession({
+    documentFiles: new InMemoryDocumentFiles({}),
+    appState: new InMemoryAppState(),
+    workspaceStore: new InMemoryWorkspaceStore(),
+    kindRegistry: ALL_KINDS_BUILT,
+    now: () => 1_000,
+    createId: () => `workspace-${String((nextId += 1))}`,
+  });
+  const controller = new ViewerController({
+    session,
+    requests: new InMemoryDocumentRequests(),
+    renderer: createMarkdownRenderer({ window }),
+    translator,
+    specProjects: new InMemorySpecProjects({}),
+    loadSpecViewerCode: () => Promise.resolve(specViewerCode),
+  });
+  await controller.start();
+  session.updateWorkspaceKinds(() =>
+    WorkspaceKindsState.fromSaved(
+      { enabledKindIds: ['markdownViewer', 'specViewer'], activeKindId: 'markdownViewer' },
+      ALL_KINDS_BUILT,
+    ),
+  );
+  renderApp(controller);
+  await controller.execute({ kind: 'createWorkspace', name: 'Plans', kindId: 'specViewer' });
+}
+
 describe('ViewerApp panels whose code cannot load', () => {
+  it('says so when the spec projects section cannot load, and keeps the side bar', async () => {
+    await renderViewerInSpecWorkspace();
+
+    expect(await screen.findByText(translator.translate('viewer.panel.loadFailed'))).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: translator.translate('sidebar.label') })).toBeTruthy();
+  });
+
   it('closes a dialog whose code cannot load and says so', async () => {
     const { controller } = await renderViewer();
 

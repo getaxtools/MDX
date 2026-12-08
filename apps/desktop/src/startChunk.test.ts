@@ -42,7 +42,7 @@ const PANELS_OFF_THE_START_PAGE = [
   'packages/ui/src/features/workspaces/WorkspaceNameDialog.svelte',
   'packages/ui/src/features/workspaces/WorkspaceSwitcher.svelte',
 ];
-/** The code of each workspace kind or feature, loaded by its lifecycle owner when it starts. */
+/** The code of each workspace kind or feature, loaded when it starts or first shows. */
 const CODE_OF_KINDS_AND_FEATURES: Readonly<Record<string, readonly string[]>> = {
   specViewer: [
     'packages/ui/src/features/spec-viewer/specViewerCode.ts',
@@ -52,6 +52,12 @@ const CODE_OF_KINDS_AND_FEATURES: Readonly<Record<string, readonly string[]>> = 
     'packages/ui/src/features/spec-viewer/ProjectTextCache.ts',
     'packages/ui/src/features/spec-viewer/activeChangeFindings.ts',
     'packages/ui/src/features/spec-viewer/specCrossLinkTargets.ts',
+    'packages/ui/src/features/spec-viewer/SpecChangePage.svelte',
+    'packages/ui/src/features/spec-viewer/SpecDashboard.svelte',
+    'packages/ui/src/features/spec-viewer/SpecFeaturePage.svelte',
+    'packages/ui/src/features/spec-viewer/SpecPreviewPage.svelte',
+    'packages/ui/src/features/spec-viewer/SpecProblemsList.svelte',
+    'packages/ui/src/features/spec-viewer/SpecProjectsSection.svelte',
   ],
 };
 const MODULE_EXTENSIONS = ['', '.ts', '.svelte', '.js', '/index.ts'];

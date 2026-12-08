@@ -10,7 +10,8 @@
   import type { NotesView } from '../notes/NotesActions';
   import ProtectedNotesSection from '../protected-notes/ProtectedNotesSection.svelte';
   import type { ProtectedNotesView } from '../protected-notes/ProtectedNotesActions';
-  import SpecProjectsSection from '../spec-viewer/SpecProjectsSection.svelte';
+  import LazyView from '../lazy-panels/LazyView.svelte';
+  import { specViewerViews } from '../spec-viewer/specViewerViews';
   import type { SpecProjectsView } from '../spec-viewer/SpecViewerActions';
   import { FolderTreeState } from '../folder-tree/FolderTreeState';
   import { NoteTreeMemory } from '../notes/NoteTreeMemory';
@@ -40,6 +41,7 @@
     protectedNotes?: ProtectedNotesView | undefined;
     /** In a Spec viewer workspace, its spec projects take the place of Folders. */
     specProjects?: SpecProjectsView | undefined;
+    onSectionLoadFailed?: () => void;
     isNoteDeletionConfirmed?: boolean;
     onNotesCommand?: (command: ViewerCommand) => Promise<void>;
     onListNoteFolder?: (folderPath: string) => Promise<FolderListing>;
@@ -69,6 +71,7 @@
     notes,
     protectedNotes,
     specProjects,
+    onSectionLoadFailed = () => undefined,
     isNoteDeletionConfirmed = true,
     onNotesCommand = (command) => {
       onCommand(command);
@@ -167,26 +170,30 @@
         memory={noteTreeMemory}
       />
     {:else if specProjects}
-      <SpecProjectsSection
-        roots={specProjects.roots}
-        unreadableFolders={specProjects.unreadableFolders}
-        {translator}
-        isExpanded={isExpanded('folders')}
-        onToggleExpanded={() => toggle('folders')}
-        {onOpenDocument}
-        onOpenDashboard={(rootKey: string, folder: string) =>
-          onCommand({ kind: 'openSpecDashboard', rootKey, folder })}
-        onOpenChange={(rootKey: string, changeFolder: string) =>
-          onCommand({ kind: 'openSpecChange', rootKey, changeFolder })}
-        onOpenFeature={(rootKey: string, featureFolder: string) =>
-          onCommand({ kind: 'openSpecFeature', rootKey, featureFolder })}
-        onFollowLink={(rootKey: string, linkPath: string) =>
-          onCommand({ kind: 'followSpecLink', rootKey, linkPath })}
-        onRefresh={() => onCommand({ kind: 'refreshSpecProjects' })}
-        onCheckForInjection={() => onCommand({ kind: 'checkSpecProjects' })}
-        injectionFindings={specProjects.injectionFindings}
-        {activeDocumentKey}
-      />
+      <LazyView module={specViewerViews.projectsSection} onFailed={onSectionLoadFailed}>
+        {#snippet children(SpecProjectsSection)}
+          <SpecProjectsSection
+            roots={specProjects.roots}
+            unreadableFolders={specProjects.unreadableFolders}
+            {translator}
+            isExpanded={isExpanded('folders')}
+            onToggleExpanded={() => toggle('folders')}
+            {onOpenDocument}
+            onOpenDashboard={(rootKey: string, folder: string) =>
+              onCommand({ kind: 'openSpecDashboard', rootKey, folder })}
+            onOpenChange={(rootKey: string, changeFolder: string) =>
+              onCommand({ kind: 'openSpecChange', rootKey, changeFolder })}
+            onOpenFeature={(rootKey: string, featureFolder: string) =>
+              onCommand({ kind: 'openSpecFeature', rootKey, featureFolder })}
+            onFollowLink={(rootKey: string, linkPath: string) =>
+              onCommand({ kind: 'followSpecLink', rootKey, linkPath })}
+            onRefresh={() => onCommand({ kind: 'refreshSpecProjects' })}
+            onCheckForInjection={() => onCommand({ kind: 'checkSpecProjects' })}
+            injectionFindings={specProjects.injectionFindings}
+            {activeDocumentKey}
+          />
+        {/snippet}
+      </LazyView>
     {:else}
       <ExplorerFoldersSection
         folders={explorerFolders}

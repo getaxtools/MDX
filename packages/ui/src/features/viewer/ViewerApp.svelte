@@ -61,12 +61,9 @@
   import { isSpellingMenuWanted } from '../editing/spellingMenu';
   import PanelResizer from '../../components/PanelResizer.svelte';
   import StartPage from '../start-page/StartPage.svelte';
-  import SpecDashboard from '../spec-viewer/SpecDashboard.svelte';
+  import { specViewerViews } from '../spec-viewer/specViewerViews';
   import { shownDashboardOf } from '../spec-viewer/specDashboard';
-  import SpecChangePage from '../spec-viewer/SpecChangePage.svelte';
   import { shownChangePageOf } from '../spec-viewer/specChangePage';
-  import SpecPreviewPage from '../spec-viewer/SpecPreviewPage.svelte';
-  import SpecFeaturePage from '../spec-viewer/SpecFeaturePage.svelte';
   import { shownFeaturePageOf } from '../spec-viewer/specFeaturePage';
   import type { AppInfo } from '../about/AppInfo';
   import type { ThirdPartyLicensesLoader } from '../about/ThirdPartyLicenses';
@@ -307,6 +304,8 @@
     }
     await controller.runWorkspaceKindsPageCommand(command);
     if (snapshot?.isWorkspaceKindsPageShown) return;
+    // A restored Spec page must be there to take the focus.
+    if (snapshot?.specProjects) await loadSpecViewerViews();
     await tick();
     focusDocument();
   }
@@ -468,6 +467,18 @@
 
   $effect(() => preloadWhenIdle(Object.values(viewerPanels)));
 
+  const isShowingSpecProjects = $derived(snapshot?.specProjects !== undefined);
+
+  /** Settles once every view has loaded or failed; a view that failed says so where it is shown. */
+  async function loadSpecViewerViews(): Promise<void> {
+    await Promise.allSettled(Object.values(specViewerViews).map((view) => view.load()));
+  }
+
+  // Loaded ahead of the first click, so a page shows at once, as the rest of the window does.
+  $effect(() => {
+    if (isShowingSpecProjects) void loadSpecViewerViews();
+  });
+
   function closeDialogThatFailedToLoad() {
     controller.closeDialog();
     controller.showNotice('viewer.panel.loadFailed');
@@ -482,6 +493,10 @@
     if (snapshot?.openDialog === 'openWorkspaceFile')
       closeDialogThatFailedToLoadWith({ kind: 'cancelOpenWorkspaceFile' });
     else closeDialogThatFailedToLoad();
+  }
+
+  function reportViewThatFailedToLoad() {
+    controller.showNotice('viewer.panel.loadFailed');
   }
 
   function leaveSidebarViewThatFailedToLoad() {
@@ -680,6 +695,7 @@
               notes={snapshot.notes}
               protectedNotes={snapshot.protectedNotes}
               specProjects={snapshot.specProjects}
+              onSectionLoadFailed={reportViewThatFailedToLoad}
               isNoteDeletionConfirmed={viewSettings.isNoteDeletionConfirmed}
               onNotesCommand={(command: ViewerCommand) => controller.execute(command)}
               onListNoteFolder={(folderPath: string) => controller.listNoteFolder(folderPath)}
@@ -829,47 +845,63 @@
               onOpenRecentFile={(recentFile: RecentFile) => void controller.openRecentFile(recentFile)}
             />
           {:else if shownDashboard}
-            <SpecDashboard
-              dashboard={shownDashboard}
-              {translator}
-              onOpenChange={(changeFolder: string) =>
-                void controller.execute({
-                  kind: 'openSpecChange',
-                  rootKey: shownDashboard.scanned.root.canonicalKey,
-                  changeFolder,
-                })}
-              onOpenFeature={(featureFolder: string) =>
-                void controller.execute({
-                  kind: 'openSpecFeature',
-                  rootKey: shownDashboard.scanned.root.canonicalKey,
-                  featureFolder,
-                })}
-            />
+            <LazyView module={specViewerViews.dashboard} onFailed={reportViewThatFailedToLoad}>
+              {#snippet children(SpecDashboard)}
+                <SpecDashboard
+                  dashboard={shownDashboard}
+                  {translator}
+                  onOpenChange={(changeFolder: string) =>
+                    void controller.execute({
+                      kind: 'openSpecChange',
+                      rootKey: shownDashboard.scanned.root.canonicalKey,
+                      changeFolder,
+                    })}
+                  onOpenFeature={(featureFolder: string) =>
+                    void controller.execute({
+                      kind: 'openSpecFeature',
+                      rootKey: shownDashboard.scanned.root.canonicalKey,
+                      featureFolder,
+                    })}
+                />
+              {/snippet}
+            </LazyView>
           {:else if shownChangePage}
-            <SpecChangePage
-              page={shownChangePage}
-              {translator}
-              onOpenDocument={(documentPath: string) => void controller.openDocuments([documentPath])}
-              onOpenFinding={(documentPath: string, line: number | undefined) =>
-                void controller.execute({ kind: 'openSpecFinding', documentPath, line })}
-              onOpenPreview={(capability: string) =>
-                void controller.execute({
-                  kind: 'openSpecPreview',
-                  rootKey: shownChangePage.scanned.root.canonicalKey,
-                  changeFolder: shownChangePage.change.folder,
-                  capability,
-                })}
-            />
+            <LazyView module={specViewerViews.changePage} onFailed={reportViewThatFailedToLoad}>
+              {#snippet children(SpecChangePage)}
+                <SpecChangePage
+                  page={shownChangePage}
+                  {translator}
+                  onOpenDocument={(documentPath: string) => void controller.openDocuments([documentPath])}
+                  onOpenFinding={(documentPath: string, line: number | undefined) =>
+                    void controller.execute({ kind: 'openSpecFinding', documentPath, line })}
+                  onOpenPreview={(capability: string) =>
+                    void controller.execute({
+                      kind: 'openSpecPreview',
+                      rootKey: shownChangePage.scanned.root.canonicalKey,
+                      changeFolder: shownChangePage.change.folder,
+                      capability,
+                    })}
+                />
+              {/snippet}
+            </LazyView>
           {:else if shownFeaturePage}
-            <SpecFeaturePage
-              page={shownFeaturePage}
-              {translator}
-              onOpenDocument={(documentPath: string) => void controller.openDocuments([documentPath])}
-              onOpenFinding={(documentPath: string, line: number | undefined) =>
-                void controller.execute({ kind: 'openSpecFinding', documentPath, line })}
-            />
+            <LazyView module={specViewerViews.featurePage} onFailed={reportViewThatFailedToLoad}>
+              {#snippet children(SpecFeaturePage)}
+                <SpecFeaturePage
+                  page={shownFeaturePage}
+                  {translator}
+                  onOpenDocument={(documentPath: string) => void controller.openDocuments([documentPath])}
+                  onOpenFinding={(documentPath: string, line: number | undefined) =>
+                    void controller.execute({ kind: 'openSpecFinding', documentPath, line })}
+                />
+              {/snippet}
+            </LazyView>
           {:else if shownPreview}
-            <SpecPreviewPage preview={shownPreview} {translator} />
+            <LazyView module={specViewerViews.previewPage} onFailed={reportViewThatFailedToLoad}>
+              {#snippet children(SpecPreviewPage)}
+                <SpecPreviewPage preview={shownPreview} {translator} />
+              {/snippet}
+            </LazyView>
           {:else if editedDocument}
             {#key editedDocument.canonicalKey}
               <EditingLayout
