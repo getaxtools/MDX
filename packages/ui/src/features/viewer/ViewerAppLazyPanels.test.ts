@@ -1,6 +1,7 @@
 import { notesLocationOf, ViewerSession, WorkspaceKindsState, workspaceKindsFor } from '@mdx/core';
 import { createTranslator } from '@mdx/i18n';
 import {
+  EMPTY_IMPORT_REPORT,
   InMemoryAppState,
   InMemoryDocumentFiles,
   InMemoryDocumentLinks,
@@ -32,6 +33,7 @@ vi.mock('./viewerPanels', async (importOriginal) => {
       folderSearch: failingModule(),
       workspaceDialogs: failingModule(),
       noteExport: failingModule(),
+      noteImport: failingModule(),
       noteLinkUpdates: failingModule(),
       kindSettings: failingModule(),
     },
@@ -93,6 +95,7 @@ async function renderViewerInJournal() {
   const texts = { [DRAFT]: '# Draft\n', 'E:\\Journal\\Inbox.md': INBOX_TEXT };
   const noteFiles = new InMemoryNoteFiles({ texts });
   const notesIndex = new InMemoryNotesIndex();
+  const noteTransfer = new InMemoryNoteTransfer();
   let nextId = 0;
   const session = new ViewerSession({
     documentFiles: new InMemoryDocumentFiles(texts),
@@ -110,7 +113,7 @@ async function renderViewerInJournal() {
     notesLocations: new InMemoryNotesLocations(),
     noteFiles,
     notesIndex,
-    noteTransfer: new InMemoryNoteTransfer(),
+    noteTransfer,
   });
   await controller.start();
   session.updateWorkspaceKinds(() =>
@@ -137,7 +140,7 @@ async function renderViewerInJournal() {
       isWatched: true,
     });
   const snapshot = renderApp(controller);
-  return { controller, noteFiles, notesIndex, snapshot };
+  return { controller, noteFiles, notesIndex, noteTransfer, snapshot };
 }
 
 async function renderViewerInSpecWorkspace() {
@@ -241,6 +244,52 @@ describe('ViewerApp panels whose code cannot load', () => {
     expect(await screen.findByText(translator.translate('viewer.panel.loadFailed'))).toBeTruthy();
     expect(snapshot()?.openDialog).toBeUndefined();
     expect(snapshot()?.notes?.noteExport).toBeUndefined();
+  });
+
+  it('tells the outcome of a finished import whose dialog cannot load, and keeps the report', async () => {
+    const { controller, noteTransfer, snapshot } = await renderViewerInJournal();
+    noteTransfer.pickedImportFolder = 'E:\\Old notes';
+    noteTransfer.importReport = { ...EMPTY_IMPORT_REPORT, copiedFiles: 3, failedFiles: ['Locked.md'] };
+
+    await controller.execute({ kind: 'importNotesFolder' });
+
+    const outcome = translator.translate('notes.import.doneInBackground', { count: 3 });
+    expect(await screen.findByText(outcome)).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: translator.translate('notes.import.showReport') }),
+    ).toBeTruthy();
+    expect(snapshot()?.openDialog).toBeUndefined();
+    expect(snapshot()?.notes?.noteImport?.report?.failedFiles).toEqual(['Locked.md']);
+  });
+
+  it('lets a running import finish when its dialog cannot load, and keeps the report asked for', async () => {
+    const { controller, noteTransfer, snapshot } = await renderViewerInJournal();
+    noteTransfer.pickedImportFolder = 'E:\\Old notes';
+    noteTransfer.importReport = { ...EMPTY_IMPORT_REPORT, copiedFiles: 3 };
+    noteTransfer.isImportHeld = true;
+
+    const importing = controller.execute({ kind: 'importNotesFolder' });
+    expect(await screen.findByText(translator.translate('viewer.panel.loadFailed'))).toBeTruthy();
+    noteTransfer.finishPendingImport();
+    await importing;
+    const showReport = translator.translate('notes.import.showReport');
+    await userEvent.click(await screen.findByRole('button', { name: showReport }));
+
+    const outcome = translator.translate('notes.import.doneInBackground', { count: 3 });
+    expect(await screen.findByText(outcome)).toBeTruthy();
+    expect(snapshot()?.openDialog).toBeUndefined();
+    expect(snapshot()?.notes?.noteImport?.report?.copiedFiles).toBe(3);
+  });
+
+  it('says why an import failed when its dialog cannot load', async () => {
+    const { controller, noteTransfer } = await renderViewerInJournal();
+    noteTransfer.pickedImportFolder = 'E:\\Old notes';
+    noteTransfer.importFailure = new Error('disk gone');
+
+    await controller.execute({ kind: 'importNotesFolder' });
+
+    const reason = translator.translate('errors.document.unreadable', { path: 'E:\\Old notes' });
+    expect(await screen.findByText(reason)).toBeTruthy();
   });
 
   it('leaves the links as they are when the link update question cannot load, and says so', async () => {

@@ -15,6 +15,8 @@ export type NoteTransferCommand =
   | { readonly kind: 'importNotesFolder' }
   | { readonly kind: 'cancelNotesImport' }
   | { readonly kind: 'showNotesImportReport' }
+  /** Tells how a finished import went without its dialog, and keeps the report. */
+  | { readonly kind: 'announceNotesImport' }
   /** `name` is what the dialog calls the exported notes, such as a note or folder name. */
   | { readonly kind: 'showNotesExport'; readonly notes: ExportedNotes; readonly name: string }
   | { readonly kind: 'chooseNotesExportFolder' }
@@ -29,6 +31,7 @@ export const NOTE_TRANSFER_COMMAND_KINDS: readonly NoteTransferCommand['kind'][]
   'importNotesFolder',
   'cancelNotesImport',
   'showNotesImportReport',
+  'announceNotesImport',
   'showNotesExport',
   'chooseNotesExportFolder',
   'setNotesExportRelativeLinks',
@@ -110,6 +113,7 @@ export class NoteTransferActions {
       importNotesFolder: () => this.importFolder(location),
       cancelNotesImport: () => this.dependencies.noteTransfer.cancelImport(),
       showNotesImportReport: () => this.showImportReport(),
+      announceNotesImport: () => this.announceWithoutDialog(),
       showNotesExport: () => this.showExport(command),
       chooseNotesExportFolder: () => this.chooseDestination(location),
       setNotesExportRelativeLinks: () => this.setRelativeLinks(command),
@@ -148,11 +152,20 @@ export class NoteTransferActions {
   }
 
   private announceFinishedImport(): void {
-    const { translator, showNotice } = this.dependencies;
     const copied = this.importView?.report?.copiedFiles ?? 0;
-    showNotice('notes.import.doneInBackground', { count: copied }, [
-      { label: translator.translate('notes.import.showReport'), command: { kind: 'showNotesImportReport' } },
-    ]);
+    this.dependencies.showNotice('notes.import.doneInBackground', { count: copied }, [this.reportAction()]);
+  }
+
+  private announceWithoutDialog(): void {
+    this.dependencies.closeTransferDialog();
+    const failure = this.importView?.failure;
+    if (failure) this.dependencies.showNotice(failure.messageKey, { path: failure.path });
+    else this.announceFinishedImport();
+  }
+
+  private reportAction(): NoticeAction {
+    const label = this.dependencies.translator.translate('notes.import.showReport');
+    return { label, command: { kind: 'showNotesImportReport' } };
   }
 
   private showImportReport(): void {

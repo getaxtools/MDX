@@ -499,6 +499,13 @@
     controller.showNotice('viewer.panel.loadFailed');
   }
 
+  /** A finished import's outcome matters more than the failed dialog, so it is what gets told. */
+  function closeImportDialogThatFailedToLoad() {
+    const noteImport = snapshot?.notes?.noteImport;
+    if (noteImport?.report || noteImport?.failure) void controller.execute({ kind: 'announceNotesImport' });
+    else closeDialogThatFailedToLoadWith({ kind: 'closeNotesTransfer' });
+  }
+
   function leaveSidebarViewThatFailedToLoad() {
     void controller.execute({ kind: 'showSidebarView', sidebarView: 'explorer' });
     controller.showNotice('viewer.panel.loadFailed');
@@ -1257,7 +1264,7 @@
       module={viewerPanels.noteImport}
       isModal
       shouldHoldKeys
-      onFailed={() => closeDialogThatFailedToLoadWith({ kind: 'closeNotesTransfer' })}
+      onFailed={closeImportDialogThatFailedToLoad}
     >
       {#snippet children(NoteImportDialog)}
         <NoteImportDialog
