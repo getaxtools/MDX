@@ -46,9 +46,9 @@ export class InMemoryNoteTransfer implements NoteTransferPort {
     onProgress: (progress: NotesImportProgress) => void,
   ): Promise<NotesImportReport> {
     this.imports.push(request);
-    if (this.importFailure) throw this.importFailure;
     for (const progress of this.importProgress) onProgress(progress);
     if (this.isImportHeld) await new Promise<void>((resolve) => (this.finishImport = resolve));
+    if (this.importFailure) throw this.importFailure;
     return this.importReport;
   }
 

@@ -152,15 +152,18 @@ export class NoteTransferActions {
   }
 
   private announceFinishedImport(): void {
+    const failure = this.importView?.failure;
+    if (failure) {
+      this.dependencies.showNotice(failure.messageKey, { path: failure.path });
+      return;
+    }
     const copied = this.importView?.report?.copiedFiles ?? 0;
     this.dependencies.showNotice('notes.import.doneInBackground', { count: copied }, [this.reportAction()]);
   }
 
   private announceWithoutDialog(): void {
     this.dependencies.closeTransferDialog();
-    const failure = this.importView?.failure;
-    if (failure) this.dependencies.showNotice(failure.messageKey, { path: failure.path });
-    else this.announceFinishedImport();
+    this.announceFinishedImport();
   }
 
   private reportAction(): NoticeAction {

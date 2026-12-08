@@ -120,6 +120,22 @@ describe('importing and exporting notes', () => {
     expect(snapshot().openDialog).toBe('noteImport');
   });
 
+  it('says why an import failed after its dialog closed', async () => {
+    const { controller, noteTransfer, snapshot } = await startInJournal();
+    noteTransfer.pickedImportFolder = 'D:\\Vault';
+    noteTransfer.importFailure = new Error('disk gone');
+    noteTransfer.isImportHeld = true;
+    const importing = controller.execute({ kind: 'importNotesFolder' });
+    await Promise.resolve();
+
+    await controller.execute({ kind: 'closeNotesTransfer' });
+    noteTransfer.finishPendingImport();
+    await importing;
+
+    const reason = createTranslator().translate('errors.document.unreadable', { path: 'D:\\Vault' });
+    expect(snapshot().notice).toBe(reason);
+  });
+
   it('shows the running import again instead of starting a second one', async () => {
     const { controller, noteTransfer, snapshot } = await startInJournal();
     noteTransfer.pickedImportFolder = 'D:\\Vault';

@@ -282,7 +282,7 @@ describe('ViewerApp panels whose code cannot load', () => {
   });
 
   it('says why an import failed when its dialog cannot load', async () => {
-    const { controller, noteTransfer } = await renderViewerInJournal();
+    const { controller, noteTransfer, snapshot } = await renderViewerInJournal();
     noteTransfer.pickedImportFolder = 'E:\\Old notes';
     noteTransfer.importFailure = new Error('disk gone');
 
@@ -290,6 +290,7 @@ describe('ViewerApp panels whose code cannot load', () => {
 
     const reason = translator.translate('errors.document.unreadable', { path: 'E:\\Old notes' });
     expect(await screen.findByText(reason)).toBeTruthy();
+    expect(snapshot()?.openDialog).toBeUndefined();
   });
 
   it('leaves the links as they are when the link update question cannot load, and says so', async () => {
