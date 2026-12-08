@@ -13,6 +13,7 @@ import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
 import { dashboardRowsOf, shownDashboardOf } from './specDashboard';
+import * as specViewerCode from './specViewerCode';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const PROJECT = 'C:\\Projects\\shop';
@@ -49,6 +50,7 @@ async function startWithSpecProjects(
     translator: createTranslator(),
     folders,
     specProjects,
+    loadSpecViewerCode: () => Promise.resolve(specViewerCode),
     links,
     afterPaint: (run) => run(),
   });

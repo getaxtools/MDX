@@ -149,14 +149,16 @@ import {
 } from '../notes/NotesActions';
 import type { NoteTransferDialog } from '../notes/NoteTransferActions';
 import { NotesIndexActions, type NoteBacklinks } from '../notes/NotesIndexActions';
-import {
+import type {
   SpecViewerActions,
   SpecWatchRequests,
-  type SpecProjectsView,
+  SpecProjectsView,
 } from '../spec-viewer/SpecViewerActions';
-import { SpecDocumentRenderings } from '../spec-viewer/SpecDocumentRenderings';
-import { SpecProjectChecks } from '../spec-viewer/SpecProjectChecks';
+import type { SpecDocumentRenderings } from '../spec-viewer/SpecDocumentRenderings';
+import type { SpecProjectChecks } from '../spec-viewer/SpecProjectChecks';
+import type * as SpecViewerCode from '../spec-viewer/specViewerCode';
 import { Lifecycles } from '../lifecycles/Lifecycles';
+import { LazyLifecycleOwner } from '../lifecycles/LazyLifecycleOwner';
 import type { SpecPreview } from '../spec-viewer/specPreview';
 import { specPreviewFor, viewLocationFor } from '../spec-viewer/specViewLocations';
 import type { OutsideLinkRequest } from '../spec-viewer/outsideLinkRequest';
@@ -223,6 +225,10 @@ function runAfterNextFrame(run: () => void): void {
   globalThis.requestAnimationFrame(() => globalThis.setTimeout(run, 0));
 }
 
+function loadSpecViewerCode(): Promise<typeof SpecViewerCode> {
+  return import('../spec-viewer/specViewerCode');
+}
+
 /** Longer documents are shown in sections, of which only those near the reading place are drawn. */
 export const SECTIONED_PREVIEW_CHARACTERS = 65_536;
 /** About how much source each section of a long document holds. */
@@ -260,6 +266,8 @@ export interface ViewerControllerDependencies {
   readonly noteTransfer?: NoteTransferPort;
   readonly notesIndex?: NotesIndexPort;
   readonly specProjects?: SpecProjectPort;
+  /** Loads the Spec viewer's code when its kind starts; tests pass code loaded already or held. */
+  readonly loadSpecViewerCode?: () => Promise<typeof SpecViewerCode>;
   /** The other windows of the app; absent where there is only one, such as in the browser. */
   readonly appWindows?: AppWindowsPort;
   /** The clock for daily notes and templates; the real one unless a test sets it. */
@@ -485,7 +493,7 @@ export class ViewerController {
   private renderedNoteList: object | undefined;
   private renderedSpecRendering: object | undefined;
   private renderedProtectedPictures: object | undefined;
-  private readonly specDocumentRenderings: SpecDocumentRenderings;
+  private specDocumentRenderings: SpecDocumentRenderings | undefined;
   private renderedText: string | undefined;
   private hasRenderedSourceLines = false;
   private pendingLivePreview: ReturnType<typeof setTimeout> | undefined;
@@ -505,7 +513,7 @@ export class ViewerController {
   private specViewerActions: SpecViewerActions | undefined;
   private stopSpecViewerListening: (() => void) | undefined;
   private specWatchRequests: SpecWatchRequests | undefined;
-  private readonly specProjectChecks: SpecProjectChecks;
+  private specProjectChecks: SpecProjectChecks | undefined;
   /** The scan whose documents were last checked for prompt injection without the user asking. */
   private checkedSpecView: SpecProjectsView | undefined;
   private shownSpecFoldersKey: string | undefined;
@@ -565,7 +573,12 @@ export class ViewerController {
   private revealedFindingKey: string | undefined;
   private readonly appWindowActions: AppWindowActions | undefined;
   private readonly kindLifecycles = new Lifecycles([
-    { id: 'specViewer', start: () => this.startSpecViewer(), stop: () => this.stopSpecViewer() },
+    new LazyLifecycleOwner({
+      id: 'specViewer',
+      loadCode: () => (this.dependencies.loadSpecViewerCode ?? loadSpecViewerCode)(),
+      startWith: (code) => this.startSpecViewer(code),
+      onLoadFailed: () => this.showNotice('viewer.specViewer.loadFailed'),
+    }),
   ]);
 
   constructor(private readonly dependencies: ViewerControllerDependencies) {
@@ -603,8 +616,6 @@ export class ViewerController {
     this.notesIndexActions = this.createNotesIndexActions();
     this.protectedNotesActions = this.createProtectedNotesActions();
     this.protectedCopy = this.createProtectedCopy();
-    this.specDocumentRenderings = this.createSpecDocumentRenderings();
-    this.specProjectChecks = this.createSpecProjectChecks();
     this.injectionChecks = this.createInjectionCheckActions();
   }
 
@@ -652,9 +663,9 @@ export class ViewerController {
     });
   }
 
-  private createSpecDocumentRenderings(): SpecDocumentRenderings {
+  private createSpecDocumentRenderings(code: typeof SpecViewerCode): SpecDocumentRenderings {
     const { translator, renderer } = this.dependencies;
-    return new SpecDocumentRenderings({
+    return new code.SpecDocumentRenderings({
       translator,
       readText: (rootPath, relativePath) =>
         this.specViewerActions?.readProjectText(rootPath, relativePath) ?? Promise.resolve(undefined),
@@ -662,11 +673,11 @@ export class ViewerController {
     });
   }
 
-  private createSpecViewerActions(): SpecViewerActions | undefined {
+  private createSpecViewerActions(code: typeof SpecViewerCode): SpecViewerActions | undefined {
     const { specProjects } = this.dependencies;
     if (!specProjects) return undefined;
-    this.specWatchRequests ??= new SpecWatchRequests(specProjects);
-    return new SpecViewerActions({
+    this.specWatchRequests ??= new code.SpecWatchRequests(specProjects);
+    return new code.SpecViewerActions({
       specProjects,
       watchRequests: this.specWatchRequests,
       onChange: () => {
@@ -676,9 +687,21 @@ export class ViewerController {
     });
   }
 
-  private startSpecViewer(): void {
-    this.specViewerActions = this.createSpecViewerActions();
+  /** The code may load after the window shows, so the shown projects and document are shown again. */
+  private startSpecViewer(code: typeof SpecViewerCode): () => void {
+    this.specDocumentRenderings = this.createSpecDocumentRenderings(code);
+    this.specProjectChecks = this.createSpecProjectChecks(code);
+    this.specViewerActions = this.createSpecViewerActions(code);
     this.stopSpecViewerListening = this.specViewerActions?.start();
+    this.showSpecProjects();
+    if (this.isActiveDocumentRendered()) void this.refreshActiveDocument();
+    return () => this.stopSpecViewer();
+  }
+
+  /** A document not yet rendered is rendered by whatever is reading it, with the Spec viewer as it is by then. */
+  private isActiveDocumentRendered(): boolean {
+    const activeKey = this.dependencies.session.currentState().tabStrip.activeTab()?.location.canonicalKey;
+    return activeKey !== undefined && this.renderedDocument?.location.canonicalKey === activeKey;
   }
 
   /** Hiding last ends the native watch and makes scans still running land nowhere. */
@@ -687,8 +710,10 @@ export class ViewerController {
     this.specViewerActions = undefined;
     this.stopSpecViewerListening?.();
     this.stopSpecViewerListening = undefined;
-    this.specProjectChecks.clear();
-    this.specDocumentRenderings.clear();
+    this.specProjectChecks?.clear();
+    this.specProjectChecks = undefined;
+    this.specDocumentRenderings?.clear();
+    this.specDocumentRenderings = undefined;
     this.specPreviews.clear();
     this.checkedSpecView = undefined;
     this.shownSpecFoldersKey = undefined;
@@ -703,9 +728,9 @@ export class ViewerController {
     this.kindLifecycles.follow((kindId) => kinds.isEnabled(kindId) || kindId === shownKindId);
   }
 
-  private createSpecProjectChecks(): SpecProjectChecks {
+  private createSpecProjectChecks(code: typeof SpecViewerCode): SpecProjectChecks {
     const { session, startInjectionCheckWorker = startModuleWorker } = this.dependencies;
-    return new SpecProjectChecks({
+    return new code.SpecProjectChecks({
       checker: new InjectionChecker(startInjectionCheckWorker),
       ignoreEntries: () => session.currentState().injectionIgnoreList.entries(),
       onChange: () => this.publish(this.composeSnapshot(this.snapshot.notice)),
@@ -715,7 +740,7 @@ export class ViewerController {
   /** Each new scan of a Spec viewer workspace is checked once it is shown, unless the setting is Off. */
   private checkSpecProjectsOnce(): void {
     const view = this.specViewerActions?.view();
-    if (!view) this.specProjectChecks.clear();
+    if (!view) this.specProjectChecks?.clear();
     if (!view?.roots || view === this.checkedSpecView) return;
     this.checkedSpecView = view;
     const { session, afterPaint = runAfterNextFrame } = this.dependencies;
@@ -729,7 +754,9 @@ export class ViewerController {
   }
 
   private checkSpecProjects(): Promise<void> {
-    return this.specProjectChecks.check(this.specViewerActions?.scannedDocuments() ?? []);
+    return (
+      this.specProjectChecks?.check(this.specViewerActions?.scannedDocuments() ?? []) ?? Promise.resolve()
+    );
   }
 
   private createPropertyEditing(): PropertyEditing {
@@ -783,9 +810,10 @@ export class ViewerController {
   /** In a Spec viewer workspace, what a document's cross-links need is read before it renders. */
   private specPreparationFor(document: OpenedDocument | undefined): Promise<void> | undefined {
     const view = this.specViewerActions?.view();
-    if (!document || !this.isSpecViewerShown()) return undefined;
-    if (!this.specDocumentRenderings.needsPreparing(document.location, view)) return undefined;
-    return this.specDocumentRenderings.prepare(document.location, view);
+    const renderings = this.specDocumentRenderings;
+    if (!document || !renderings || !this.isSpecViewerShown()) return undefined;
+    if (!renderings.needsPreparing(document.location, view)) return undefined;
+    return renderings.prepare(document.location, view);
   }
 
   private createNotesActions(): NotesActions | undefined {
@@ -1712,7 +1740,7 @@ export class ViewerController {
 
   private specRenderingFor(location: DocumentLocation): Pick<RenderOptions, 'specStructure'> {
     if (!this.isSpecViewerShown()) return {};
-    const specStructure = this.specDocumentRenderings.renderingFor(location);
+    const specStructure = this.specDocumentRenderings?.renderingFor(location);
     return specStructure ? { specStructure } : {};
   }
 
@@ -2677,7 +2705,7 @@ export class ViewerController {
     const text = this.shownTextOf(document);
     const shouldMarkSourceLines = this.isPreviewBesideEditor();
     const noteList = this.notesActions?.noteListVersion();
-    const specRendering = this.specDocumentRenderings.version();
+    const specRendering = this.specRenderingVersion();
     const protectedPictures = this.protectedNotesActions?.pictureUrls.version();
     const next = { document, text, shouldMarkSourceLines, noteList, specRendering, protectedPictures };
     if (!this.isRenderUpToDate(next)) {
@@ -2691,6 +2719,11 @@ export class ViewerController {
       this.publish(this.composeSnapshot(this.snapshot.notice));
     }
     this.injectionChecks.documentShown(document, text);
+  }
+
+  /** Also changes when the Spec viewer's code loads after the document first rendered. */
+  private specRenderingVersion(): object | undefined {
+    return this.specDocumentRenderings?.version() ?? this.specDocumentRenderings;
   }
 
   private renderedActiveDocument(
@@ -2945,8 +2978,9 @@ export class ViewerController {
   private specProjectsPart(): Pick<ViewerSnapshot, 'specProjects' | 'specPreviews'> {
     const view = this.specViewerActions?.view();
     const previews = this.specPreviews.size > 0 ? { specPreviews: this.specPreviews } : {};
-    const injectionFindings = this.specProjectChecks.findings();
-    const specProjects = view && injectionFindings.size > 0 ? { ...view, injectionFindings } : view;
+    const injectionFindings = this.specProjectChecks?.findings();
+    const specProjects =
+      view && injectionFindings && injectionFindings.size > 0 ? { ...view, injectionFindings } : view;
     return specProjects ? { specProjects, ...previews } : previews;
   }
 

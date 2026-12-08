@@ -42,6 +42,18 @@ const PANELS_OFF_THE_START_PAGE = [
   'packages/ui/src/features/workspaces/WorkspaceNameDialog.svelte',
   'packages/ui/src/features/workspaces/WorkspaceSwitcher.svelte',
 ];
+/** The code of each workspace kind or feature, loaded by its lifecycle owner when it starts. */
+const CODE_OF_KINDS_AND_FEATURES: Readonly<Record<string, readonly string[]>> = {
+  specViewer: [
+    'packages/ui/src/features/spec-viewer/specViewerCode.ts',
+    'packages/ui/src/features/spec-viewer/SpecViewerActions.ts',
+    'packages/ui/src/features/spec-viewer/SpecDocumentRenderings.ts',
+    'packages/ui/src/features/spec-viewer/SpecProjectChecks.ts',
+    'packages/ui/src/features/spec-viewer/ProjectTextCache.ts',
+    'packages/ui/src/features/spec-viewer/activeChangeFindings.ts',
+    'packages/ui/src/features/spec-viewer/specCrossLinkTargets.ts',
+  ],
+};
 const MODULE_EXTENSIONS = ['', '.ts', '.svelte', '.js', '/index.ts'];
 /** `import x from 'y'`, `export { x } from 'y'` and `import 'y'`, leaving out type-only imports. */
 const STATIC_IMPORT = /^\s*(?:import|export)\s+(?!type\s)(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gm;
@@ -118,5 +130,14 @@ describe('the start chunk', () => {
       PANELS_OFF_THE_START_PAGE,
     );
     expect(PANELS_OFF_THE_START_PAGE.filter((path) => graph.has(path))).toEqual([]);
+  });
+
+  it('the start chunk holds no module of a kind or feature', () => {
+    const graph = startGraph();
+    const kindModules = Object.values(CODE_OF_KINDS_AND_FEATURES).flat();
+
+    expect(kindModules.filter((path) => existsSync(join(REPOSITORY, path)))).toEqual(kindModules);
+    expect(kindModules.filter((path) => graph.has(path))).toEqual([]);
+    expect(graph.has('packages/ui/src/features/viewer/ViewerController.ts')).toBe(true);
   });
 });
