@@ -16,6 +16,6 @@ pub use spec_project_watcher::{SPEC_PROJECTS_CHANGED_EVENT, SpecProjectWatcher, 
 pub use watched_folders::WatchedFolder;
 pub use window_watch_sets::WindowWatchSets;
 
-fn lock<Value>(mutex: &Mutex<Value>) -> MutexGuard<'_, Value> {
+fn lock<Value: ?Sized>(mutex: &Mutex<Value>) -> MutexGuard<'_, Value> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
