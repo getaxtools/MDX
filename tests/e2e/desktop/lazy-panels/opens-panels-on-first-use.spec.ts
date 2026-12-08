@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTranslator, type MessageKey } from '@mdx/i18n';
+import { ControlWheelPage } from '../../pages/ControlWheelPage';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { PromptInjectionPanelPage } from '../../pages/PromptInjectionPanelPage';
 import { DesktopApp } from '../../support/DesktopApp';
@@ -19,6 +20,14 @@ const DIALOGS_BY_COMMAND: readonly { readonly commandKey: MessageKey; readonly t
   { commandKey: 'menu.help.about', titleKey: 'about.title' },
   { commandKey: 'menu.file.openWebAddress', titleKey: 'openWebAddress.title' },
   { commandKey: 'wordGoal.set', titleKey: 'wordGoal.title' },
+];
+
+const NOTES_DIALOGS_BY_COMMAND: readonly {
+  readonly commandKey: MessageKey;
+  readonly titleKey: MessageKey;
+}[] = [
+  { commandKey: 'notes.fromTemplate', titleKey: 'notes.templates.title' },
+  { commandKey: 'notes.tree.showTrash', titleKey: 'notes.trash.title' },
 ];
 
 describe('Panels that load on first use', () => {
@@ -50,6 +59,29 @@ describe('Panels that load on first use', () => {
   async function closeDialog(): Promise<void> {
     await mainWindow.pressShortcut('Escape');
     await app.browser.$('[role="dialog"]').waitForExist({ reverse: true });
+  }
+
+  async function turnOnNotes(): Promise<void> {
+    const controlWheel = new ControlWheelPage(app.browser, mainWindow);
+    await controlWheel.openControlWheel();
+    await controlWheel.openKindSettings();
+    await controlWheel.setKindEnabled('Notes', true);
+    await controlWheel.pressInWheel('Escape');
+    await controlWheel.pressInWheel('Escape');
+    await app.browser.waitUntil(async () => !(await controlWheel.isOpen()));
+  }
+
+  async function createNotesWorkspace(name: string): Promise<void> {
+    await mainWindow.searchInCommandPalette('>New Workspace…');
+    await mainWindow.waitForCommandPaletteOption('New Workspace…');
+    await mainWindow.pressShortcut('Enter');
+    const dialog = app.browser.$('[role="dialog"]');
+    await dialog.$('input#workspace-name').setValue(name);
+    await mainWindow.chooseOption('[role="dialog"] select#workspace-kind', 'notes');
+    await dialog.$('[role="group"][aria-labelledby="notes-location-label"] code').waitForDisplayed();
+    await mainWindow.confirmNotesFolder({ holdsFiles: false });
+    await dialog.$('button=Create').click();
+    await app.browser.waitUntil(async () => (await mainWindow.windowTitle()) === `${name} - MDX`);
   }
 
   it('keeps the keys typed before the command palette arrives', async () => {
@@ -93,6 +125,23 @@ describe('Panels that load on first use', () => {
       await closeDialog();
     }
     for (const { commandKey, titleKey } of DIALOGS_BY_COMMAND) {
+      const commandName = translator.translate(commandKey).replace(/…$/, '');
+      await mainWindow.searchInCommandPalette(`>${commandName}`);
+      await mainWindow.waitForCommandPaletteOption(commandName);
+      await mainWindow.pressShortcut('Enter');
+      await waitForDialog(titleKey);
+      await closeDialog();
+    }
+  });
+
+  it('opens each workspace and Notes dialog the first time it is asked for', async () => {
+    await mainWindow.pressShortcut('Ctrl+Alt+W');
+    await app.browser.$('[role="dialog"] [role="combobox"]').waitForDisplayed();
+    await closeDialog();
+    await turnOnNotes();
+    await createNotesWorkspace('Journal');
+
+    for (const { commandKey, titleKey } of NOTES_DIALOGS_BY_COMMAND) {
       const commandName = translator.translate(commandKey).replace(/…$/, '');
       await mainWindow.searchInCommandPalette(`>${commandName}`);
       await mainWindow.waitForCommandPaletteOption(commandName);

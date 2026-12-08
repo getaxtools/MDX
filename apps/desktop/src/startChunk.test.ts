@@ -24,12 +24,23 @@ const PANELS_OFF_THE_START_PAGE = [
   'packages/ui/src/features/command-palette/CommandPalette.svelte',
   'packages/ui/src/features/folder-search/FolderSearchPanel.svelte',
   'packages/ui/src/features/help/KeyboardShortcutsDialog.svelte',
+  'packages/ui/src/features/notes/NoteExportDialog.svelte',
+  'packages/ui/src/features/notes/NoteFromTemplateDialog.svelte',
+  'packages/ui/src/features/notes/NoteImportDialog.svelte',
+  'packages/ui/src/features/notes/NoteLinkUpdatesDialog.svelte',
+  'packages/ui/src/features/notes/NoteTrashDialog.svelte',
   'packages/ui/src/features/remote-documents/OpenWebAddressDialog.svelte',
   'packages/ui/src/features/outline/OutlinePanel.svelte',
   'packages/ui/src/features/table-paste/PasteTableDialog.svelte',
   'packages/ui/src/features/prompt-injection/PromptInjectionPanel.svelte',
   'packages/ui/src/features/settings/SettingsDialog.svelte',
   'packages/ui/src/features/word-goals/WordGoalDialog.svelte',
+  'packages/ui/src/features/workspaces/NewWorkspacePreview.svelte',
+  'packages/ui/src/features/workspaces/NotesLocationStep.svelte',
+  'packages/ui/src/features/workspaces/WorkspaceDialogs.svelte',
+  'packages/ui/src/features/workspaces/WorkspaceFileConfirmation.svelte',
+  'packages/ui/src/features/workspaces/WorkspaceNameDialog.svelte',
+  'packages/ui/src/features/workspaces/WorkspaceSwitcher.svelte',
 ];
 const MODULE_EXTENSIONS = ['', '.ts', '.svelte', '.js', '/index.ts'];
 /** `import x from 'y'`, `export { x } from 'y'` and `import 'y'`, leaving out type-only imports. */

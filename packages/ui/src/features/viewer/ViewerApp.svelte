@@ -83,20 +83,14 @@
   import WebAddressConfirmation from '../remote-documents/WebAddressConfirmation.svelte';
   import WebAddressProgress from '../remote-documents/WebAddressProgress.svelte';
   import type { WebDocumentStatusCommand } from '../remote-documents/webAddressCommands';
-  import WorkspaceDialogs from '../workspaces/WorkspaceDialogs.svelte';
   import { isWorkspaceDialog } from '../workspaces/WorkspaceActions';
   import WorkspaceKindsPage from '../workspaces/WorkspaceKindsPage.svelte';
   import WorkspaceButton from '../workspaces/WorkspaceButton.svelte';
   import { isWorkspaceKindCommand } from '../control-wheel/workspaceKindCommands';
   import NotesLocationMissing from '../notes-location/NotesLocationMissing.svelte';
   import NotesMoveDialog from '../notes-location/NotesMoveDialog.svelte';
-  import NoteTrashDialog from '../notes/NoteTrashDialog.svelte';
   import ProtectedSetUpDialog from '../protected-notes/ProtectedSetUpDialog.svelte';
   import NoteBacklinks from '../notes/NoteBacklinks.svelte';
-  import NoteFromTemplateDialog from '../notes/NoteFromTemplateDialog.svelte';
-  import NoteLinkUpdatesDialog from '../notes/NoteLinkUpdatesDialog.svelte';
-  import NoteImportDialog from '../notes/NoteImportDialog.svelte';
-  import NoteExportDialog from '../notes/NoteExportDialog.svelte';
   import { workspaceNameOf } from '../workspaces/workspaceCommands';
   import { recentWorkspaceLinks } from '../workspaces/recentWorkspaceLinks';
   import { SessionWordCounts } from '../word-goals/SessionWordCounts';
@@ -477,6 +471,17 @@
   function closeDialogThatFailedToLoad() {
     controller.closeDialog();
     controller.showNotice('viewer.panel.loadFailed');
+  }
+
+  /** For a dialog whose closing also ends what it asked about, such as a pending workspace file. */
+  function closeDialogThatFailedToLoadWith(closing: ViewerCommand) {
+    void controller.execute(closing).then(() => controller.showNotice('viewer.panel.loadFailed'));
+  }
+
+  function closeWorkspaceDialogThatFailedToLoad() {
+    if (snapshot?.openDialog === 'openWorkspaceFile')
+      closeDialogThatFailedToLoadWith({ kind: 'cancelOpenWorkspaceFile' });
+    else closeDialogThatFailedToLoad();
   }
 
   function leaveSidebarViewThatFailedToLoad() {
@@ -1133,23 +1138,40 @@
       {/snippet}
     </LazyView>
   {:else if isWorkspaceDialog(snapshot.openDialog) && snapshot.workspaces}
-    <WorkspaceDialogs
-      dialog={snapshot.openDialog}
-      workspaces={snapshot.workspaces}
-      kinds={snapshot.viewer.workspaceKinds}
-      {translator}
-      onCommand={(command: ViewerCommand) => void controller.execute(command)}
-      onClose={() => controller.closeDialog()}
-      onPickFolder={() => controller.pickNotesFolder()}
-      onInspectNotesFolder={(path: string) => controller.inspectNotesFolder(path)}
-    />
+    {@const workspaceDialog = snapshot.openDialog}
+    {@const workspaces = snapshot.workspaces}
+    {@const workspaceKinds = snapshot.viewer.workspaceKinds}
+    <LazyView
+      module={viewerPanels.workspaceDialogs}
+      isModal
+      shouldHoldKeys
+      onFailed={closeWorkspaceDialogThatFailedToLoad}
+    >
+      {#snippet children(WorkspaceDialogs)}
+        <WorkspaceDialogs
+          dialog={workspaceDialog}
+          {workspaces}
+          kinds={workspaceKinds}
+          {translator}
+          onCommand={(command: ViewerCommand) => void controller.execute(command)}
+          onClose={() => controller.closeDialog()}
+          onPickFolder={() => controller.pickNotesFolder()}
+          onInspectNotesFolder={(path: string) => controller.inspectNotesFolder(path)}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'noteTrash' && snapshot.notes?.trash}
-    <NoteTrashDialog
-      entries={snapshot.notes.trash}
-      {translator}
-      onCommand={(command: ViewerCommand) => void controller.execute(command)}
-      onClose={() => controller.closeDialog()}
-    />
+    {@const trashEntries = snapshot.notes.trash}
+    <LazyView module={viewerPanels.noteTrash} isModal shouldHoldKeys onFailed={closeDialogThatFailedToLoad}>
+      {#snippet children(NoteTrashDialog)}
+        <NoteTrashDialog
+          entries={trashEntries}
+          {translator}
+          onCommand={(command: ViewerCommand) => void controller.execute(command)}
+          onClose={() => controller.closeDialog()}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'protectedSetUp' && snapshot.protectedNotes}
     <ProtectedSetUpDialog
       recoveryKey={snapshot.protectedNotes.recoveryKey}
@@ -1162,32 +1184,72 @@
       onClose={() => controller.closeDialog()}
     />
   {:else if snapshot.openDialog === 'noteFromTemplate' && snapshot.notes?.templates}
-    <NoteFromTemplateDialog
-      templates={snapshot.notes.templates}
-      templatesFolder={notesSettingsOf(shownWorkspace).templatesFolder}
-      {translator}
-      onCommand={(command: ViewerCommand) => void controller.execute(command)}
-      onClose={() => controller.closeDialog()}
-    />
+    {@const templates = snapshot.notes.templates}
+    <LazyView
+      module={viewerPanels.noteFromTemplate}
+      isModal
+      shouldHoldKeys
+      onFailed={closeDialogThatFailedToLoad}
+    >
+      {#snippet children(NoteFromTemplateDialog)}
+        <NoteFromTemplateDialog
+          {templates}
+          templatesFolder={notesSettingsOf(shownWorkspace).templatesFolder}
+          {translator}
+          onCommand={(command: ViewerCommand) => void controller.execute(command)}
+          onClose={() => controller.closeDialog()}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'noteLinkUpdates' && snapshot.notes?.linkUpdates}
-    <NoteLinkUpdatesDialog
-      preview={snapshot.notes.linkUpdates}
-      {translator}
-      onCommand={(command: ViewerCommand) => void controller.execute(command)}
-      onClose={() => void controller.execute({ kind: 'skipNoteLinkUpdates' })}
-    />
+    {@const linkUpdates = snapshot.notes.linkUpdates}
+    <LazyView
+      module={viewerPanels.noteLinkUpdates}
+      isModal
+      shouldHoldKeys
+      onFailed={() => closeDialogThatFailedToLoadWith({ kind: 'skipNoteLinkUpdates' })}
+    >
+      {#snippet children(NoteLinkUpdatesDialog)}
+        <NoteLinkUpdatesDialog
+          preview={linkUpdates}
+          {translator}
+          onCommand={(command: ViewerCommand) => void controller.execute(command)}
+          onClose={() => void controller.execute({ kind: 'skipNoteLinkUpdates' })}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'noteImport' && snapshot.notes?.noteImport}
-    <NoteImportDialog
-      view={snapshot.notes.noteImport}
-      {translator}
-      onCommand={(command: ViewerCommand) => void controller.execute(command)}
-    />
+    {@const noteImport = snapshot.notes.noteImport}
+    <LazyView
+      module={viewerPanels.noteImport}
+      isModal
+      shouldHoldKeys
+      onFailed={() => closeDialogThatFailedToLoadWith({ kind: 'closeNotesTransfer' })}
+    >
+      {#snippet children(NoteImportDialog)}
+        <NoteImportDialog
+          view={noteImport}
+          {translator}
+          onCommand={(command: ViewerCommand) => void controller.execute(command)}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'noteExport' && snapshot.notes?.noteExport}
-    <NoteExportDialog
-      view={snapshot.notes.noteExport}
-      {translator}
-      onCommand={(command: ViewerCommand) => void controller.execute(command)}
-    />
+    {@const noteExport = snapshot.notes.noteExport}
+    <LazyView
+      module={viewerPanels.noteExport}
+      isModal
+      shouldHoldKeys
+      onFailed={() => closeDialogThatFailedToLoadWith({ kind: 'closeNotesTransfer' })}
+    >
+      {#snippet children(NoteExportDialog)}
+        <NoteExportDialog
+          view={noteExport}
+          {translator}
+          onCommand={(command: ViewerCommand) => void controller.execute(command)}
+        />
+      {/snippet}
+    </LazyView>
   {:else if snapshot.openDialog === 'keyboardShortcuts'}
     <LazyView
       module={viewerPanels.keyboardShortcuts}
