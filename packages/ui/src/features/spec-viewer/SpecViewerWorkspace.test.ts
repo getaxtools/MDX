@@ -273,13 +273,14 @@ describe('a Spec viewer workspace', () => {
     await controller.execute({ kind: 'openFolder' });
     await controller.openDocuments([elsewhere]);
     links.ungrantedFolders = ['C:\\Elsewhere'];
+    const readmeKey = snapshot().viewer.tabStrip.activeTab()?.location.canonicalKey ?? '';
 
-    await controller.openLink({ kind: 'document', href: 'plan.md' });
+    await controller.openLink({ kind: 'document', href: 'plan.md' }, readmeKey);
     expect(snapshot().outsideLinkRequest?.targetPath).toBe('C:\\Elsewhere\\plan.md');
     await controller.answerOutsideLink(false);
     expect(snapshot().viewer.tabStrip.activeTab()?.location.fileName).toBe('readme.md');
 
-    await controller.openLink({ kind: 'document', href: 'plan.md' });
+    await controller.openLink({ kind: 'document', href: 'plan.md' }, readmeKey);
     await controller.answerOutsideLink(true);
 
     expect(snapshot().outsideLinkRequest).toBeUndefined();
@@ -297,7 +298,10 @@ describe('a Spec viewer workspace', () => {
     await controller.execute({ kind: 'openFolder' });
     await controller.openDocuments([SPEC_PATH]);
 
-    await controller.openLink({ kind: 'document', href: 'design.md' });
+    await controller.openLink(
+      { kind: 'document', href: 'design.md' },
+      snapshot().viewer.tabStrip.activeTab()?.location.canonicalKey ?? '',
+    );
 
     expect(snapshot().outsideLinkRequest).toBeUndefined();
     expect(snapshot().viewer.tabStrip.activeTab()?.location.fileName).toBe('design.md');

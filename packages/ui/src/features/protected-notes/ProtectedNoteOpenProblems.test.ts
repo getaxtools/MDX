@@ -152,7 +152,10 @@ describe('what named a protected note, once the section locks', () => {
   it('drops the question about a web link taken from a protected note', async () => {
     const { controller, snapshot, openBankDetails } = await startUnlockedWithBankDetails();
     await openBankDetails();
-    await controller.openLink({ kind: 'external', href: 'https://example.com/account-4821' });
+    await controller.openLink(
+      { kind: 'external', href: 'https://example.com/account-4821' },
+      snapshot().viewer.tabStrip.activeTab()?.location.canonicalKey ?? '',
+    );
     expect(snapshot().externalLinkRequest).toBe('https://example.com/account-4821');
 
     await controller.execute({ kind: 'lockProtectedNotes' });

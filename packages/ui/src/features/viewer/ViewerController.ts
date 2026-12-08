@@ -1543,34 +1543,42 @@ export class ViewerController {
     return this.saving.answer(choice);
   }
 
-  async openLink(link: DocumentLink): Promise<void> {
-    const activeLocation = this.dependencies.session.currentState().tabStrip.activeTab()?.location;
-    if (activeLocation && isRemoteLocation(activeLocation)) {
-      if (link.kind !== 'unresolvedNote') await this.openWebDocumentLink(activeLocation.canonicalKey, link);
+  /**
+   * A link follows the document it was clicked in, which can still be on screen after another tab
+   * became active; a link in a document whose tab is closed opens nothing.
+   */
+  async openLink(link: DocumentLink, documentKey: string): Promise<void> {
+    const source = this.dependencies.session
+      .currentState()
+      .tabStrip.tabs()
+      .find((tab) => tab.location.canonicalKey === documentKey)?.location;
+    if (!source) return;
+    if (isRemoteLocation(source)) {
+      if (link.kind !== 'unresolvedNote') await this.openWebDocumentLink(source.canonicalKey, link);
       return;
     }
     if (link.kind === 'external') {
-      this.askToOpenInBrowser(link.href);
+      this.askToOpenInBrowser(link.href, source.canonicalKey);
       return;
     }
-    if (activeLocation && hasFile(activeLocation)) await this.openLocalDocumentLink(activeLocation, link);
+    if (hasFile(source)) await this.openLocalDocumentLink(source, link);
   }
 
-  private async openLocalDocumentLink(activeLocation: DocumentLocation, link: DocumentLink): Promise<void> {
+  private async openLocalDocumentLink(source: DocumentLocation, link: DocumentLink): Promise<void> {
     const { links } = this.dependencies;
     if (link.kind === 'unresolvedNote') {
-      this.notesActions?.offerNoteFor(link.href, activeLocation);
+      this.notesActions?.offerNoteFor(link.href, source);
       return;
     }
-    if (!links || (await this.asksBeforeLeavingGrantedFolders(activeLocation.displayPath, link.href))) {
+    if (!links || (await this.asksBeforeLeavingGrantedFolders(source.displayPath, link.href))) {
       return;
     }
-    await this.openDocumentLink(activeLocation.displayPath, link.href);
+    await this.openDocumentLink(source.displayPath, link.href);
   }
 
-  private askToOpenInBrowser(address: string): void {
+  private askToOpenInBrowser(address: string, sourceKey: string): void {
     this.externalLinkRequest = address;
-    this.externalLinkSourceKey = this.activeDocument?.canonicalKey;
+    this.externalLinkSourceKey = sourceKey;
     this.publish(this.composeSnapshot(this.snapshot.notice));
   }
 
@@ -1583,12 +1591,12 @@ export class ViewerController {
     if (target.kind === 'anchor') {
       this.revealHeadingOf(documentKey, target.fragment);
     } else if (target.kind === 'browser') {
-      this.askToOpenInBrowser(target.address);
+      this.askToOpenInBrowser(target.address, documentKey);
     } else if (target.kind === 'webDocument') {
       await this.openLinkedWebDocument(target.key, target.fragment);
     } else if (link.kind === 'external') {
       // Like a link in a local document, such as `mailto:`: only the browser opens it, after the question.
-      this.askToOpenInBrowser(link.href);
+      this.askToOpenInBrowser(link.href, documentKey);
     } else {
       this.showNotice('errors.remote.invalidAddress');
     }

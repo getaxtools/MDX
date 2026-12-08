@@ -115,7 +115,11 @@ async function renderPaneOpeningLinks() {
   controller.subscribe((snapshot) => (latestSnapshot = snapshot));
   const onOpenLink = (link: WrittenLink) =>
     openLinkFromEditor(link, [], {
-      openLink: (link) => void controller.openLink(link),
+      openLink: (link) =>
+        void controller.openLink(
+          link,
+          session.currentState().tabStrip.activeTab()?.location.canonicalKey ?? '',
+        ),
       goToHeading: () => undefined,
     });
   const pane = await renderRichText(LINKS_TEXT, 2, { onOpenLink });

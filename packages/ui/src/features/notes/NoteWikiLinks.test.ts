@@ -7,6 +7,7 @@ import {
   InMemoryDocumentRequests,
   InMemoryNoteFiles,
   InMemoryNotesLocations,
+  InMemoryRemoteDocuments,
   InMemoryWorkspaceStore,
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
@@ -19,6 +20,22 @@ const NOTES: Readonly<Record<string, string>> = {
   'E:\\Journal\\Inbox.md': 'See [[Plan#Next Steps]] and [[Budget]].',
   'E:\\Journal\\Projects\\Plan.md': '# Plan\n\n## Next Steps\n\nText.',
 };
+const WEB_GUIDE_KEY = 'https://docs.example.org/guide.md';
+
+function remoteDocumentsWithGuide(): InMemoryRemoteDocuments {
+  const remoteDocuments = new InMemoryRemoteDocuments();
+  remoteDocuments.answers.set(WEB_GUIDE_KEY, {
+    outcome: 'fetched',
+    finalAddress: WEB_GUIDE_KEY,
+    text: '# Guide\n\nSee [[Budget]].\n',
+    encoding: 'utf-8',
+    hasByteOrderMark: false,
+    hasDecodingErrors: false,
+    lineEnding: 'lf',
+    fetchedAtMs: 0,
+  });
+  return remoteDocuments;
+}
 
 async function startInJournal() {
   const documentFiles = new InMemoryDocumentFiles(NOTES);
@@ -31,6 +48,7 @@ async function startInJournal() {
     kindRegistry: ALL_KINDS_BUILT,
     now: () => 1_000,
     createId: () => `workspace-${String((nextId += 1))}`,
+    remoteDocuments: remoteDocumentsWithGuide(),
   });
   const controller = new ViewerController({
     session,
@@ -62,8 +80,11 @@ async function startInJournal() {
     return latest;
   };
   const shownPage = () => new DOMParser().parseFromString(snapshot().activeDocument?.html ?? '', 'text/html');
-  return { controller, noteFiles, snapshot, shownPage };
+  return { controller, session, documentFiles, noteFiles, snapshot, shownPage };
 }
+
+const activeKeyOf = (session: ViewerSession) =>
+  session.currentState().tabStrip.activeTab()?.location.canonicalKey;
 
 describe('wiki-links in a Notes workspace', () => {
   it('a wiki-link to a note in another folder links to it at its heading', async () => {
@@ -76,9 +97,12 @@ describe('wiki-links in a Notes workspace', () => {
   });
 
   it('activating a wiki-link opens the note and asks for its heading', async () => {
-    const { controller, snapshot } = await startInJournal();
+    const { controller, session, snapshot } = await startInJournal();
 
-    await controller.openLink({ kind: 'document', href: 'Projects/Plan.md#mdx-next-steps' });
+    await controller.openLink(
+      { kind: 'document', href: 'Projects/Plan.md#mdx-next-steps' },
+      activeKeyOf(session) ?? '',
+    );
 
     expect(snapshot().viewer.tabStrip.activeTab()?.location.displayPath).toBe(
       'E:\\Journal\\Projects\\Plan.md',
@@ -90,15 +114,43 @@ describe('wiki-links in a Notes workspace', () => {
   });
 
   it('a link to a note that does not exist yet is marked and offers to create it next to the linking note', async () => {
-    const { controller, shownPage, snapshot } = await startInJournal();
+    const { controller, session, shownPage, snapshot } = await startInJournal();
     expect(shownPage().querySelector('.wiki-link-unresolved')?.textContent).toBe('Budget (no note yet)');
 
-    await controller.openLink({ kind: 'unresolvedNote', href: 'Budget' });
+    await controller.openLink({ kind: 'unresolvedNote', href: 'Budget' }, activeKeyOf(session) ?? '');
 
     expect(snapshot().notice).toBe('There is no note named Budget yet.');
     expect(snapshot().noticeActions).toEqual([
       { label: 'Create Note', command: { kind: 'createNote', parent: JOURNAL, name: 'Budget' } },
     ]);
+  });
+
+  it('a missing wiki-link in a web document tab creates and opens nothing local', async () => {
+    const { controller, session, documentFiles, noteFiles, snapshot } = await startInJournal();
+    await controller.execute({ kind: 'openWebAddress', address: WEB_GUIDE_KEY });
+    const openedPaths = [...documentFiles.openedPaths];
+    const notes = noteFiles.notePaths();
+
+    await controller.openLink({ kind: 'unresolvedNote', href: 'Budget' }, WEB_GUIDE_KEY);
+
+    expect(snapshot().notice).toBeUndefined();
+    expect(snapshot().noticeActions ?? []).toEqual([]);
+    expect(noteFiles.notePaths()).toEqual(notes);
+    expect(documentFiles.openedPaths).toEqual(openedPaths);
+    expect(activeKeyOf(session)).toBe(WEB_GUIDE_KEY);
+  });
+
+  it('a missing wiki-link in a web document offers no note while a note tab is active', async () => {
+    const { controller, session, snapshot } = await startInJournal();
+    await controller.execute({ kind: 'openWebAddress', address: WEB_GUIDE_KEY });
+    await controller.openDocuments(['E:\\Journal\\Inbox.md']);
+    const inboxKey = activeKeyOf(session);
+
+    await controller.openLink({ kind: 'unresolvedNote', href: 'Budget' }, WEB_GUIDE_KEY);
+
+    expect(snapshot().notice).toBeUndefined();
+    expect(snapshot().noticeActions ?? []).toEqual([]);
+    expect(activeKeyOf(session)).toBe(inboxKey);
   });
 
   it('a note created for a link makes the link resolve', async () => {

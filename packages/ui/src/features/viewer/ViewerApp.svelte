@@ -454,10 +454,15 @@
   }
 
   function openEditorLink(link: WrittenLink) {
-    openLinkFromEditor(link, editedDocument?.outline ?? [], {
-      openLink: (link) => void controller.openLink(link),
+    const linkingDocument = editedDocument;
+    openLinkFromEditor(link, linkingDocument?.outline ?? [], {
+      openLink: (link) => openLinkIn(linkingDocument, link),
       goToHeading,
     });
+  }
+
+  function openLinkIn(linkingDocument: { canonicalKey: string } | undefined, link: DocumentLink) {
+    if (linkingDocument) void controller.openLink(link, linkingDocument.canonicalKey);
   }
 
   // The webview's own menu offers browser actions such as Back and Refresh that make no sense in the
@@ -923,7 +928,7 @@
                     copyAsHtmlRequest={snapshot?.copyAsHtmlRequest}
                     writeClipboardText={(text: string, source: DocumentLocation) =>
                       controller.writeClipboardText(text, source)}
-                    onOpenLink={(link: DocumentLink) => void controller.openLink(link)}
+                    onOpenLink={(link: DocumentLink) => openLinkIn(editedDocument, link)}
                     onCommand={(command: ViewerCommand) => void controller.execute(command)}
                     onEditFormula={editPreviewFormula}
                     onMoveWithWheel={(event: WheelEvent) => fileArcControls?.moveWithWheel(event) ?? false}
@@ -966,7 +971,7 @@
               isSourceView={snapshot.isSourceView ?? false}
               onCloseFind={() => controller.closeFind()}
               {translator}
-              onOpenLink={(link: DocumentLink) => void controller.openLink(link)}
+              onOpenLink={(link: DocumentLink) => openLinkIn(snapshot?.activeDocument, link)}
               onScroll={(scrollRatio: number) => controller.rememberScrollPosition(scrollRatio)}
               onCurrentHeadingChange={showCurrentHeading}
               onCommand={(command: ViewerCommand) => void controller.execute(command)}

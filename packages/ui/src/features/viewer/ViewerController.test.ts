@@ -90,6 +90,8 @@ function createViewer({
 
 const tabNames = (snapshot: ViewerSnapshot) =>
   snapshot.viewer.tabStrip.tabs().map((tab) => tab.location.fileName);
+const activeKeyOf = (snapshot: ViewerSnapshot) =>
+  snapshot.viewer.tabStrip.activeTab()?.location.canonicalKey ?? '';
 
 describe('ViewerController', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -679,7 +681,7 @@ describe('ViewerController', () => {
       const { controller, snapshot } = createViewer({ startupPaths: [GUIDE] });
       await controller.start();
 
-      await controller.openLink({ kind: 'document', href: 'Notes.md' });
+      await controller.openLink({ kind: 'document', href: 'Notes.md' }, activeKeyOf(snapshot()));
 
       expect(tabNames(snapshot())).toEqual(['Guide.md', 'Notes.md']);
       expect(snapshot().activeDocument?.fileName).toBe('Notes.md');
@@ -689,7 +691,7 @@ describe('ViewerController', () => {
       const { controller, snapshot } = createViewer({ startupPaths: [GUIDE] });
       await controller.start();
 
-      await controller.openLink({ kind: 'document', href: 'Missing.md' });
+      await controller.openLink({ kind: 'document', href: 'Missing.md' }, activeKeyOf(snapshot()));
 
       expect(snapshot().notice).toContain('could not be found');
     });
@@ -698,7 +700,7 @@ describe('ViewerController', () => {
       const { controller, links, snapshot } = createViewer({ startupPaths: [GUIDE] });
       await controller.start();
 
-      await controller.openLink({ kind: 'external', href: 'https://example.com' });
+      await controller.openLink({ kind: 'external', href: 'https://example.com' }, activeKeyOf(snapshot()));
       expect(snapshot().externalLinkRequest).toBe('https://example.com');
       expect(links.openedExternalLinks).toEqual([]);
       controller.answerExternalLink(true);
@@ -708,10 +710,10 @@ describe('ViewerController', () => {
     });
 
     it('does not open a web link the user declined', async () => {
-      const { controller, links } = createViewer({ startupPaths: [GUIDE] });
+      const { controller, links, snapshot } = createViewer({ startupPaths: [GUIDE] });
       await controller.start();
 
-      await controller.openLink({ kind: 'external', href: 'https://example.com' });
+      await controller.openLink({ kind: 'external', href: 'https://example.com' }, activeKeyOf(snapshot()));
       controller.answerExternalLink(false);
 
       expect(links.openedExternalLinks).toEqual([]);

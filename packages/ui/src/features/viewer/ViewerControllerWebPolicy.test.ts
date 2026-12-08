@@ -103,7 +103,7 @@ describe('ViewerController with web documents turned off', () => {
   it('policy on: a link to another web document says why it stays closed', async () => {
     const { controller, remoteDocuments, snapshot } = await viewerAfterPolicyTurnedOn();
 
-    await controller.openLink({ kind: 'document', href: 'other.md' });
+    await controller.openLink({ kind: 'document', href: 'other.md' }, GUIDE_KEY);
 
     expect(remoteDocuments.requests).toEqual([]);
     expect(snapshot().notice).toBe(TURNED_OFF);
@@ -136,7 +136,7 @@ describe('ViewerController with web documents turned off', () => {
     const { controller, remoteDocuments, snapshot } = await viewerAfterPolicyTurnedOn({ isOtherOpen: true });
     await vi.waitFor(() => expect(snapshot().activeDocument?.canonicalKey).toBe(GUIDE_KEY));
 
-    await controller.openLink({ kind: 'document', href: 'other.md' });
+    await controller.openLink({ kind: 'document', href: 'other.md' }, GUIDE_KEY);
 
     await vi.waitFor(() => expect(snapshot().activeDocument?.canonicalKey).toBe(OTHER_KEY));
     expect(snapshot().notice).toBeUndefined();

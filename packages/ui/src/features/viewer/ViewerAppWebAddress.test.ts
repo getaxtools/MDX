@@ -3,11 +3,12 @@ import { createTranslator } from '@mdx/i18n';
 import {
   InMemoryAppState,
   InMemoryDocumentFiles,
+  InMemoryDocumentLinks,
   InMemoryDocumentRequests,
   InMemoryRemoteDocuments,
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import ViewerApp from './ViewerApp.svelte';
@@ -80,6 +81,69 @@ describe('ViewerApp web addresses', () => {
     expect(dialog.textContent).toContain('the copies of web documents');
   });
 });
+
+describe('ViewerApp links while the next tab is still loading', () => {
+  it('a link in the web document still on screen opens a web document, not a local file', async () => {
+    const LOCAL = 'C:\\Docs\\local.md';
+    const OTHER_ADDRESS = 'https://docs.example.org/other.md';
+    const documentFiles = new InMemoryDocumentFiles({
+      [LOCAL]: '# Local',
+      'C:\\Docs\\other.md': '# Local other',
+    });
+    const remoteDocuments = new InMemoryRemoteDocuments();
+    remoteDocuments.answers.set(GUIDE_ADDRESS, fetchedAnswer(GUIDE_ADDRESS, '# Guide\n\n[Other](other.md)'));
+    remoteDocuments.answers.set(OTHER_ADDRESS, fetchedAnswer(OTHER_ADDRESS, '# Other'));
+    const links = new InMemoryDocumentLinks();
+    const translator = createTranslator();
+    const session = new ViewerSession({
+      documentFiles,
+      appState: new InMemoryAppState(),
+      now: () => 0,
+      remoteDocuments,
+    });
+    const controller = new ViewerController({
+      session,
+      requests: new InMemoryDocumentRequests([LOCAL]),
+      renderer: createMarkdownRenderer({ window }),
+      translator,
+      links,
+    });
+    await controller.start();
+    render(ViewerApp, {
+      controller,
+      translator,
+      platform: 'windows',
+      appInfo: { version: '1.0.0', dataFolder: 'C:\\Data' },
+    });
+    await controller.execute({ kind: 'openWebAddress', address: GUIDE_ADDRESS });
+    await screen.findByRole('link', { name: 'Other' });
+    // The local document stays loading, so the guide is still on screen after its tab is selected.
+    vi.spyOn(session, 'loadActiveDocument').mockReturnValueOnce(new Promise(() => undefined));
+    const resolving = vi.spyOn(links, 'resolveDocumentLink');
+
+    await userEvent.click(screen.getByRole('tab', { name: 'local.md' }));
+    await screen.findByRole('tab', { name: 'local.md', selected: true });
+    await userEvent.click(
+      within(screen.getByRole('article', { name: 'guide.md' })).getByRole('link', { name: 'Other' }),
+    );
+
+    await vi.waitFor(() => expect(remoteDocuments.requests.at(-1)?.address).toBe(OTHER_ADDRESS));
+    expect(resolving).not.toHaveBeenCalled();
+  });
+});
+
+function fetchedAnswer(address: string, text: string) {
+  return {
+    outcome: 'fetched',
+    finalAddress: address,
+    text,
+    encoding: 'utf-8',
+    hasByteOrderMark: false,
+    hasDecodingErrors: false,
+    lineEnding: 'lf',
+    fetchedAtMs: 0,
+  } as const;
+}
 
 describe('ViewerApp web documents and the editor', () => {
   beforeAll(async () => {
