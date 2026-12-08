@@ -149,9 +149,14 @@ import {
 } from '../notes/NotesActions';
 import type { NoteTransferDialog } from '../notes/NoteTransferActions';
 import { NotesIndexActions, type NoteBacklinks } from '../notes/NotesIndexActions';
-import { SpecViewerActions, type SpecProjectsView } from '../spec-viewer/SpecViewerActions';
+import {
+  SpecViewerActions,
+  SpecWatchRequests,
+  type SpecProjectsView,
+} from '../spec-viewer/SpecViewerActions';
 import { SpecDocumentRenderings } from '../spec-viewer/SpecDocumentRenderings';
 import { SpecProjectChecks } from '../spec-viewer/SpecProjectChecks';
+import { Lifecycles } from '../lifecycles/Lifecycles';
 import type { SpecPreview } from '../spec-viewer/specPreview';
 import { specPreviewFor, viewLocationFor } from '../spec-viewer/specViewLocations';
 import type { OutsideLinkRequest } from '../spec-viewer/outsideLinkRequest';
@@ -159,6 +164,7 @@ import {
   isRefusedInReadOnlyWorkspace,
   isSpecViewerCommand,
   type FollowSpecLinkCommand,
+  type OpenSpecPreviewCommand,
   type SpecViewerCommand,
 } from '../spec-viewer/specViewerCommands';
 import { windowTitleFor } from '../workspaces/windowTitle';
@@ -495,7 +501,10 @@ export class ViewerController {
   private readonly notesIndexActions: NotesIndexActions | undefined;
   private readonly protectedNotesActions: ProtectedNotesActions | undefined;
   private readonly protectedCopy: ProtectedCopy | undefined;
-  private readonly specViewerActions: SpecViewerActions | undefined;
+  /** Built only while the Spec viewer kind is on. */
+  private specViewerActions: SpecViewerActions | undefined;
+  private stopSpecViewerListening: (() => void) | undefined;
+  private specWatchRequests: SpecWatchRequests | undefined;
   private readonly specProjectChecks: SpecProjectChecks;
   /** The scan whose documents were last checked for prompt injection without the user asking. */
   private checkedSpecView: SpecProjectsView | undefined;
@@ -555,6 +564,9 @@ export class ViewerController {
   private sourceRangeRequest: SourceRangeRequest | undefined;
   private revealedFindingKey: string | undefined;
   private readonly appWindowActions: AppWindowActions | undefined;
+  private readonly kindLifecycles = new Lifecycles([
+    { id: 'specViewer', start: () => this.startSpecViewer(), stop: () => this.stopSpecViewer() },
+  ]);
 
   constructor(private readonly dependencies: ViewerControllerDependencies) {
     this.snapshot = {
@@ -593,7 +605,6 @@ export class ViewerController {
     this.protectedCopy = this.createProtectedCopy();
     this.specDocumentRenderings = this.createSpecDocumentRenderings();
     this.specProjectChecks = this.createSpecProjectChecks();
-    this.specViewerActions = this.createSpecViewerActions();
     this.injectionChecks = this.createInjectionCheckActions();
   }
 
@@ -654,13 +665,42 @@ export class ViewerController {
   private createSpecViewerActions(): SpecViewerActions | undefined {
     const { specProjects } = this.dependencies;
     if (!specProjects) return undefined;
+    this.specWatchRequests ??= new SpecWatchRequests(specProjects);
     return new SpecViewerActions({
       specProjects,
+      watchRequests: this.specWatchRequests,
       onChange: () => {
         this.publish(this.composeSnapshot(this.snapshot.notice));
         this.checkSpecProjectsOnce();
       },
     });
+  }
+
+  private startSpecViewer(): void {
+    this.specViewerActions = this.createSpecViewerActions();
+    this.stopSpecViewerListening = this.specViewerActions?.start();
+  }
+
+  /** Hiding last ends the native watch and makes scans still running land nowhere. */
+  private stopSpecViewer(): void {
+    const actions = this.specViewerActions;
+    this.specViewerActions = undefined;
+    this.stopSpecViewerListening?.();
+    this.stopSpecViewerListening = undefined;
+    this.specProjectChecks.clear();
+    this.specDocumentRenderings.clear();
+    this.specPreviews.clear();
+    this.checkedSpecView = undefined;
+    this.shownSpecFoldersKey = undefined;
+    actions?.hide();
+  }
+
+  /** A kind's owner keeps running while a workspace of that kind is shown, even with the kind off. */
+  private followWorkspaceKinds(): void {
+    const { session } = this.dependencies;
+    const kinds = session.currentState().workspaceKinds;
+    const shownKindId = session.shownWorkspace()?.kindId;
+    this.kindLifecycles.follow((kindId) => kinds.isEnabled(kindId) || kindId === shownKindId);
   }
 
   private createSpecProjectChecks(): SpecProjectChecks {
@@ -1002,7 +1042,7 @@ export class ViewerController {
   }
 
   private async runSpecViewerCommand(command: SpecViewerCommand): Promise<void> {
-    const { session, renderer, translator } = this.dependencies;
+    const { session, translator } = this.dependencies;
     if (command.kind === 'checkSpecProjects' || command.kind === 'refreshSpecProjects') {
       await this.runSpecProjectsCommand(command.kind);
       return;
@@ -1020,9 +1060,14 @@ export class ViewerController {
       if (location) session.openView(location);
       return;
     }
+    await this.openSpecPreview(command);
+  }
+
+  private async openSpecPreview(command: OpenSpecPreviewCommand): Promise<void> {
+    const { session, renderer, translator } = this.dependencies;
     const actions = this.specViewerActions;
     const opened = actions ? await specPreviewFor(command, { actions, renderer, translator }) : undefined;
-    if (!opened) return;
+    if (!opened || actions !== this.specViewerActions) return;
     this.specPreviews.set(opened.location.canonicalKey, opened.preview);
     session.openView(opened.location);
   }
@@ -1255,7 +1300,7 @@ export class ViewerController {
     if (this.liveReload) this.stopActions.push(this.liveReload.start());
     this.stopActions.push(this.folderRefresh.start());
     if (this.notesIndexActions) this.stopActions.push(this.notesIndexActions.start());
-    if (this.specViewerActions) this.stopActions.push(this.specViewerActions.start());
+    this.followWorkspaceKinds();
     if (this.documentAttachments) this.stopActions.push(this.documentAttachments.start());
     if (this.notesMoveActions) this.stopActions.push(this.notesMoveActions.start());
     await this.openDocuments(await requests.takeStartupDocuments());
@@ -1290,6 +1335,7 @@ export class ViewerController {
 
   stop(): void {
     for (const stopAction of this.stopActions.splice(0)) stopAction();
+    this.kindLifecycles.stopAll();
     clearTimeout(this.pendingSave);
     clearTimeout(this.pendingLivePreview);
     this.injectionChecks.stop();
@@ -2533,6 +2579,7 @@ export class ViewerController {
     this.dropLeftProtectedNote();
     this.navigation.recordActiveDocument();
     this.followKindsPage();
+    this.followWorkspaceKinds();
     this.showSpecProjects();
     this.publish(this.composeSnapshot(this.snapshot.notice));
     this.showViewStateInMenu();

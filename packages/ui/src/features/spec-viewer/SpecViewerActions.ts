@@ -32,6 +32,21 @@ export interface SpecViewerActionsDependencies {
   readonly specProjects: SpecProjectPort;
   /** Called whenever the view changes, so the window can show it. */
   readonly onChange: () => void;
+  /** Shared by every instance in a window, so the last instance's folders are the ones watched. */
+  readonly watchRequests?: SpecWatchRequests;
+}
+
+/** Sends watch requests one after another, so the folders asked for last are the ones watched. */
+export class SpecWatchRequests {
+  private watching: Promise<void> = Promise.resolve();
+
+  constructor(private readonly specProjects: SpecProjectPort) {}
+
+  watch(projects: readonly WatchedSpecProject[]): void {
+    this.watching = this.watching
+      .then(() => this.specProjects.watchProjects(projects, AGENT_INSTRUCTION_LOCATIONS))
+      .catch(() => undefined);
+  }
 }
 
 interface RootScan {
@@ -54,11 +69,11 @@ export class SpecViewerActions {
   /** Goes up each time a folder's scan starts, so only the newest scan of a folder is shown. */
   private readonly scanNumbers = new Map<string, number>();
   private readonly texts: ProjectTextCache;
-  /** Each watch request waits for the one before, so the folders asked for last are the ones watched. */
-  private watching: Promise<void> = Promise.resolve();
+  private readonly watchRequests: SpecWatchRequests;
 
   constructor(private readonly dependencies: SpecViewerActionsDependencies) {
     this.texts = new ProjectTextCache(dependencies.specProjects);
+    this.watchRequests = dependencies.watchRequests ?? new SpecWatchRequests(dependencies.specProjects);
   }
 
   /** Scans a folder again whenever the watcher reports a change below it; returns how to stop. */
@@ -171,10 +186,7 @@ export class SpecViewerActions {
   }
 
   private watch(projects: readonly WatchedSpecProject[]): void {
-    const { specProjects } = this.dependencies;
-    this.watching = this.watching
-      .then(() => specProjects.watchProjects(projects, AGENT_INSTRUCTION_LOCATIONS))
-      .catch(() => undefined);
+    this.watchRequests.watch(projects);
   }
 
   private async numberedScanOf(

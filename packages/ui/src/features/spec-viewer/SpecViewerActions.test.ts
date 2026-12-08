@@ -1,7 +1,7 @@
-import { InMemorySpecProjects, type SpecProjectManifest } from '@mdx/platform';
+import { InMemorySpecProjects, type SpecProjectManifest, type WatchedSpecProject } from '@mdx/platform';
 import { describe, expect, it, vi } from 'vitest';
 import { ProjectTextCache } from './ProjectTextCache';
-import { SpecViewerActions } from './SpecViewerActions';
+import { SpecViewerActions, SpecWatchRequests } from './SpecViewerActions';
 
 const ROOT = 'C:\\Projects\\shop';
 
@@ -18,6 +18,20 @@ class GatedSpecProjects extends InMemorySpecProjects {
 
   openGates(): void {
     for (const open of this.gates.splice(0)) open();
+  }
+}
+
+/** Holds back a call that ends every watch until it is finished. */
+class SlowUnwatchSpecProjects extends InMemorySpecProjects {
+  finishSlowUnwatch: (() => void) | undefined;
+  wasUnwatchAsked = false;
+
+  override watchProjects(projects: readonly WatchedSpecProject[]): Promise<void> {
+    if (projects.length > 0) return super.watchProjects(projects);
+    this.wasUnwatchAsked = true;
+    return new Promise((resolve) => {
+      this.finishSlowUnwatch = () => resolve(super.watchProjects(projects));
+    });
   }
 }
 
@@ -154,6 +168,27 @@ describe('SpecViewerActions', () => {
       [{ root: ROOT, followedLinks: ['shared'] }],
       [],
     ]);
+  });
+
+  it('watches the folders of a newer instance when the last watch of an older one is slow', async () => {
+    const specProjects = new SlowUnwatchSpecProjects({
+      [ROOT]: { files: { 'openspec/specs/tabs/spec.md': '# tabs' } },
+    });
+    const watchRequests = new SpecWatchRequests(specProjects);
+    const older = new SpecViewerActions({ specProjects, onChange: vi.fn(), watchRequests });
+    const newer = new SpecViewerActions({ specProjects, onChange: vi.fn(), watchRequests });
+    await older.show([ROOT]);
+    older.hide();
+    await vi.waitFor(() => expect(specProjects.wasUnwatchAsked).toBe(true));
+
+    await newer.show([ROOT]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    specProjects.finishSlowUnwatch?.();
+
+    await vi.waitFor(() =>
+      expect(specProjects.watchCalls.at(-1)).toEqual([{ root: ROOT, followedLinks: [] }]),
+    );
+    expect(specProjects.watchedFolders).toEqual([ROOT]);
   });
 });
 

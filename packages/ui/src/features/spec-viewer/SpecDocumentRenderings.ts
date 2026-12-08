@@ -53,6 +53,10 @@ export class SpecDocumentRenderings {
     return this.prepared;
   }
 
+  clear(): void {
+    this.prepared = undefined;
+  }
+
   renderingFor(location: DocumentLocation): SpecStructureRendering | undefined {
     if (this.prepared?.key === location.canonicalKey) return this.prepared.rendering;
     return specStructureFor(location, this.dependencies.translator);
