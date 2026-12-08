@@ -1024,6 +1024,7 @@
   "workspaces.fileDialog.title": "Open the workspace {name}?",
   "workspaces.fileDialog.kind": "Kind: {kind}",
   "workspaces.fileDialog.readable": "MDX will be able to read these folders and files:",
+  "workspaces.fileDialog.webAddresses": "It also adds these web addresses to your favourites. Nothing is requested until you open one:",
   "workspaces.fileDialog.nothingReadable": "This workspace lists no folders or files.",
   "workspaces.fileDialog.open": "Open",
   "workspaces.fileDialog.enableAndOpen": "Turn On {kind} and Open",

@@ -102,6 +102,40 @@ describe('WorkspaceFileConfirmation', () => {
     expect(onOpen).toHaveBeenCalled();
   });
 
+  it('lists web favourites apart from what becomes readable, by the address that would be requested', () => {
+    const web = {
+      canonicalKey: 'https://example.org/%D0%B3uide.md',
+      displayPath: 'https://example.org/гuide.md',
+      fileName: 'guide.md',
+    };
+    renderConfirmation(
+      pendingFile({
+        workspace: { ...pendingFile().workspace, roots: [], favourites: [{ location: web, kind: 'file' }] },
+      }),
+    );
+
+    const list = screen.getByRole('list', {
+      name: 'It also adds these web addresses to your favourites. Nothing is requested until you open one:',
+    });
+
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['https://example.org/%D0%B3uide.md']);
+    expect(screen.getByText('This workspace lists no folders or files.')).toBeTruthy();
+  });
+
+  it('lists a path that the file names twice only once', () => {
+    const twice = [location('E:\\shared'), location('E:\\shared')];
+
+    renderConfirmation(
+      pendingFile({ workspace: { ...pendingFile().workspace, roots: twice, favourites: [] } }),
+    );
+
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['E:\\shared']);
+  });
+
   it('says when a workspace makes nothing readable', () => {
     renderConfirmation(pendingFile({ workspace: { ...pendingFile().workspace, roots: [], favourites: [] } }));
 
