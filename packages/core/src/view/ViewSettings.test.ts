@@ -4,6 +4,7 @@ import {
   canZoomOut,
   DEFAULT_VIEW_SETTINGS,
   isProtectedIdleLockMinutes,
+  isWebDocumentCacheLimitMegabytes,
   panelWidthOf,
   parseViewSettings,
   resetPanelWidth,
@@ -57,6 +58,7 @@ describe('view settings', () => {
       ctrlWheelAction: 'moveBetweenFiles',
       protectedIdleLockMinutes: 10,
       isProtectedContentHiddenFromCapture: true,
+      webDocumentCacheLimitMegabytes: 100,
     });
   });
 
@@ -127,6 +129,7 @@ describe('view settings', () => {
       ctrlWheelAction: 'zoom',
       protectedIdleLockMinutes: 45,
       isProtectedContentHiddenFromCapture: false,
+      webDocumentCacheLimitMegabytes: 250,
     };
 
     expect(parseViewSettings(saved)).toEqual(saved);
@@ -203,6 +206,37 @@ describe('view settings', () => {
       );
 
       expect(parseViewSettings(saved).protectedIdleLockMinutes).toBe('never');
+    });
+  });
+
+  describe('offline copies of web documents', () => {
+    it('keeps up to 100 MB by default, also for settings saved before the setting', () => {
+      expect(DEFAULT_VIEW_SETTINGS.webDocumentCacheLimitMegabytes).toBe(100);
+      expect(parseViewSettings({ theme: 'dark' }).webDocumentCacheLimitMegabytes).toBe(100);
+    });
+
+    it('keeps whole megabytes from 0 to 1000', () => {
+      const kept = [0, 1, 250, 1000].map(
+        (webDocumentCacheLimitMegabytes) =>
+          parseViewSettings({ webDocumentCacheLimitMegabytes }).webDocumentCacheLimitMegabytes,
+      );
+
+      expect(kept).toEqual([0, 1, 250, 1000]);
+    });
+
+    it('a value outside 0 to 1000 MB falls back to 100 MB', () => {
+      const restored = [-1, 1001, 2.5, Number.NaN, '100', null, true].map(
+        (webDocumentCacheLimitMegabytes) =>
+          parseViewSettings({ webDocumentCacheLimitMegabytes }).webDocumentCacheLimitMegabytes,
+      );
+
+      expect(restored).toEqual(Array.from({ length: 7 }, () => 100));
+    });
+
+    it('tells a limit the app accepts from one it refuses', () => {
+      const accepted = [0, 1000, -1, 1001, 2.5, '100'].map(isWebDocumentCacheLimitMegabytes);
+
+      expect(accepted).toEqual([true, true, false, false, false, false]);
     });
   });
 

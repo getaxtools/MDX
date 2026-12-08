@@ -257,6 +257,7 @@ fn with_commands(builder: Builder<Wry>) -> Builder<Wry> {
         commands::remote_cache::open_cached_remote_document,
         commands::remote_cache::remote_cache_size,
         commands::remote_cache::clear_remote_cache,
+        commands::remote_cache::set_remote_cache_limit,
         commands::remote_cache::save_remote_document_copy,
         commands::folders::pick_folder,
         commands::folders::list_folder_contents,

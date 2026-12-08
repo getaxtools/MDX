@@ -500,6 +500,11 @@ export class ViewerSession {
     return this.webDocuments.status(canonicalKey);
   }
 
+  /** The offline copies of web documents, which stay to measure and clear when the organisation turns web documents off. */
+  webDocumentCache(): Pick<RemoteDocumentsPort, 'cacheSize' | 'clearCache'> | undefined {
+    return this.dependencies.remoteDocuments;
+  }
+
   areWebDocumentsTurnedOff(): Promise<boolean> {
     return this.dependencies.remoteDocuments?.areTurnedOffByOrganisation() ?? Promise.resolve(false);
   }

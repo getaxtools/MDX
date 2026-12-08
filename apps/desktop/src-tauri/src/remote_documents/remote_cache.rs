@@ -51,13 +51,6 @@ pub struct CopyToStore<'a> {
     pub clear_count_at_fetch: u64,
 }
 
-/// What a new copy may push out: the cache stays within its limit, but never by removing the copy
-/// of a tab that is open in any window.
-pub struct CacheRules<'a> {
-    pub limit: CacheLimit,
-    pub open_tab_keys: &'a HashSet<String>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoreOutcome {
     Stored,
@@ -85,13 +78,17 @@ pub struct CacheSize {
 }
 
 /// Offline copies of web documents in the folder it is given. Only web keys are stored, so a local
-/// or protected note never is.
+/// or protected note never is. The cache stays within its limit, but never by removing the copy of
+/// a tab that is open in any window.
 pub struct RemoteCache {
     folder: PathBuf,
     /// Read on first use, so starting the app reads nothing from the cache.
     index: Mutex<Option<CacheIndex>>,
     /// Changed only while the index is locked, so a store sees every clear that came before it.
     clears: AtomicU64,
+    /// Changed only while the index is locked, so a store that finishes after a lower limit is set
+    /// keeps to it.
+    limit: Mutex<CacheLimit>,
 }
 
 impl RemoteCache {
@@ -100,6 +97,7 @@ impl RemoteCache {
             folder: folder.to_path_buf(),
             index: Mutex::new(None),
             clears: AtomicU64::new(0),
+            limit: Mutex::new(CacheLimit::default()),
         }
     }
 
@@ -110,37 +108,44 @@ impl RemoteCache {
     /// Keeps a fetched copy, then removes the least recently used copies of closed documents until
     /// the cache fits its limit. The new copy is kept like an open tab's, as it is about to be shown.
     /// The index is saved before any file is removed, so a copy whose file stays behind is unlisted
-    /// and removed the next time the cache is read.
+    /// and removed the next time the cache is read. A new version that does not fit leaves an open
+    /// tab's older copy in place.
     pub fn store(
         &self,
         copy: &CopyToStore<'_>,
-        rules: &CacheRules<'_>,
+        open_tab_keys: &HashSet<String>,
     ) -> Result<StoreOutcome, RemoteCacheError> {
         let document = copy.document;
         if !is_canonical_web_key(copy.key) || !is_web_address(&document.final_address) {
             return Err(RemoteCacheError::InvalidRequest);
         }
         let size_bytes = u64::try_from(document.bytes.len()).unwrap_or(u64::MAX);
-        let fits = !rules.limit.stores_nothing()
-            && size_bytes <= MAX_DOCUMENT_BYTES
-            && size_bytes <= rules.limit.bytes();
         let mut entry = entry_for(copy, size_bytes);
-        if fits && !is_valid_entry(&entry) {
+        if size_bytes <= MAX_DOCUMENT_BYTES && !is_valid_entry(&entry) {
             return Err(RemoteCacheError::InvalidRequest);
         }
         self.with_index(|folder, index| {
             if self.clear_count() != copy.clear_count_at_fetch {
                 return Ok(StoreOutcome::ClearedDuringFetch);
             }
+            let limit = self.limit();
+            let fits = !limit.stores_nothing()
+                && size_bytes <= MAX_DOCUMENT_BYTES
+                && size_bytes <= limit.bytes();
             let mut unlisted = Vec::new();
             if fits {
                 write_copy(folder, copy.key, &document.bytes)?;
                 entry.images_allowed = index.get(copy.key).is_some_and(|old| old.images_allowed);
                 index.insert(entry);
-            } else if index.remove(copy.key).is_some() {
+            } else if !open_tab_keys.contains(copy.key) && index.remove(copy.key).is_some() {
                 unlisted.push(copy.key.to_owned());
             }
-            unlisted.extend(unlist_copies_over_the_limit(index, copy.key, rules));
+            unlisted.extend(unlist_copies_over_the_limit(
+                index,
+                Some(copy.key),
+                limit,
+                open_tab_keys,
+            ));
             if fits || !unlisted.is_empty() {
                 save_index(folder, index)?;
             }
@@ -221,6 +226,32 @@ impl RemoteCache {
         })
     }
 
+    /// Sets how much the copies may take and removes the least recently used copies of closed
+    /// documents until the cache fits it; returns how many were removed.
+    pub fn set_limit(
+        &self,
+        limit: CacheLimit,
+        open_tab_keys: &HashSet<String>,
+    ) -> Result<usize, RemoteCacheError> {
+        {
+            // Set even when the index cannot be read now, so later stores keep to it.
+            let _index = self.index.lock().unwrap_or_else(PoisonError::into_inner);
+            *self.limit.lock().unwrap_or_else(PoisonError::into_inner) = limit;
+        }
+        self.with_index(|folder, index| {
+            let unlisted = unlist_copies_over_the_limit(index, None, limit, open_tab_keys);
+            if !unlisted.is_empty() {
+                save_index(folder, index)?;
+            }
+            remove_copy_files(folder, &unlisted);
+            Ok(unlisted.len())
+        })
+    }
+
+    pub fn limit(&self) -> CacheLimit {
+        *self.limit.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn size(&self) -> Result<CacheSize, RemoteCacheError> {
         self.with_index(|_, index| {
             Ok(CacheSize {
@@ -279,11 +310,12 @@ fn entry_for(copy: &CopyToStore<'_>, size_bytes: u64) -> CacheEntry {
 
 fn unlist_copies_over_the_limit(
     index: &mut CacheIndex,
-    new_key: &str,
-    rules: &CacheRules<'_>,
+    new_key: Option<&str>,
+    limit: CacheLimit,
+    open_tab_keys: &HashSet<String>,
 ) -> Vec<String> {
-    let is_kept = |key: &str| key == new_key || rules.open_tab_keys.contains(key);
-    let removed = copies_to_remove(index.entries(), rules.limit, is_kept);
+    let is_kept = |key: &str| new_key == Some(key) || open_tab_keys.contains(key);
+    let removed = copies_to_remove(index.entries(), limit, is_kept);
     for key in &removed {
         index.remove(key);
     }
@@ -330,31 +362,43 @@ mod tests {
 
     const MEGABYTE: usize = 1024 * 1024;
 
+    struct Rules<'a> {
+        limit: CacheLimit,
+        open_tab_keys: &'a HashSet<String>,
+    }
+
     fn store(cache: &RemoteCache, key: &str, document: &FetchedDocument) -> StoreOutcome {
         store_within(cache, key, document, &rules(1000, &HashSet::new()))
     }
 
+    /// Stores under the given limit without first removing what a lower limit would.
     fn store_within(
         cache: &RemoteCache,
         key: &str,
         document: &FetchedDocument,
-        rules: &CacheRules<'_>,
+        rules: &Rules<'_>,
     ) -> StoreOutcome {
+        *cache.limit.lock().unwrap() = rules.limit;
         cache
-            .store(
-                &CopyToStore {
-                    key,
-                    document,
-                    fetched_at_ms: FETCHED_AT_MS,
-                    clear_count_at_fetch: cache.clear_count(),
-                },
-                rules,
-            )
+            .store(&copy_of(cache, key, document), rules.open_tab_keys)
             .unwrap()
     }
 
-    fn rules(megabytes: u32, open_tab_keys: &HashSet<String>) -> CacheRules<'_> {
-        CacheRules {
+    fn copy_of<'a>(
+        cache: &RemoteCache,
+        key: &'a str,
+        document: &'a FetchedDocument,
+    ) -> CopyToStore<'a> {
+        CopyToStore {
+            key,
+            document,
+            fetched_at_ms: FETCHED_AT_MS,
+            clear_count_at_fetch: cache.clear_count(),
+        }
+    }
+
+    fn rules(megabytes: u32, open_tab_keys: &HashSet<String>) -> Rules<'_> {
+        Rules {
             limit: CacheLimit::from_megabytes(megabytes).unwrap(),
             open_tab_keys,
         }
@@ -591,7 +635,7 @@ mod tests {
                     fetched_at_ms: FETCHED_AT_MS,
                     clear_count_at_fetch: 0,
                 },
-                &rules(100, &HashSet::new()),
+                &HashSet::new(),
             );
 
             assert_eq!(stored, Err(RemoteCacheError::InvalidRequest), "{key}");
@@ -616,7 +660,7 @@ mod tests {
                 fetched_at_ms: FETCHED_AT_MS,
                 clear_count_at_fetch: 0,
             },
-            &rules(100, &HashSet::new()),
+            &HashSet::new(),
         );
 
         assert_eq!(stored, Err(RemoteCacheError::InvalidRequest));
@@ -835,6 +879,76 @@ mod tests {
     }
 
     #[test]
+    fn cache_over_its_limit_after_a_lower_limit_removes_closed_copies_and_keeps_open_ones() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        let open_tabs: HashSet<String> = [address("open")].into();
+        for name in ["open", "old", "recent"] {
+            store_within(
+                &cache,
+                &address(name),
+                &document_of(name, 1),
+                &rules(100, &open_tabs),
+            );
+        }
+
+        let removed = cache
+            .set_limit(CacheLimit::from_megabytes(2).unwrap(), &open_tabs)
+            .unwrap();
+
+        assert_eq!(removed, 1);
+        assert_eq!(
+            stored_names(&cache, &["open", "old", "recent"]),
+            ["open", "recent"]
+        );
+        assert_eq!(cache.size().unwrap().copies, 2);
+        assert!(!file_names_in(folder.path()).contains(&copy_file_name(&address("old"))));
+    }
+
+    #[test]
+    fn cache_over_its_limit_after_a_fetch_started_under_a_higher_limit_keeps_no_new_copy() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        let nothing_open = HashSet::new();
+        let document = fetched(GUIDE, b"# Guide\n");
+        let started_at_100_mb = copy_of(&cache, GUIDE, &document);
+
+        cache
+            .set_limit(CacheLimit::from_megabytes(0).unwrap(), &nothing_open)
+            .unwrap();
+        let outcome = cache.store(&started_at_100_mb, &nothing_open).unwrap();
+
+        assert_eq!(outcome, StoreOutcome::NotStored);
+        assert_eq!(cache.open(GUIDE), Err(RemoteCacheError::NotStored));
+    }
+
+    #[test]
+    fn cache_over_its_limit_keeps_the_older_copy_of_an_open_tab_whose_new_version_does_not_fit() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        let open_tabs: HashSet<String> = [address("open")].into();
+        store_within(
+            &cache,
+            &address("open"),
+            &document_of("open", 1),
+            &rules(5, &open_tabs),
+        );
+
+        let outcome = store_within(
+            &cache,
+            &address("open"),
+            &document_of("open", 6),
+            &rules(5, &open_tabs),
+        );
+
+        assert_eq!(outcome, StoreOutcome::NotStored);
+        assert_eq!(
+            cache.open(&address("open")).unwrap().decoded.text.len(),
+            MEGABYTE
+        );
+    }
+
+    #[test]
     fn opening_a_copy_records_its_use_across_a_restart() {
         let folder = tempfile::tempdir().unwrap();
         let cache = RemoteCache::new(folder.path());
@@ -888,7 +1002,7 @@ Set-Cookie: a=b",
                     fetched_at_ms: FETCHED_AT_MS,
                     clear_count_at_fetch: 0,
                 },
-                &rules(100, &HashSet::new()),
+                &HashSet::new(),
             );
 
             assert_eq!(stored, Err(RemoteCacheError::InvalidRequest), "{etag}");
@@ -1020,7 +1134,7 @@ Set-Cookie: a=b",
                 fetched_at_ms: FETCHED_AT_MS,
                 clear_count_at_fetch,
             },
-            &rules(100, &HashSet::new()),
+            &HashSet::new(),
         );
 
         assert_eq!(stored, Ok(StoreOutcome::ClearedDuringFetch));
@@ -1066,7 +1180,7 @@ Set-Cookie: a=b",
                 fetched_at_ms: FETCHED_AT_MS,
                 clear_count_at_fetch: 0,
             },
-            &rules(100, &HashSet::new()),
+            &HashSet::new(),
         );
 
         assert_eq!(stored, Err(RemoteCacheError::StorageUnavailable));

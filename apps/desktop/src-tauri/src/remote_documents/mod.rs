@@ -30,9 +30,7 @@ pub use document_fetch::{DocumentRequest, FetchOutcome, is_sendable_validator};
 #[cfg(test)]
 pub use fixture_fetcher::FixtureFetcher;
 pub use open_web_tabs::{MAX_OPEN_WEB_TABS, OpenWebTabs};
-pub use remote_cache::{
-    CacheRules, CacheSize, CopyToStore, RemoteCache, RemoteCacheError, StoredCopy,
-};
+pub use remote_cache::{CacheSize, CopyToStore, RemoteCache, RemoteCacheError, StoredCopy};
 pub use remote_error::RemoteError;
 #[cfg(test)]
 pub use remote_fetcher::{BoxFuture, ExchangeRequest, ExchangeResponse, TransportFailure};

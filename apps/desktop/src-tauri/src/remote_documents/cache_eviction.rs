@@ -2,13 +2,6 @@ use super::cache_index::CacheEntry;
 
 const BYTES_PER_MEGABYTE: u64 = 1024 * 1024;
 pub const DEFAULT_CACHE_LIMIT_MEGABYTES: u32 = 100;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the limit is set in the privacy settings, added later"
-    )
-)]
 pub const MAX_CACHE_LIMIT_MEGABYTES: u32 = 1000;
 /// Many tiny copies would make the index slow to read long before they fill the limit; this many
 /// entries with the longest fields still make an index the cache reads back.
@@ -21,15 +14,15 @@ pub struct CacheLimit {
 }
 
 impl CacheLimit {
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the limit is set in the privacy settings, added later"
-        )
-    )]
     pub fn from_megabytes(megabytes: u32) -> Option<Self> {
         (megabytes <= MAX_CACHE_LIMIT_MEGABYTES).then_some(Self { megabytes })
+    }
+
+    /// A larger value than the settings allow takes the largest limit.
+    pub fn clamped_from_megabytes(megabytes: u32) -> Self {
+        Self::from_megabytes(megabytes).unwrap_or(Self {
+            megabytes: MAX_CACHE_LIMIT_MEGABYTES,
+        })
     }
 
     pub fn bytes(self) -> u64 {
@@ -124,6 +117,16 @@ mod tests {
         assert_eq!(limit(1000).bytes(), 1000 * MEGABYTE);
         assert_eq!(CacheLimit::from_megabytes(1001), None);
         assert_eq!(CacheLimit::from_megabytes(u32::MAX), None);
+    }
+
+    #[test]
+    fn a_limit_above_1000_mb_from_the_settings_takes_1000_mb() {
+        let clamped = [0, 250, 1000, 1001, u32::MAX].map(CacheLimit::clamped_from_megabytes);
+
+        assert_eq!(
+            clamped,
+            [limit(0), limit(250), limit(1000), limit(1000), limit(1000)]
+        );
     }
 
     #[test]

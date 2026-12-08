@@ -100,6 +100,8 @@ export {
   MAX_PROTECTED_IDLE_LOCK_MINUTES,
   MIN_PROTECTED_IDLE_LOCK_MINUTES,
   isProtectedIdleLockMinutes,
+  MAX_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES,
+  isWebDocumentCacheLimitMegabytes,
   canZoomIn,
   canZoomOut,
   panelWidthOf,

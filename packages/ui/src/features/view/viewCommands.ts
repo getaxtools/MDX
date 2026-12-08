@@ -1,5 +1,6 @@
 import {
   isProtectedIdleLockMinutes,
+  isWebDocumentCacheLimitMegabytes,
   resetPanelWidth,
   resetZoom,
   resizeExplorerSection,
@@ -53,6 +54,7 @@ export type ViewCommand =
   | { readonly kind: 'setWheelDock'; readonly wheelDock: WheelDock }
   | { readonly kind: 'setCtrlWheelAction'; readonly ctrlWheelAction: CtrlWheelAction }
   | { readonly kind: 'setProtectedIdleLockMinutes'; readonly minutes: ProtectedIdleLockMinutes }
+  | { readonly kind: 'setWebDocumentCacheLimit'; readonly megabytes: number }
   | { readonly kind: 'toggleWheelOpenedAtPointer' }
   | { readonly kind: 'toggleWheelButtonInStatusBar' }
   | { readonly kind: 'toggleSlashMenuInRichText' }
@@ -101,6 +103,10 @@ const VIEW_COMMAND_HANDLERS: ViewCommandHandlers = {
   setCtrlWheelAction: (settings, { ctrlWheelAction }) => ({ ...settings, ctrlWheelAction }),
   setProtectedIdleLockMinutes: (settings, { minutes }) =>
     isProtectedIdleLockMinutes(minutes) ? { ...settings, protectedIdleLockMinutes: minutes } : settings,
+  setWebDocumentCacheLimit: (settings, { megabytes }) =>
+    isWebDocumentCacheLimitMegabytes(megabytes)
+      ? { ...settings, webDocumentCacheLimitMegabytes: megabytes }
+      : settings,
   toggleWheelOpenedAtPointer: (settings) => ({
     ...settings,
     isWheelOpenedAtPointer: !settings.isWheelOpenedAtPointer,

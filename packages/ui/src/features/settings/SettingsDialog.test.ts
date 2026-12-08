@@ -1,5 +1,6 @@
 import { DEFAULT_VIEW_SETTINGS, type ViewSettings } from '@mdx/core';
 import { createTranslator } from '@mdx/i18n';
+import { InMemoryRemoteDocuments } from '@mdx/platform';
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -216,6 +217,146 @@ describe('SettingsDialog', () => {
 
     expect(screen.getByRole('button', { name: 'Clear All Data…' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Appearance' })).toBeNull();
+  });
+
+  describe('offline copies of web documents', () => {
+    const HALF_A_MEGABYTE = 512 * 1024;
+
+    async function renderWithCopies(settings: ViewSettings = DEFAULT_VIEW_SETTINGS) {
+      const cache = new InMemoryRemoteDocuments();
+      for (const name of ['a', 'b']) {
+        const address = `https://example.org/${name}.md`;
+        cache.answers.set(address, {
+          outcome: 'fetched',
+          finalAddress: address,
+          text: 'a'.repeat(HALF_A_MEGABYTE),
+          encoding: 'utf-8',
+          hasByteOrderMark: false,
+          hasDecodingErrors: false,
+          lineEnding: 'lf',
+          fetchedAtMs: 0,
+        });
+        await cache.fetch({ requestId: name, address, openTabKeys: [] });
+      }
+      const onCommand = vi.fn();
+      render(SettingsDialog, {
+        settings,
+        dataFolder: DATA_FOLDER,
+        webDocumentCache: cache,
+        translator: createTranslator(),
+        onCommand,
+        onClose: vi.fn(),
+      });
+      return { cache, onCommand, privacy: within(screen.getByRole('region', { name: 'Privacy' })) };
+    }
+
+    it('shows how much room the offline copies take', async () => {
+      const { privacy } = await renderWithCopies();
+
+      expect(await privacy.findByText('Offline copies of web documents: 1 MB in 2 copies.')).toBeTruthy();
+    });
+
+    it('clear only offline copies: the button removes the copies and keeps every setting', async () => {
+      const { cache, onCommand, privacy } = await renderWithCopies();
+      await privacy.findByText(/in 2 copies/);
+
+      await userEvent.click(privacy.getByRole('button', { name: 'Clear Cached Web Documents' }));
+
+      expect(cache.copies.size).toBe(0);
+      expect(await privacy.findByText('Offline copies of web documents: 0 MB in 0 copies.')).toBeTruthy();
+      expect(privacy.getByRole('status').textContent).toContain('Removed 2 offline copies.');
+      expect(onCommand).not.toHaveBeenCalled();
+    });
+
+    it('says so when the offline copies could not be cleared', async () => {
+      const { cache, privacy } = await renderWithCopies();
+      cache.clearCache = () => Promise.reject(new Error('locked'));
+
+      await userEvent.click(privacy.getByRole('button', { name: 'Clear Cached Web Documents' }));
+
+      expect(await privacy.findByText('The offline copies could not be cleared. Try again.')).toBeTruthy();
+    });
+
+    it('shows the cache limit and sets a new one in whole megabytes', async () => {
+      const { onCommand, privacy } = await renderWithCopies({
+        ...DEFAULT_VIEW_SETTINGS,
+        webDocumentCacheLimitMegabytes: 250,
+      });
+      const limit = privacy.getByRole('spinbutton', { name: 'Offline copies limit (MB)' });
+
+      expect((limit as HTMLInputElement).value).toBe('250');
+      await userEvent.clear(limit);
+      await userEvent.type(limit, '20');
+      await userEvent.tab();
+
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'setWebDocumentCacheLimit', megabytes: 20 });
+    });
+
+    it('cache over its limit: shows the new size once the app has applied a lower limit', async () => {
+      const cache = new InMemoryRemoteDocuments();
+      cache.answers.set('https://example.org/a.md', {
+        outcome: 'fetched',
+        finalAddress: 'https://example.org/a.md',
+        text: 'a'.repeat(HALF_A_MEGABYTE),
+        encoding: 'utf-8',
+        hasByteOrderMark: false,
+        hasDecodingErrors: false,
+        lineEnding: 'lf',
+        fetchedAtMs: 0,
+      });
+      await cache.fetch({ requestId: 'a', address: 'https://example.org/a.md', openTabKeys: [] });
+      const limitListeners = new Set<() => void>();
+      render(SettingsDialog, {
+        settings: DEFAULT_VIEW_SETTINGS,
+        dataFolder: DATA_FOLDER,
+        webDocumentCache: {
+          cacheSize: () => cache.cacheSize(),
+          clearCache: () => cache.clearCache(),
+          onLimitApplied: (listener: () => void) => {
+            limitListeners.add(listener);
+            return () => limitListeners.delete(listener);
+          },
+        },
+        translator: createTranslator(),
+        onCommand: vi.fn(),
+        onClose: vi.fn(),
+      });
+      const privacy = within(screen.getByRole('region', { name: 'Privacy' }));
+      await privacy.findByText('Offline copies of web documents: 0.5 MB in 1 copy.');
+
+      cache.copies.clear();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(privacy.getByText('Offline copies of web documents: 0.5 MB in 1 copy.')).toBeTruthy();
+      for (const listener of limitListeners) listener();
+
+      expect(await privacy.findByText('Offline copies of web documents: 0 MB in 0 copies.')).toBeTruthy();
+    });
+
+    it('keeps the cache limit when given one outside 0 to 1000 megabytes', async () => {
+      const { onCommand, privacy } = await renderWithCopies();
+      const limit = privacy.getByRole('spinbutton', { name: 'Offline copies limit (MB)' });
+
+      await userEvent.clear(limit);
+      await userEvent.type(limit, '1001');
+      await userEvent.tab();
+
+      expect(onCommand).not.toHaveBeenCalled();
+      expect((limit as HTMLInputElement).value).toBe('100');
+    });
+
+    it('finds Clear Cached Web Documents by searching', async () => {
+      await renderWithCopies();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'cached');
+
+      expect(screen.getByRole('button', { name: 'Clear Cached Web Documents' })).toBeTruthy();
+    });
+
+    it('offers no offline copies where the app opens no web documents', () => {
+      renderSettings();
+
+      expect(screen.queryByRole('button', { name: 'Clear Cached Web Documents' })).toBeNull();
+    });
   });
 
   it('the Workspace kinds section lists the four settings and the kind choices', async () => {

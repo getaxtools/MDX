@@ -13,7 +13,7 @@ use crate::documents::{
     locate_document, validated_file_name, with_markdown_extension, write_bytes_atomically,
 };
 use crate::remote_documents::{
-    CacheSize, RemoteCache, RemoteCacheError, StoredCopy, is_canonical_web_key,
+    CacheLimit, CacheSize, RemoteCache, RemoteCacheError, StoredCopy, is_canonical_web_key,
 };
 
 const FALLBACK_COPY_NAME: &str = "document.md";
@@ -59,6 +59,27 @@ pub async fn clear_remote_cache(
 ) -> Result<usize, RemoteCacheError> {
     let cache = Arc::clone(&cache);
     in_background(move || cache.clear()).await
+}
+
+/// Sets how much the offline copies may take, from the privacy settings, and removes the copies of
+/// closed documents at once until the rest fit; returns how many were removed.
+#[tauri::command]
+pub async fn set_remote_cache_limit(
+    megabytes: u32,
+    offline: State<'_, OfflineCopies>,
+) -> Result<usize, RemoteCacheError> {
+    apply_cache_limit(&offline, megabytes).await
+}
+
+/// The copies of tabs open in any window stay, even when the cache is then over its limit.
+async fn apply_cache_limit(
+    offline: &OfflineCopies,
+    megabytes: u32,
+) -> Result<usize, RemoteCacheError> {
+    let limit = CacheLimit::clamped_from_megabytes(megabytes);
+    let cache = Arc::clone(&offline.cache);
+    let open_tab_keys = offline.open_tabs.open_anywhere();
+    in_background(move || cache.set_limit(limit, &open_tab_keys)).await
 }
 
 /// Asks where to keep a copy of a web document and writes the bytes as they were fetched; returns
@@ -225,8 +246,8 @@ mod tests {
     use super::*;
     use crate::organisation_policies::PolicySnapshot;
     use crate::remote_documents::{
-        CacheLimit, CacheRules, CopyToStore, DocumentRequest, FetchOutcome, FixtureFetcher,
-        OpenWebTabs, RemoteError, RemoteRequests, Validators,
+        CopyToStore, DocumentRequest, FetchOutcome, FixtureFetcher, OpenWebTabs, RemoteError,
+        RemoteRequests, Validators,
     };
 
     const GUIDE_KEY: &str = "https://fixtures.mdx.test/docs/guide.md";
@@ -251,11 +272,7 @@ mod tests {
             fetched_at_ms: 1_796_119_200_000,
             clear_count_at_fetch: 0,
         };
-        let rules = CacheRules {
-            limit: CacheLimit::default(),
-            open_tab_keys: &HashSet::new(),
-        };
-        cache.store(&copy, &rules).unwrap();
+        cache.store(&copy, &HashSet::new()).unwrap();
         (requests, document.decoded.text)
     }
 
@@ -529,6 +546,55 @@ mod tests {
         let size = serde_json::to_value(cache.size().unwrap()).unwrap();
 
         assert_eq!(size, json!({ "bytes": fetched_text.len(), "copies": 1 }));
+    }
+
+    #[test]
+    fn a_lower_cache_limit_removes_the_copies_of_closed_documents_at_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        fetch_and_store(&offline.cache);
+
+        let removed = tauri::async_runtime::block_on(apply_cache_limit(&offline, 0)).unwrap();
+
+        assert_eq!(removed, 1);
+        assert_eq!(
+            offline.cache.open(GUIDE_KEY),
+            Err(RemoteCacheError::NotStored)
+        );
+        assert_eq!(offline.cache.limit(), CacheLimit::clamped_from_megabytes(0));
+    }
+
+    #[test]
+    fn a_lower_cache_limit_never_removes_the_copy_of_an_open_tab() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        fetch_and_store(&offline.cache);
+        offline.open_tabs.add("second", GUIDE_KEY);
+
+        let removed = tauri::async_runtime::block_on(apply_cache_limit(&offline, 0)).unwrap();
+
+        assert_eq!(removed, 0);
+        assert!(offline.cache.open(GUIDE_KEY).is_ok());
+    }
+
+    #[test]
+    fn a_cache_limit_above_1000_mb_is_kept_as_1000_mb() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+
+        tauri::async_runtime::block_on(apply_cache_limit(&offline, u32::MAX)).unwrap();
+
+        assert_eq!(
+            offline.cache.limit(),
+            CacheLimit::clamped_from_megabytes(1000)
+        );
+    }
+
+    #[test]
+    fn a_cache_limit_that_is_not_a_whole_number_of_megabytes_is_refused() {
+        for value in [json!(-1), json!(1.5), json!("100"), json!(null)] {
+            assert!(serde_json::from_value::<u32>(value).is_err());
+        }
     }
 
     #[test]

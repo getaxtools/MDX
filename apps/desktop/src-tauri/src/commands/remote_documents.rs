@@ -8,9 +8,9 @@ use tauri::{State, WebviewWindow};
 use crate::documents::{LineEnding, detect_line_ending};
 use crate::open_requests::{MAIN_WINDOW_LABEL, StartupAddresses};
 use crate::remote_documents::{
-    CacheLimit, CacheRules, CopyToStore, DocumentRequest, FetchOutcome, FetchedDocument,
-    MAX_OPEN_WEB_TABS, OpenWebTabs, RemoteCache, RemoteError, RemoteFetcher, RemoteRequests,
-    Validators, canonical_web_key, is_canonical_web_key, is_sendable_validator,
+    CopyToStore, DocumentRequest, FetchOutcome, FetchedDocument, MAX_OPEN_WEB_TABS, OpenWebTabs,
+    RemoteCache, RemoteError, RemoteFetcher, RemoteRequests, Validators, canonical_web_key,
+    is_canonical_web_key, is_sendable_validator,
 };
 
 const MAX_REQUEST_ID_LENGTH: usize = 64;
@@ -189,11 +189,7 @@ async fn keep_offline_copy(
             fetched_at_ms: copy.fetched_at_ms,
             clear_count_at_fetch: copy.clear_count_at_fetch,
         };
-        let rules = CacheRules {
-            limit: CacheLimit::default(),
-            open_tab_keys: &open_tab_keys,
-        };
-        cache.store(&to_store, &rules)
+        cache.store(&to_store, &open_tab_keys)
     })
     .await;
 }
@@ -266,7 +262,7 @@ mod tests {
     use super::*;
     use crate::organisation_policies::PolicySnapshot;
     use crate::remote_documents::{
-        BoxFuture, ExchangeRequest, ExchangeResponse, FixtureFetcher, LookupFailed,
+        BoxFuture, CacheLimit, ExchangeRequest, ExchangeResponse, FixtureFetcher, LookupFailed,
         MAX_VALIDATOR_LENGTH, RemoteCacheError, TransportFailure,
     };
 
@@ -382,6 +378,28 @@ mod tests {
             "main",
             request_from(value),
         ))
+    }
+
+    #[test]
+    fn a_fetch_keeps_no_copy_once_the_cache_limit_is_set_to_0() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        offline
+            .cache
+            .set_limit(CacheLimit::clamped_from_megabytes(0), &HashSet::new())
+            .unwrap();
+
+        answer_keeping(
+            &requests(),
+            &offline,
+            json!({ "requestId": "r1", "address": GUIDE_KEY }),
+        )
+        .unwrap();
+
+        assert_eq!(
+            RemoteCache::new(folder.path()).open(GUIDE_KEY),
+            Err(RemoteCacheError::NotStored)
+        );
     }
 
     #[test]

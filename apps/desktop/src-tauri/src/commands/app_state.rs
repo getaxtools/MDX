@@ -119,9 +119,7 @@ mod tests {
 
     use super::*;
     use crate::documents::{GrantedPlace, decode_document_bytes, locate_document};
-    use crate::remote_documents::{
-        CacheLimit, CacheRules, CopyToStore, FetchedDocument, RemoteCacheError, Validators,
-    };
+    use crate::remote_documents::{CopyToStore, FetchedDocument, RemoteCacheError, Validators};
 
     #[test]
     fn a_path_this_version_saved_in_the_state_file_is_not_granted_unless_granted_before() {
@@ -258,11 +256,7 @@ mod tests {
             fetched_at_ms: 0,
             clear_count_at_fetch: 0,
         };
-        let rules = CacheRules {
-            limit: CacheLimit::default(),
-            open_tab_keys: &HashSet::new(),
-        };
-        cache.store(&copy, &rules).unwrap();
+        cache.store(&copy, &HashSet::new()).unwrap();
     }
 
     #[test]

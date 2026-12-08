@@ -67,6 +67,8 @@ export interface ViewSettings {
   readonly protectedIdleLockMinutes: ProtectedIdleLockMinutes;
   /** While protected content is on screen, screenshots, recordings and screen sharing leave the window out. */
   readonly isProtectedContentHiddenFromCapture: boolean;
+  /** How much the offline copies of web documents may take; at 0 only the copies of open tabs stay. */
+  readonly webDocumentCacheLimitMegabytes: number;
 }
 
 export const THEME_PREFERENCES: readonly ThemePreference[] = [
@@ -131,6 +133,8 @@ export const DEFAULT_ZOOM_PERCENT = 100;
 export const MIN_PROTECTED_IDLE_LOCK_MINUTES = 1;
 export const MAX_PROTECTED_IDLE_LOCK_MINUTES = 120;
 export const DEFAULT_PROTECTED_IDLE_LOCK_MINUTES = 10;
+export const MAX_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES = 1000;
+export const DEFAULT_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES = 100;
 
 export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   theme: 'system',
@@ -164,6 +168,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   ctrlWheelAction: 'moveBetweenFiles',
   protectedIdleLockMinutes: DEFAULT_PROTECTED_IDLE_LOCK_MINUTES,
   isProtectedContentHiddenFromCapture: true,
+  webDocumentCacheLimitMegabytes: DEFAULT_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES,
 };
 
 export const VIEW_SETTING_FIELDS: ReadonlySet<string> = new Set(Object.keys(DEFAULT_VIEW_SETTINGS));
@@ -309,9 +314,10 @@ type FeatureSettings = KindSwitcherSettings &
     | 'ctrlWheelAction'
     | 'protectedIdleLockMinutes'
     | 'isProtectedContentHiddenFromCapture'
+    | 'webDocumentCacheLimitMegabytes'
   >;
 
-/** The settings of the control wheel, editing, notes, the injection check, Ctrl with the wheel and protected notes. */
+/** The settings of the control wheel, editing, notes, the injection check, Ctrl with the wheel, protected notes and web copies. */
 function parseFeatureSettings(saved: Record<string, unknown>): FeatureSettings {
   return {
     ...parseKindSwitcherSettings(saved),
@@ -321,6 +327,9 @@ function parseFeatureSettings(saved: Record<string, unknown>): FeatureSettings {
     ...parseCtrlWheelSetting(saved),
     protectedIdleLockMinutes: parseProtectedIdleLockMinutes(saved.protectedIdleLockMinutes),
     isProtectedContentHiddenFromCapture: saved.isProtectedContentHiddenFromCapture !== false,
+    webDocumentCacheLimitMegabytes: isWebDocumentCacheLimitMegabytes(saved.webDocumentCacheLimitMegabytes)
+      ? saved.webDocumentCacheLimitMegabytes
+      : DEFAULT_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES,
   };
 }
 
@@ -411,6 +420,16 @@ export function isProtectedIdleLockMinutes(value: unknown): value is ProtectedId
 
 function parseProtectedIdleLockMinutes(saved: unknown): ProtectedIdleLockMinutes {
   return isProtectedIdleLockMinutes(saved) ? saved : DEFAULT_PROTECTED_IDLE_LOCK_MINUTES;
+}
+
+/** Whole megabytes from 0 to 1000. */
+export function isWebDocumentCacheLimitMegabytes(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= MAX_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES
+  );
 }
 
 function oneOf<Choice>(choices: readonly Choice[], saved: unknown, fallback: Choice): Choice {

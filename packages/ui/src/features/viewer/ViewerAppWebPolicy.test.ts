@@ -105,6 +105,18 @@ describe('ViewerApp with web documents turned off', () => {
     expect(screen.queryByRole('option', { name: /Open Web Address/ })).toBeNull();
   });
 
+  it('policy on: settings still show and clear the offline copies of web documents', async () => {
+    const { controller, remoteDocuments } = await renderViewerAfterPolicyTurnedOn();
+
+    await controller.execute({ kind: 'showSettings' });
+    const privacy = within(await screen.findByRole('region', { name: 'Privacy' }));
+    await privacy.findByText(/in 1 copy\./);
+    await userEvent.click(privacy.getByRole('button', { name: 'Clear Cached Web Documents' }));
+
+    expect(await privacy.findByText(/in 0 copies\./)).toBeTruthy();
+    expect(remoteDocuments.copies.size).toBe(0);
+  });
+
   it.each([
     { entry: 'b.md', keys: '{Alt>}{ArrowUp}{/Alt}' },
     { entry: 'a.md', keys: '{Alt>}{ArrowDown}{/Alt}' },

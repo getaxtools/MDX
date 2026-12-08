@@ -150,6 +150,40 @@ const activeKeyOf = (session: ViewerSession) =>
   session.currentState().tabStrip.activeTab()?.location.canonicalKey;
 
 describe('ViewerController web documents', () => {
+  it('cache over its limit: tells the restored settings before anything can fetch a web document', async () => {
+    const appState = new InMemoryAppState();
+    const remoteDocuments = new InMemoryRemoteDocuments();
+    remoteDocuments.answers.set(GUIDE_KEY, fetchedAnswer(GUIDE_KEY, '# Guide'));
+    const documentFiles = new InMemoryDocumentFiles({});
+    const newSession = () => new ViewerSession({ documentFiles, appState, now: () => 0, remoteDocuments });
+    const first = newSession();
+    await first.openWebDocument(GUIDE_KEY, 'open-guide');
+    first.updateViewSettings((settings) => ({ ...settings, webDocumentCacheLimitMegabytes: 500 }));
+    await first.save();
+    const session = newSession();
+    const requests = new InMemoryDocumentRequests([]);
+    const events: string[] = [];
+    const fetch = remoteDocuments.fetch.bind(remoteDocuments);
+    remoteDocuments.fetch = (request) => (events.push('fetch'), fetch(request));
+    const takeStartupDocuments = requests.takeStartupDocuments.bind(requests);
+    requests.takeStartupDocuments = () => (events.push('startup documents'), takeStartupDocuments());
+    const controller = new ViewerController({
+      session,
+      requests,
+      renderer: createMarkdownRenderer({ window }),
+      translator: createTranslator(),
+    });
+
+    await controller.start(() =>
+      events.push(
+        `restored at ${String(session.currentState().viewSettings.webDocumentCacheLimitMegabytes)} MB`,
+      ),
+    );
+
+    expect(events[0]).toBe('restored at 500 MB');
+    expect(events).toContain('startup documents');
+  });
+
   it('a relative image in a web document resolves to nothing local', async () => {
     const { html, imageUrl } = await viewerOfWebTab();
 

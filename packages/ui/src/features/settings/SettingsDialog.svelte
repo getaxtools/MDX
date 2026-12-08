@@ -1,11 +1,15 @@
 <script lang="ts">
   import {
     WORKSPACE_OVERRIDE_FIELDS,
+    isWebDocumentCacheLimitMegabytes,
+    MAX_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES,
     type ViewSettings,
     type WorkspaceOverrideField,
     type WorkspaceOverrides,
   } from '@mdx/core';
   import type { Translator } from '@mdx/i18n';
+  import type { RemoteCacheSize } from '@mdx/platform';
+  import type { WebDocumentCache } from './webDocumentCache';
   import Dialog from '../../components/Dialog.svelte';
   import { COMMAND_SHORTCUTS, type CommandShortcut } from '../shortcuts/commandShortcuts';
   import type { DesktopPlatform, ViewerCommand } from '../viewer/viewerCommands';
@@ -43,6 +47,8 @@
     /** The folder of the shown Notes workspace; absent for other kinds. */
     notesFolder?: string | undefined;
     notesSettings?: NotesSettings | undefined;
+    /** The offline copies of web documents; absent where the app opens none. */
+    webDocumentCache?: WebDocumentCache | undefined;
     translator: Translator;
     onCommand: (command: ViewerCommand) => void;
     onClose: () => void;
@@ -57,6 +63,7 @@
     workspace,
     notesFolder,
     notesSettings,
+    webDocumentCache,
     translator,
     onCommand,
     onClose,
@@ -110,9 +117,50 @@
         translator.translate('settings.section.privacy'),
         privacyDescription,
         translator.translate('privacy.clearAllData'),
+        ...(webDocumentCache
+          ? [
+              translator.translate('settings.webDocumentCache.limit'),
+              translator.translate('settings.webDocumentCache.limit.description'),
+              translator.translate('settings.webDocumentCache.clear'),
+            ]
+          : []),
       ].join(' '),
     ),
   );
+
+  const BYTES_PER_KILOBYTE = 1024;
+  const BYTES_PER_MEGABYTE = BYTES_PER_KILOBYTE * BYTES_PER_KILOBYTE;
+  const TENTHS_PER_UNIT = 10;
+  let webDocumentCacheSize: RemoteCacheSize | undefined = $state();
+  let webDocumentCacheMessage = $state('');
+
+  $effect(() => void showWebDocumentCacheSize());
+  $effect(() => webDocumentCache?.onLimitApplied?.(() => void showWebDocumentCacheSize()));
+
+  async function showWebDocumentCacheSize() {
+    webDocumentCacheSize = await webDocumentCache?.cacheSize().catch(() => undefined);
+  }
+
+  function megabytesOf(bytes: number): number {
+    return Math.round((bytes / BYTES_PER_MEGABYTE) * TENTHS_PER_UNIT) / TENTHS_PER_UNIT;
+  }
+
+  async function clearWebDocumentCache() {
+    try {
+      const count = (await webDocumentCache?.clearCache()) ?? 0;
+      webDocumentCacheMessage = translator.translate('settings.webDocumentCache.cleared', { count });
+    } catch {
+      webDocumentCacheMessage = translator.translate('settings.webDocumentCache.clearFailed');
+    }
+    await showWebDocumentCacheSize();
+  }
+
+  function chooseWebDocumentCacheLimit(event: Event & { currentTarget: HTMLInputElement }) {
+    const megabytes = event.currentTarget.valueAsNumber;
+    if (isWebDocumentCacheLimitMegabytes(megabytes))
+      onCommand({ kind: 'setWebDocumentCacheLimit', megabytes });
+    else event.currentTarget.value = String(settings.webDocumentCacheLimitMegabytes);
+  }
 
   function choose(setting: ChoiceSetting, event: Event & { currentTarget: HTMLSelectElement }) {
     const command = setting.commandFor(event.currentTarget.value);
@@ -290,6 +338,39 @@
           {translator.translate('privacy.clearAllData')}
         </button>
       </div>
+      {#if webDocumentCache}
+        <div class="setting">
+          <label for="setting-webDocumentCacheLimit"
+            >{translator.translate('settings.webDocumentCache.limit')}</label
+          >
+          <input
+            id="setting-webDocumentCacheLimit"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            max={MAX_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES}
+            step="1"
+            aria-describedby="setting-webDocumentCacheLimit-description"
+            value={settings.webDocumentCacheLimitMegabytes}
+            onchange={chooseWebDocumentCacheLimit}
+          />
+          <p id="setting-webDocumentCacheLimit-description" class="description">
+            {translator.translate('settings.webDocumentCache.limit.description')}
+          </p>
+          {#if webDocumentCacheSize}
+            <p class="description">
+              {translator.translate('settings.webDocumentCache.size', {
+                megabytes: megabytesOf(webDocumentCacheSize.bytes),
+                copies: webDocumentCacheSize.copies,
+              })}
+            </p>
+          {/if}
+          <button onclick={clearWebDocumentCache}
+            >{translator.translate('settings.webDocumentCache.clear')}</button
+          >
+          <p class="description" role="status">{webDocumentCacheMessage}</p>
+        </div>
+      {/if}
     </section>
   {:else if shownSections.length === 0}
     <p class="no-matches" role="status">{translator.translate('settings.noMatches', { query })}</p>

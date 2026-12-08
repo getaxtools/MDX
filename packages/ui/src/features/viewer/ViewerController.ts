@@ -75,6 +75,7 @@ import {
   type NotesLocationPort,
   type NotesMovePort,
 } from '@mdx/platform';
+import type { WebDocumentCache } from '../settings/webDocumentCache';
 import type {
   MarkdownRenderer,
   OutlineEntry,
@@ -267,6 +268,8 @@ export interface ViewerControllerDependencies {
   readonly protectedNotes?: ProtectedNotesPort;
   /** In-memory addresses for a protected note's pictures; the browser's unless a test sets them. */
   readonly objectUrls?: PictureObjectUrls;
+  /** Calls the listener each time the app has applied a new cache limit for web documents. */
+  readonly onWebDocumentCacheLimitApplied?: (listener: () => void) => () => void;
 }
 
 export interface RenderedActiveDocument {
@@ -534,6 +537,7 @@ export class ViewerController {
   private webOpening: { readonly requestId: string; readonly fetchedAddress: string } | undefined;
   /** Stays on until the policy is read, and when it cannot be read. */
   private areWebDocumentsTurnedOff = true;
+  private shownWebDocumentCache: WebDocumentCache | undefined;
   private readonly webAddressConfirmations = new WebAddressConfirmations();
   private readonly liveReload: LiveReload | undefined;
   private readonly folderRefresh: FolderRefresh;
@@ -1232,10 +1236,12 @@ export class ViewerController {
     return this.documentAttachments?.addPictureFiles(filterName) ?? Promise.resolve();
   }
 
-  async start(): Promise<void> {
+  /** `whenRestored` runs once the saved settings and tabs are back and before any document is fetched. */
+  async start(whenRestored?: () => void): Promise<void> {
     const { session, requests, appWindows } = this.dependencies;
     this.areWebDocumentsTurnedOff = await session.areWebDocumentsTurnedOff();
     const restoreOutcome = await session.restore(await appWindows?.startupWorkspaceId());
+    whenRestored?.();
     this.navigation.recordActiveDocument();
     this.publish(this.composeSnapshot(undefined));
     this.reportRestoreOutcome(restoreOutcome);
@@ -2042,6 +2048,17 @@ export class ViewerController {
   /** When a file was last changed, read without opening it; undefined when that is not known. */
   readModifiedTime(path: string): Promise<number | undefined> {
     return this.dependencies.session.readModifiedTime(path);
+  }
+
+  webDocumentCache(): WebDocumentCache | undefined {
+    const cache = this.dependencies.session.webDocumentCache();
+    if (!cache) return undefined;
+    this.shownWebDocumentCache ??= {
+      cacheSize: () => cache.cacheSize(),
+      clearCache: () => cache.clearCache(),
+      onLimitApplied: this.dependencies.onWebDocumentCacheLimitApplied,
+    };
+    return this.shownWebDocumentCache;
   }
 
   /** A document of a protected section, which must never be spell checked or otherwise leak its words. */

@@ -1161,6 +1161,7 @@
       {shortcuts}
       {platform}
       snippetLibrary={snapshot.viewer.snippetLibrary}
+      webDocumentCache={controller.webDocumentCache()}
       {translator}
       onCommand={(command: ViewerCommand) => void controller.execute(command)}
       onClose={() => controller.closeDialog()}

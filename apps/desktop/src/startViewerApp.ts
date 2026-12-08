@@ -33,6 +33,7 @@ import { TauriWorkspaceStore } from './ports/TauriWorkspaceStore';
 import { WebViewPrinter } from './ports/WebViewPrinter';
 import { tauriCommands } from './ports/tauriCommands';
 import { followIdleLockTime } from './followIdleLockTime';
+import { followViewSetting } from './followViewSetting';
 import { loadThirdPartyLicenses } from './loadThirdPartyLicenses';
 import { reportInputForIdleLock } from './reportInputForIdleLock';
 
@@ -57,7 +58,8 @@ export async function startViewerApp({
   const appInfo = await tauriCommands.getAppInfo();
   const appWindows = new TauriAppWindows();
   const session = createViewerSession(appState, appInfo, appWindows.windowId);
-  const controller = createViewerController({ session, appWindows, menu, translator });
+  const cacheLimitListeners = new Set<() => void>();
+  const controller = createViewerController({ session, appWindows, menu, translator, cacheLimitListeners });
   mount(ViewerApp, {
     target: appElement,
     props: {
@@ -75,11 +77,19 @@ export async function startViewerApp({
 
   startupScreen.showStage('restoringDocuments');
   try {
-    await controller.start();
+    await controller.start(() => followCacheLimit(session, cacheLimitListeners));
     followIdleLockTime(session, tauriCommands.setProtectedIdleLockTime);
   } finally {
     startupScreen.finish();
   }
+}
+
+function followCacheLimit(session: ViewerSession, cacheLimitListeners: ReadonlySet<() => void>): void {
+  followViewSetting(session, {
+    read: (settings) => settings.webDocumentCacheLimitMegabytes,
+    send: tauriCommands.setRemoteCacheLimit,
+    onSent: () => cacheLimitListeners.forEach((listener) => listener()),
+  });
 }
 
 interface ViewerControllerSources {
@@ -87,6 +97,8 @@ interface ViewerControllerSources {
   readonly appWindows: TauriAppWindows;
   readonly menu: TauriAppMenu;
   readonly translator: Translator;
+  /** Told each time the app has applied a new cache limit for web documents. */
+  readonly cacheLimitListeners: Set<() => void>;
 }
 
 function createViewerController({
@@ -94,6 +106,7 @@ function createViewerController({
   appWindows,
   menu,
   translator,
+  cacheLimitListeners,
 }: ViewerControllerSources): ViewerController {
   return new ViewerController({
     session,
@@ -122,6 +135,10 @@ function createViewerController({
     notesIndex: new TauriNotesIndex(),
     protectedNotes: new TauriProtectedNotes(),
     protectedDocuments: { isProtected: isProtectedLocation },
+    onWebDocumentCacheLimitApplied: (listener) => {
+      cacheLimitListeners.add(listener);
+      return () => cacheLimitListeners.delete(listener);
+    },
   });
 }
 

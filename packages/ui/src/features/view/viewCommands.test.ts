@@ -42,6 +42,7 @@ describe('view commands', () => {
       ctrlWheelAction: 'moveBetweenFiles',
       protectedIdleLockMinutes: 10,
       isProtectedContentHiddenFromCapture: true,
+      webDocumentCacheLimitMegabytes: 100,
     });
     expect(applyViewCommand(withoutSidebar, { kind: 'resetZoom' }).zoomPercent).toBe(100);
     expect(applyViewCommand(withoutSidebar, { kind: 'zoomOut' }).zoomPercent).toBe(100);
@@ -166,6 +167,26 @@ describe('view commands', () => {
     );
 
     expect(kept).toEqual([10, 10, 10, 10]);
+  });
+
+  it('sets how many megabytes the offline copies of web documents may take', () => {
+    const limits = [0, 250, 1000].map(
+      (megabytes) =>
+        applyViewCommand(DEFAULT_VIEW_SETTINGS, { kind: 'setWebDocumentCacheLimit', megabytes })
+          .webDocumentCacheLimitMegabytes,
+    );
+
+    expect(limits).toEqual([0, 250, 1000]);
+  });
+
+  it('keeps the cache limit when asked for one outside 0 to 1000 whole megabytes', () => {
+    const kept = [-1, 1001, 2.5, Number.NaN].map(
+      (megabytes) =>
+        applyViewCommand(DEFAULT_VIEW_SETTINGS, { kind: 'setWebDocumentCacheLimit', megabytes })
+          .webDocumentCacheLimitMegabytes,
+    );
+
+    expect(kept).toEqual([100, 100, 100, 100]);
   });
 
   it('turns keeping protected content out of screen capture off and on again', () => {

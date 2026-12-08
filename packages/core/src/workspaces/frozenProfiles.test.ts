@@ -101,6 +101,7 @@ describe.each(PROFILE_VERSIONS)('the frozen %s profile', (version) => {
     expect(restored.viewSettings.protectedIdleLockMinutes).toBe(10);
     expect(restored.viewSettings.isProtectedContentHiddenFromCapture).toBe(true);
     expect(restored.viewSettings.isToolbarVisible).toBe(true);
+    expect(restored.viewSettings.webDocumentCacheLimitMegabytes).toBe(100);
   });
 
   it('moves the earlier state into the default workspace and leaves the earlier file as it was', async () => {
