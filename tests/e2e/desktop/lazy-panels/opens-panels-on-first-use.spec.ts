@@ -5,6 +5,7 @@ import { ControlWheelPage } from '../../pages/ControlWheelPage';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { PromptInjectionPanelPage } from '../../pages/PromptInjectionPanelPage';
 import { DesktopApp } from '../../support/DesktopApp';
+import { findAccessibilityViolations } from '../../support/findAccessibilityViolations';
 import { TestWorkspace } from '../../support/TestWorkspace';
 
 const DOCUMENT = 'reading.md';
@@ -149,6 +150,14 @@ describe('Panels that load on first use', () => {
       await waitForDialog(titleKey);
       await closeDialog();
     }
+  });
+
+  it('shows the kind choices when the gear of the kind bar is used for the first time', async () => {
+    const controlWheel = new ControlWheelPage(app.browser, mainWindow);
+
+    await controlWheel.openKindSettingsFromKindBar();
+
+    expect(await findAccessibilityViolations(app.browser)).toEqual([]);
   });
 
   it('opens each side bar panel the first time it is asked for', async () => {

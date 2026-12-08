@@ -6,6 +6,7 @@ const translator = createTranslator();
 const WHEEL_SELECTOR = `[role="dialog"][aria-label="${translator.translate('controlWheel.label')}"]`;
 const KIND_SETTINGS_SELECTOR = '[role="dialog"][aria-labelledby="kind-settings-title"]';
 const GEAR_LABEL = translator.translate('controlWheel.gear.label');
+const KIND_BAR_SELECTOR = `[role="group"][aria-label="${translator.translate('controlWheel.kinds.label')}"]`;
 /** Long enough for any wheel motion, so a motion that never ends fails the test instead of hanging it. */
 const MOTION_WAIT_LIMIT_MS = 2000;
 
@@ -44,6 +45,11 @@ export class ControlWheelPage {
   async openKindSettings(): Promise<void> {
     const gear = await this.wheel().$(`button[aria-label="${GEAR_LABEL}"]`).getElement();
     await this.browser.execute((target) => target.click(), gear);
+    await this.kindSettings().waitForDisplayed();
+  }
+
+  async openKindSettingsFromKindBar(): Promise<void> {
+    await this.browser.$(KIND_BAR_SELECTOR).$(`button[aria-label="${GEAR_LABEL}"]`).click();
     await this.kindSettings().waitForDisplayed();
   }
 
