@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::{Mutex, PoisonError};
 
 use serde::Serialize;
@@ -127,9 +127,19 @@ pub fn places_listed_in(contents: &WorkspaceFileContents) -> Vec<GrantedPlace> {
         .collect()
 }
 
-/// A written path made absolute against the file's folder, with `.` and `..` worked out as text.
+/// A written path made absolute against the file's folder, with `.` and `..` worked out as text. The
+/// confirmation resolves with the same rules, so that both name the same place.
 fn resolved_from(folder: &Path, written: &str) -> Option<PathBuf> {
-    let joined = folder.join(written);
+    // A long-form path keeps `/` as part of a name, so the separators are made Windows ones first.
+    let written = if cfg!(windows) {
+        written.replace('/', "\\")
+    } else {
+        written.to_owned()
+    };
+    if !is_written_form_accepted(Path::new(&written)) {
+        return None;
+    }
+    let joined = folder.join(&written);
     let mut resolved = PathBuf::new();
     for component in joined.components() {
         match component {
@@ -141,6 +151,24 @@ fn resolved_from(folder: &Path, written: &str) -> Option<PathBuf> {
         }
     }
     resolved.is_absolute().then_some(resolved)
+}
+
+/// Refuses a path rooted without a drive, a drive-relative or device path, and a stream name.
+fn is_written_form_accepted(written: &Path) -> bool {
+    written.components().all(|component| match component {
+        Component::Prefix(prefix) => match prefix.kind() {
+            Prefix::Disk(_) => written.is_absolute(),
+            // Rust treats the long form as rooted even without the separator after the drive.
+            Prefix::VerbatimDisk(_) => written.as_os_str().len() > prefix.as_os_str().len(),
+            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+                !server.is_empty() && !share.is_empty()
+            }
+            _ => false,
+        },
+        Component::RootDir => written.is_absolute(),
+        Component::Normal(name) => !name.to_string_lossy().contains(':'),
+        Component::CurDir | Component::ParentDir => true,
+    })
 }
 
 /// Checks the webview sent a JSON document small enough to be a workspace file.
@@ -157,6 +185,23 @@ pub fn validated_workspace_json(contents: &str) -> Result<&str, DocumentError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn resolves_written_paths_as_the_confirmation_lists_them() {
+        let table: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/workspace-paths.json"
+        ))
+        .unwrap();
+        let folder = Path::new(table["folder"].as_str().unwrap());
+
+        for case in table["cases"].as_array().unwrap() {
+            let written = case["written"].as_str().unwrap();
+            let expected = case["resolved"].as_str().map(PathBuf::from);
+
+            assert_eq!(resolved_from(folder, written), expected, "{written}");
+        }
+    }
 
     #[test]
     fn reads_a_workspace_file_with_its_folder() {

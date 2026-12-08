@@ -4,7 +4,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use super::{
     DocumentError, DocumentLocation, GrantRecorder, GrantedPlace, GrantedPlaceKind,
-    canonical_key_of, lexical_key, locate_document, location_of_resolved_path,
+    canonical_key_of, is_lexically_inside, lexical_key, locate_document, location_of_resolved_path,
     names_network_location,
 };
 use crate::notes_location::NOTES_APP_FOLDER;
@@ -259,7 +259,10 @@ impl DocumentAccessList {
 
 /// A drive root, the user's profile folder or a folder holding it would grant far more than a project.
 pub fn is_too_broad_to_grant(folder: &Path) -> bool {
-    folder.parent().is_none() || profile_folder().is_some_and(|profile| profile.starts_with(folder))
+    folder.parent().is_none()
+        || profile_folder().is_some_and(|profile| {
+            profile.starts_with(folder) || is_lexically_inside(&profile, folder)
+        })
 }
 
 fn profile_folder() -> Option<PathBuf> {

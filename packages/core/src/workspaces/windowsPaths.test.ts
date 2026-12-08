@@ -1,3 +1,4 @@
+import sharedCases from '../../../../tests/fixtures/workspace-paths.json';
 import { describe, expect, it } from 'vitest';
 import { locationOfPath, relativePathFrom, resolvePathFrom } from './windowsPaths';
 
@@ -39,5 +40,12 @@ describe('Windows paths', () => {
       displayPath: 'D:\\Team\\Guide.md',
       fileName: 'Guide.md',
     });
+  });
+});
+
+describe('resolving the paths a workspace file writes', () => {
+  // The desktop side runs the same table: what the confirmation lists must be what gets granted.
+  it.each(sharedCases.cases)('resolves $written to $resolved', ({ written, resolved }) => {
+    expect(resolvePathFrom(sharedCases.folder, written) ?? null).toBe(resolved);
   });
 });

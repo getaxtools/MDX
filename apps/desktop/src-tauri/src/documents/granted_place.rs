@@ -117,6 +117,30 @@ mod tests {
     }
 
     #[test]
+    fn another_spelling_of_the_profile_or_a_folder_above_it_is_still_too_broad() {
+        let profile = std::env::var("USERPROFILE").unwrap();
+        let above = Path::new(&profile).parent().unwrap().display().to_string();
+        let spellings = [
+            format!(r"\\?\{profile}"),
+            format!(r"\\?\{above}"),
+            profile.to_uppercase(),
+            above.to_lowercase(),
+        ];
+
+        for path in spellings {
+            assert!(
+                !GrantedPlace::folder(Path::new(&path)).is_listable(),
+                "{path}"
+            );
+        }
+        let document = format!(r"\\?\{profile}\plan.md");
+        assert_eq!(
+            GrantedPlace::of_document(Path::new(&document)).kind,
+            GrantedPlaceKind::Document
+        );
+    }
+
+    #[test]
     fn kinds_read_back_as_written() {
         for kind in [GrantedPlaceKind::Folder, GrantedPlaceKind::Document] {
             assert_eq!(GrantedPlaceKind::parse(kind.as_str()), Some(kind));
