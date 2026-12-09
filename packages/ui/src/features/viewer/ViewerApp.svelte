@@ -281,6 +281,11 @@
     void controller.execute(command);
   }
 
+  function runActivityBarCommand(command: ViewerCommand) {
+    if (command.kind === 'closeWorkspaceKindsPage') void closeKindsPage();
+    else void controller.execute(command);
+  }
+
   /** Leaving the page goes back to the start page link that opened it, when that link is shown again. */
   async function closeKindsPage() {
     const isBackToStartPageLink = isKindsPageOpenedFromStartPage;
@@ -608,8 +613,9 @@
         sidebarView={viewSettings.sidebarView}
         kinds={snapshot.viewer.workspaceKinds}
         kindSwitcher={viewSettings.kindSwitcher}
+        isWorkspaceKindsPageShown={snapshot.isWorkspaceKindsPageShown === true}
         {translator}
-        onCommand={(command: ViewerCommand) => void controller.execute(command)}
+        onCommand={runActivityBarCommand}
         onLoadFailed={reportViewThatFailedToLoad}
       />
       {#if viewSettings.isSidebarVisible}
@@ -825,6 +831,7 @@
             <WorkspaceKindsPage
               kinds={snapshot.viewer.workspaceKinds}
               {controlWheelShortcut}
+              returnsTo={activeTab && isReadingDocuments ? 'document' : 'welcome'}
               {translator}
               onCommand={runKindsPageCommand}
               onClose={() => void closeKindsPage()}

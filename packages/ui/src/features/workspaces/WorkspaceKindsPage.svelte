@@ -31,18 +31,25 @@
     kinds: WorkspaceKindsState;
     /** The current shortcut of the control wheel, if it has one. */
     controlWheelShortcut: string | undefined;
+    /** What leaving the page shows again, named on its back button. */
+    returnsTo: 'document' | 'welcome';
     translator: Translator;
     onCommand: (command: ViewerCommand) => void;
     onClose: () => void;
   }
 
-  const { kinds, controlWheelShortcut, translator, onCommand, onClose }: Props = $props();
+  const { kinds, controlWheelShortcut, returnsTo, translator, onCommand, onClose }: Props = $props();
 
   const STATUS_KEYS: Readonly<Record<KindsPageStatus, MessageKey>> = {
     active: 'workspaceKinds.page.status.active',
     on: 'workspaceKinds.page.status.on',
     off: 'workspaceKinds.page.status.off',
     later: 'workspaceKinds.availability.later',
+  };
+
+  const BACK_KEYS: Readonly<Record<Props['returnsTo'], MessageKey>> = {
+    document: 'workspaceKinds.page.backToDocument',
+    welcome: 'workspaceKinds.page.backToWelcome',
   };
 
   const entries = $derived(kindsPageEntriesOf(kinds));
@@ -126,6 +133,10 @@
 >
   <div class="layout">
     <div class="heading">
+      <button class="back" onclick={onClose}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        {translator.translate(BACK_KEYS[returnsTo])}
+      </button>
       <h1 id="kinds-page-heading">{translator.translate('workspaceKinds.page.title')}</h1>
       <p class="introduction">{translator.translate('workspaceKinds.page.introduction')}</p>
     </div>
@@ -241,6 +252,36 @@
   .heading {
     display: grid;
     gap: var(--space-3);
+  }
+
+  .back {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
+    justify-self: start;
+    min-block-size: 32px;
+    padding: 0 var(--space-3) 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-medium);
+    background: none;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: var(--text-size-small);
+  }
+
+  .back:hover {
+    background: var(--color-surface-hover);
+    color: var(--color-text);
+  }
+
+  .back svg {
+    inline-size: 16px;
+    block-size: 16px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   h1 {
@@ -611,7 +652,8 @@
       border-style: dashed;
     }
 
-    .open {
+    .open,
+    .back {
       text-decoration: underline;
     }
 

@@ -189,6 +189,39 @@ describe('ViewerApp workspace kinds page', () => {
     expect(globalThis.document.activeElement?.closest('.reading-area')).not.toBeNull();
   });
 
+  it('the home button in the activity bar opens the kinds page and closes it again', async () => {
+    await renderViewerWithTwoKinds();
+    const home = screen.getByRole('button', { name: 'Workspace kinds' });
+
+    await userEvent.click(home);
+    await screen.findByRole('main', { name: 'Workspace kinds' });
+    expect(home.getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(home);
+
+    await screen.findByRole('heading', { name: 'Guide' });
+    expect(kindsPage()).toBeNull();
+    expect(globalThis.document.activeElement?.closest('.reading-area')).not.toBeNull();
+  });
+
+  it('the back button on the page goes back to the open document', async () => {
+    await renderViewerOnKindsPage();
+
+    await userEvent.click(onKindsPage().getByRole('button', { name: 'Back to document' }));
+
+    await screen.findByRole('heading', { name: 'Guide' });
+    expect(kindsPage()).toBeNull();
+  });
+
+  it('the back button on a page opened from the start page goes back to Welcome', async () => {
+    await renderViewerOnTheStartPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Workspace kinds…' }));
+
+    await userEvent.click(onKindsPage().getByRole('button', { name: 'Back to Welcome' }));
+
+    const link = await screen.findByRole('button', { name: 'Workspace kinds…' });
+    expect(globalThis.document.activeElement).toBe(link);
+  });
+
   it('esc on a kinds page opened from the start page puts the focus back on its link', async () => {
     await renderViewerOnTheStartPage();
     await userEvent.click(screen.getByRole('button', { name: 'Workspace kinds…' }));

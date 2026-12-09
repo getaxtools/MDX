@@ -18,6 +18,27 @@ export class WebWorkspaceKindsPage {
     await this.page().waitFor();
   }
 
+  async openFromHomeButton(): Promise<void> {
+    await this.pressHomeButton();
+    await this.page().waitFor();
+  }
+
+  async pressHomeButton(): Promise<void> {
+    await this.homeButton().click();
+  }
+
+  async isHomeButtonPressed(): Promise<boolean> {
+    return (await this.homeButton().getAttribute('aria-pressed')) === 'true';
+  }
+
+  async goBack(
+    messageKey: 'workspaceKinds.page.backToDocument' | 'workspaceKinds.page.backToWelcome',
+  ): Promise<void> {
+    await this.page()
+      .getByRole('button', { name: translator.translate(messageKey), exact: true })
+      .click();
+  }
+
   async waitUntilClosed(): Promise<void> {
     await this.page().waitFor({ state: 'detached' });
   }
@@ -44,6 +65,12 @@ export class WebWorkspaceKindsPage {
     await expect
       .poll(async () => (await status.textContent())?.trim())
       .toBe(translator.translate(messageKey, values));
+  }
+
+  private homeButton(): Locator {
+    return this.mainWindow.page
+      .getByRole('navigation', { name: translator.translate('activityBar.label') })
+      .getByRole('button', { name: translator.translate('activityBar.workspaceKinds'), exact: true });
   }
 
   private card(name: string): Locator {

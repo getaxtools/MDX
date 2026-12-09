@@ -11,6 +11,7 @@
     /** The workspace kinds for the kind group at the top; without them the group is left out. */
     kinds?: WorkspaceKindsState | undefined;
     kindSwitcher?: KindSwitcher;
+    isWorkspaceKindsPageShown?: boolean;
     translator: Translator;
     onCommand: (command: ViewerCommand) => void;
     onLoadFailed?: (() => void) | undefined;
@@ -21,6 +22,7 @@
     sidebarView = 'explorer',
     kinds,
     kindSwitcher = 'both',
+    isWorkspaceKindsPageShown = false,
     translator,
     onCommand,
     onLoadFailed,
@@ -28,6 +30,7 @@
 
   const explorerCommand: ViewerCommand = { kind: 'toggleSidebarView', sidebarView: 'explorer' };
   const searchCommand: ViewerCommand = { kind: 'showFolderSearch' };
+  const kindsPageCommand: ViewerCommand = { kind: 'showWorkspaceKindsPage' };
 
   function labelOf(labelKey: MessageKey, command: ViewerCommand): string {
     return tooltipWithShortcut(translator.translate(labelKey), shortcutLabelFor(command, translator));
@@ -35,6 +38,18 @@
 </script>
 
 <nav class="activity-bar" data-focus-region aria-label={translator.translate('activityBar.label')}>
+  <button
+    aria-label={translator.translate('activityBar.workspaceKinds')}
+    title={labelOf('activityBar.workspaceKinds', kindsPageCommand)}
+    aria-pressed={isWorkspaceKindsPageShown}
+    onclick={() =>
+      onCommand(isWorkspaceKindsPageShown ? { kind: 'closeWorkspaceKindsPage' } : kindsPageCommand)}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 11l8-6.5 8 6.5" />
+      <path d="M6.5 9.5v10h4v-5.5h3v5.5h4v-10" />
+    </svg>
+  </button>
   {#if kinds}
     <KindBar {kinds} {kindSwitcher} {translator} {onCommand} {onLoadFailed} />
   {/if}

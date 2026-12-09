@@ -15,6 +15,32 @@ function renderActivityBar({
 }
 
 describe('ActivityBar', () => {
+  it('the home button opens the workspace kinds page', async () => {
+    const { onCommand } = renderActivityBar();
+    const home = screen.getByRole('button', { name: 'Workspace kinds' });
+
+    await userEvent.click(home);
+
+    expect(home.getAttribute('aria-pressed')).toBe('false');
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'showWorkspaceKindsPage' });
+  });
+
+  it('the home button is pressed while the kinds page is shown and closes it', async () => {
+    const onCommand = vi.fn();
+    render(ActivityBar, {
+      isSidebarVisible: true,
+      isWorkspaceKindsPageShown: true,
+      translator: createTranslator(),
+      onCommand,
+    });
+    const home = screen.getByRole('button', { name: 'Workspace kinds' });
+
+    await userEvent.click(home);
+
+    expect(home.getAttribute('aria-pressed')).toBe('true');
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'closeWorkspaceKindsPage' });
+  });
+
   it('shows whether the sidebar and the outline are open', () => {
     renderActivityBar({ isSidebarVisible: true });
 
@@ -106,7 +132,13 @@ describe('ActivityBar', () => {
       const panels = screen.getByRole('navigation', { name: 'Panels' });
       const names = [...panels.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'));
 
-      expect(names.slice(0, 4)).toEqual(['Markdown viewer', 'Notes', 'Choose workspace kinds', 'Explorer']);
+      expect(names.slice(0, 5)).toEqual([
+        'Workspace kinds',
+        'Markdown viewer',
+        'Notes',
+        'Choose workspace kinds',
+        'Explorer',
+      ]);
     });
 
     it('existing view buttons keep their pressed states below the kind group', () => {

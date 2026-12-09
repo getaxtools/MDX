@@ -20,12 +20,17 @@ const NOTES_OFF = WorkspaceKindsState.fromSaved({
 });
 
 /** `null` renders the page for a control wheel with no shortcut. */
-function renderPage(kinds: WorkspaceKindsState, shortcut: string | null = 'Ctrl+Space') {
+function renderPage(
+  kinds: WorkspaceKindsState,
+  shortcut: string | null = 'Ctrl+Space',
+  returnsTo: 'document' | 'welcome' = 'document',
+) {
   const onCommand = vi.fn();
   const onClose = vi.fn();
   const { rerender } = render(WorkspaceKindsPage, {
     kinds,
     controlWheelShortcut: shortcut ?? undefined,
+    returnsTo,
     translator: createTranslator(),
     onCommand,
     onClose,
@@ -150,6 +155,22 @@ describe('WorkspaceKindsPage', () => {
     expect(onCommand).toHaveBeenCalledWith({ kind: 'switchWorkspaceKind', kindId: 'notes' });
     expect(onClose).toHaveBeenCalledOnce();
     expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(onCommand.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it('the back button leaves the page for the document', async () => {
+    const { onCommand, onClose } = renderPage(ALL_KINDS_ON);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back to document' }));
+
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onCommand).not.toHaveBeenCalled();
+  });
+
+  it('the back button names the Welcome page when no document is open', () => {
+    renderPage(ALL_KINDS_ON, 'Ctrl+Space', 'welcome');
+
+    expect(screen.getByRole('button', { name: 'Back to Welcome' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Back to document' })).toBeNull();
   });
 
   it('esc while composing text stays on the page', () => {
@@ -328,6 +349,8 @@ describe('WorkspaceKindsPage', () => {
       ['Spec viewer', 'switch', 'Spec viewer on'],
     ] as const;
 
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to document' }));
     for (const [card, role, name] of expectedOrder) {
       await userEvent.tab();
       expect(document.activeElement, name).toBe(within(cardOf(card)).getByRole(role, { name }));
