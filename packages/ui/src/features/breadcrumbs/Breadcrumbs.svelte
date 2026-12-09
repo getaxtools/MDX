@@ -3,13 +3,15 @@
   import type { OutlineEntry } from '@mdx/renderer';
   import ContextMenu from '../../components/ContextMenu.svelte';
   import { contextMenuPosition, type ContextMenuRequest } from '../../components/ContextMenuItem';
-  import { breadcrumbFolders } from './breadcrumbFolders';
+  import { breadcrumbFolders, webAddressFolders } from './breadcrumbFolders';
 
   interface Props {
     displayPath: string;
     fileName: string;
     /** False for a new document, which has no folder yet. */
     hasFolder: boolean;
+    /** A web document's address: its host and path show as plain text, as there is no folder to reveal. */
+    webAddress?: string | undefined;
     outline: readonly OutlineEntry[];
     currentHeadingId?: string | undefined;
     translator: Translator;
@@ -21,6 +23,7 @@
     displayPath,
     fileName,
     hasFolder,
+    webAddress,
     outline,
     currentHeadingId,
     translator,
@@ -31,6 +34,7 @@
   let headingsMenu: ContextMenuRequest | undefined = $state();
 
   const folders = $derived(hasFolder ? breadcrumbFolders(displayPath) : { names: [], isShortened: false });
+  const webFolders = $derived(webAddress === undefined ? undefined : webAddressFolders(webAddress));
   const currentHeading = $derived(outline.find((entry) => entry.id === currentHeadingId));
   const headingItems = $derived(
     outline.map((entry) => ({ id: entry.id, label: `${'  '.repeat(entry.level - 1)}${entry.text}` })),
@@ -58,7 +62,20 @@
         </button>
       </li>
     {/each}
-    <li><span class="file" aria-current="page">{fileName}</span></li>
+    {#if webFolders}
+      <li><span class="web-folder" dir="ltr">{webFolders.host}</span></li>
+      {#if webFolders.isShortened}
+        <li aria-hidden="true">…</li>
+      {/if}
+      {#each webFolders.names as folder, index (index)}
+        <li><span class="web-folder" dir="ltr">{folder}</span></li>
+      {/each}
+    {/if}
+    <li>
+      <span class="file" aria-current="page" dir={webAddress === undefined ? undefined : 'ltr'}
+        >{fileName}</span
+      >
+    </li>
     {#if outline.length > 0}
       <li>
         <button
@@ -115,16 +132,22 @@
   }
 
   button,
-  .file {
+  .file,
+  .web-folder {
     display: inline-flex;
     align-items: center;
     min-height: 24px;
     padding: 2px var(--space-1);
     border: 0;
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-xsmall);
     background: none;
     color: inherit;
     font: inherit;
+  }
+
+  .web-folder,
+  .file[dir='ltr'] {
+    unicode-bidi: isolate;
   }
 
   .file {

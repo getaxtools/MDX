@@ -45,6 +45,7 @@ export const INSTALLED_FEATURE_GROUPS: readonly FeatureGroup[] = [
       { id: 'commandPalette', labelKey: 'about.feature.commandPalette' },
       { id: 'navigation', labelKey: 'about.feature.navigation' },
       { id: 'keyboardShortcuts', labelKey: 'about.feature.keyboardShortcuts' },
+      { id: 'samples', labelKey: 'about.feature.samples' },
     ],
   },
   {

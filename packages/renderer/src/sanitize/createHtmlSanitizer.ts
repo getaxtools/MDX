@@ -44,6 +44,11 @@ export type BrowserWindow = Window & typeof globalThis;
 export interface SanitizeOptions {
   /** Keeps the source line markers the renderer put on blocks, for a preview beside the editor. */
   readonly keepSourceLines?: boolean;
+  /**
+   * The HTML is a part of a document whose body has begun, so an element such as `<meta>` at its
+   * start stays where it is, as it would in the whole document, instead of moving to the head.
+   */
+  readonly continuesBody?: boolean;
 }
 
 export type HtmlSanitizer = (
@@ -63,7 +68,9 @@ export function createHtmlSanitizer(window: BrowserWindow): HtmlSanitizer {
       ALLOW_DATA_ATTR: false,
       ADD_ATTR: options.keepSourceLines === true ? [SOURCE_LINE_ATTRIBUTE] : [],
       RETURN_DOM_FRAGMENT: true,
-    });
+      FORCE_BODY: options.continuesBody === true,
+    }) as DocumentFragment | null;
+    if (!fragment) return '';
     keepOnlyLineNumbersAsSourceLines(fragment);
     keepOnlyPrefixedIds(fragment);
     keepOnlyDisabledCheckboxes(fragment);
@@ -117,7 +124,8 @@ function classifyLinks(fragment: DocumentFragment): void {
   }
 }
 
-function linkKindOf(href: string): LinkKind | undefined {
+/** How the preview treats a link's address; undefined for an address it refuses to open. */
+export function linkKindOf(href: string): LinkKind | undefined {
   if (EXTERNAL_LINK.test(href)) return 'external';
   if (href.startsWith('#')) return 'anchor';
   if (REMOTE_URL.test(href) || HAS_SCHEME.test(href)) return undefined;

@@ -2,10 +2,11 @@ mod menu_labels;
 pub mod recent_files_menu;
 mod view_menu_state;
 
+use crate::commands::spec_project_link::is_invisible_or_reordering;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::menu::{
-    CheckMenuItem, CheckMenuItemBuilder, Menu, MenuEvent, MenuItem, MenuItemBuilder,
+    CheckMenuItem, CheckMenuItemBuilder, Menu, MenuEvent, MenuItem, MenuItemBuilder, MenuItemKind,
     PredefinedMenuItem, Submenu, SubmenuBuilder,
 };
 
@@ -14,13 +15,16 @@ use tauri::{App, AppHandle, Emitter, Manager, State, Wry};
 pub use menu_labels::MenuLabels;
 pub use view_menu_state::ViewMenuState;
 
+use crate::app_windows::{OpenWindows, save_open_windows, target_window_label};
 use crate::documents::DocumentError;
-use crate::open_requests::MAIN_WINDOW_LABEL;
-use recent_files_menu::fill_recent_menu;
+use crate::open_requests::are_outside_addresses_offered;
+use crate::storage::WorkspaceDatabase;
+use recent_files_menu::{RecentMenuContents, fill_recent_menu};
 use view_menu_state::{
-    READING_WIDTH_ITEM_PREFIX, THEME_ITEM_PREFIX, TOGGLE_OUTLINE_ITEM_ID,
-    TOGGLE_PREVIEW_BESIDE_EDITOR_ITEM_ID, TOGGLE_SIDEBAR_ITEM_ID, TOGGLE_SOURCE_VIEW_ITEM_ID,
-    TOGGLE_STATUS_BAR_ITEM_ID, TYPOGRAPHY_ITEM_PREFIX,
+    EDITING_MODE_ITEM_PREFIX, READING_WIDTH_ITEM_PREFIX, THEME_ITEM_PREFIX,
+    TOGGLE_HIDDEN_CHARACTERS_ITEM_ID, TOGGLE_OUTLINE_ITEM_ID, TOGGLE_PREVIEW_BESIDE_EDITOR_ITEM_ID,
+    TOGGLE_SIDEBAR_ITEM_ID, TOGGLE_SOURCE_VIEW_ITEM_ID, TOGGLE_STATUS_BAR_ITEM_ID,
+    TOGGLE_TOOLBAR_ITEM_ID, TYPOGRAPHY_ITEM_PREFIX,
 };
 
 pub const MENU_COMMAND_EVENT: &str = "menu-command";
@@ -53,71 +57,93 @@ const READING_WIDTH_CHOICES: CheckChoices = CheckChoices {
     choices: &["narrow", "medium", "wide", "full"],
 };
 
+const EDITING_MODE_CHOICES: CheckChoices = CheckChoices {
+    title_key: "menu.view.editingMode",
+    id_prefix: EDITING_MODE_ITEM_PREFIX,
+    choices: &["richText", "source"],
+};
+
 const TYPOGRAPHY_CHOICES: CheckChoices = CheckChoices {
     title_key: "menu.view.typography",
     id_prefix: TYPOGRAPHY_ITEM_PREFIX,
     choices: &["github", "book", "academic"],
 };
 
-/// Menu item id, label key and the shortcut shown next to it.
-type CommandItem = (&'static str, &'static str, Option<&'static str>);
+/// Menu item id and label key. The window sends the keys to show next to an item.
+type CommandItem = (&'static str, &'static str);
 
-const FILE_OPEN_ITEMS: [CommandItem; 3] = [
-    ("newDocument", "menu.file.newDocument", Some("Ctrl+N")),
-    ("openDocuments", "menu.file.open", Some("Ctrl+O")),
-    ("openFolder", "menu.file.openFolder", None),
+const FILE_OPEN_ITEMS: [CommandItem; 5] = [
+    ("newDocument", "menu.file.newDocument"),
+    ("openNewWindow", "menu.file.newWindow"),
+    ("openDocuments", "menu.file.open"),
+    ("openFolder", "menu.file.openFolder"),
+    (OPEN_WEB_ADDRESS_ITEM_ID, "menu.file.openWebAddress"),
+];
+
+const OPEN_WEB_ADDRESS_ITEM_ID: &str = "showOpenWebAddress";
+
+/// With web documents turned off by the organisation, the File menu offers no way to open one.
+fn file_open_items(are_web_documents_turned_off: bool) -> Vec<CommandItem> {
+    FILE_OPEN_ITEMS
+        .into_iter()
+        .filter(|(id, _)| !(are_web_documents_turned_off && *id == OPEN_WEB_ADDRESS_ITEM_ID))
+        .collect()
+}
+
+const WORKSPACE_ITEMS: [CommandItem; 6] = [
+    ("showWorkspaceSwitcher", "workspaces.switch"),
+    ("showNewWorkspace", "workspaces.new"),
+    ("showRenameWorkspace", "workspaces.rename"),
+    ("confirmDeleteWorkspace", "workspaces.delete"),
+    ("openWorkspaceFile", "workspaces.openFile"),
+    ("exportWorkspace", "workspaces.export"),
 ];
 
 const FILE_SAVE_ITEMS: [CommandItem; 5] = [
-    ("saveDocument", "menu.file.save", Some("Ctrl+S")),
-    ("saveDocumentAs", "menu.file.saveAs", Some("Ctrl+Shift+S")),
-    ("saveAllDocuments", "menu.file.saveAll", Some("Ctrl+Alt+S")),
-    ("revertDocument", "menu.file.revert", None),
-    ("reloadActiveDocument", "menu.file.reload", Some("F5")),
+    ("saveDocument", "menu.file.save"),
+    ("saveDocumentAs", "menu.file.saveAs"),
+    ("saveAllDocuments", "menu.file.saveAll"),
+    ("revertDocument", "menu.file.revert"),
+    ("reloadActiveDocument", "menu.file.reload"),
 ];
 
-const EDIT_HISTORY_ITEMS: [CommandItem; 2] = [
-    ("undo", "menu.edit.undo", Some("Ctrl+Z")),
-    ("redo", "menu.edit.redo", Some("Ctrl+Y")),
-];
+const EDIT_HISTORY_ITEMS: [CommandItem; 2] =
+    [("undo", "menu.edit.undo"), ("redo", "menu.edit.redo")];
 
 const EDIT_SEARCH_ITEMS: [CommandItem; 4] = [
-    ("showFind", "menu.edit.find", Some("Ctrl+F")),
-    (
-        "showFolderSearch",
-        "menu.edit.findInFolders",
-        Some("Ctrl+Shift+F"),
-    ),
-    ("showReplace", "menu.edit.replace", Some("Ctrl+H")),
-    ("goToLine", "menu.edit.goToLine", Some("Ctrl+G")),
+    ("showFind", "menu.edit.find"),
+    ("showFolderSearch", "menu.edit.findInFolders"),
+    ("showReplace", "menu.edit.replace"),
+    ("goToLine", "menu.edit.goToLine"),
 ];
 
-const COPY_AS_HTML_ITEM: CommandItem = ("copyAsHtml", "menu.edit.copyAsHtml", None);
+const COPY_AS_HTML_ITEM: CommandItem = ("copyAsHtml", "menu.edit.copyAsHtml");
 
-const TOGGLE_EDITING_ITEM: CommandItem =
-    ("toggleEditing", "menu.view.toggleEditing", Some("Ctrl+/"));
+const PASTE_PLAIN_TEXT_ITEM: CommandItem = ("pastePlainText", "menu.edit.pastePlainText");
 
-const SETTINGS_ITEM: CommandItem = ("showSettings", "menu.file.settings", Some("Ctrl+,"));
+const EDIT_INSERT_ITEMS: [CommandItem; 1] = [("insertEquation", "menu.edit.insertMath")];
+
+const TOGGLE_EDITING_ITEM: CommandItem = ("toggleEditing", "menu.view.toggleEditing");
+
+const TOGGLE_EDITING_MODE_ITEM: CommandItem = ("toggleEditingMode", "menu.view.toggleEditingMode");
+
+const SETTINGS_ITEM: CommandItem = ("showSettings", "menu.file.settings");
 
 const FILE_OTHER_ITEMS: [CommandItem; 4] = [
-    ("reopenClosedTab", "tabs.reopenClosed", Some("Ctrl+Shift+T")),
-    (
-        "toggleFavourite",
-        "menu.file.toggleFavourite",
-        Some("Ctrl+D"),
-    ),
-    ("closeActiveTab", "menu.file.closeTab", Some("Ctrl+W")),
-    ("print", "menu.file.print", Some("Ctrl+P")),
+    ("reopenClosedTab", "tabs.reopenClosed"),
+    ("toggleFavourite", "menu.file.toggleFavourite"),
+    ("closeActiveTab", "menu.file.closeTab"),
+    ("print", "menu.file.print"),
 ];
 
 const EXPORT_ITEMS: [CommandItem; 2] = [
-    ("exportAsHtml", "menu.file.exportAsHtml", None),
-    ("exportAsPlainText", "menu.file.exportAsPlainText", None),
+    ("exportAsHtml", "menu.file.exportAsHtml"),
+    ("exportAsPlainText", "menu.file.exportAsPlainText"),
 ];
 
 const FAVOURITES_FILE_ITEMS: [CommandItem; 2] = [
-    ("exportFavourites", "menu.file.exportFavourites", None),
-    ("importFavourites", "menu.file.importFavourites", None),
+    ("exportFavourites", "menu.file.exportFavourites"),
+    ("importFavourites", "menu.file.importFavourites"),
 ];
 
 const REOPEN_WITH_ENCODING_PREFIX: &str = "reopenWithEncoding.";
@@ -146,116 +172,146 @@ const REOPEN_ENCODINGS: [&str; 19] = [
     "euc-kr",
 ];
 
-const PASTE_TABLE_ITEM: CommandItem =
-    ("showPasteTable", "menu.edit.pasteTable", Some("Ctrl+Alt+V"));
+const PASTE_TABLE_ITEM: CommandItem = ("showPasteTable", "menu.edit.pasteTable");
 
-const COMMAND_PALETTE_ITEM: CommandItem = (
-    "showCommandPalette",
-    "menu.view.commandPalette",
-    Some("Ctrl+Shift+P"),
+const COMMAND_PALETTE_ITEM: CommandItem = ("showCommandPalette", "menu.view.commandPalette");
+
+const SOURCE_VIEW_TOGGLE_ITEM: CommandItem = (TOGGLE_SOURCE_VIEW_ITEM_ID, "menu.view.toggleSource");
+
+const HIDDEN_CHARACTERS_TOGGLE_ITEM: CommandItem = (
+    TOGGLE_HIDDEN_CHARACTERS_ITEM_ID,
+    "promptInjection.hiddenCharacters.toggle",
 );
 
-const SOURCE_VIEW_TOGGLE_ITEM: CommandItem = (
-    TOGGLE_SOURCE_VIEW_ITEM_ID,
-    "menu.view.toggleSource",
-    Some("Ctrl+U"),
-);
+const PROMPT_INJECTION_CHECK_ITEM: CommandItem =
+    ("checkForPromptInjection", "promptInjection.command.check");
 
 const PREVIEW_BESIDE_EDITOR_TOGGLE_ITEM: CommandItem = (
     TOGGLE_PREVIEW_BESIDE_EDITOR_ITEM_ID,
     "menu.view.previewBeside",
-    Some("Ctrl+\\"),
 );
 
-const PANEL_TOGGLE_ITEMS: [CommandItem; 3] = [
-    (
-        TOGGLE_SIDEBAR_ITEM_ID,
-        "menu.view.toggleSidebar",
-        Some("Ctrl+Shift+E"),
-    ),
-    (
-        TOGGLE_OUTLINE_ITEM_ID,
-        "menu.view.toggleOutline",
-        Some("Ctrl+Shift+O"),
-    ),
-    (TOGGLE_STATUS_BAR_ITEM_ID, "menu.view.toggleStatusBar", None),
+const PANEL_TOGGLE_ITEMS: [CommandItem; 4] = [
+    (TOGGLE_SIDEBAR_ITEM_ID, "menu.view.toggleSidebar"),
+    (TOGGLE_OUTLINE_ITEM_ID, "menu.view.toggleOutline"),
+    (TOGGLE_TOOLBAR_ITEM_ID, "menu.view.toggleToolbar"),
+    (TOGGLE_STATUS_BAR_ITEM_ID, "menu.view.toggleStatusBar"),
 ];
 
-const FULL_SCREEN_ITEM: CommandItem = ("toggleFullScreen", "menu.view.fullScreen", Some("F11"));
+const FULL_SCREEN_ITEM: CommandItem = ("toggleFullScreen", "menu.view.fullScreen");
 
-const CONTROL_WHEEL_ITEM: CommandItem = (
-    "toggleControlWheel",
-    "menu.view.controlWheel",
-    Some("Ctrl+Shift+Space"),
-);
+const CONTROL_WHEEL_ITEM: CommandItem = ("toggleControlWheel", "menu.view.controlWheel");
 
-/// Items whose shortcut the user can change, so the window sends the keys to show.
-const REBINDABLE_ITEMS: [CommandItem; 1] = [CONTROL_WHEEL_ITEM];
+const EXIT_ITEM: CommandItem = (EXIT_ITEM_ID, "menu.file.exit");
+
 const MAX_MENU_SHORTCUT_CHARACTERS: usize = 40;
 
 const NAVIGATION_ITEMS: [CommandItem; 2] = [
-    ("goBack", "menu.view.goBack", Some("Alt+Left")),
-    ("goForward", "menu.view.goForward", Some("Alt+Right")),
+    ("goBack", "menu.view.goBack"),
+    ("goForward", "menu.view.goForward"),
 ];
 
 const ZOOM_ITEMS: [CommandItem; 3] = [
-    ("zoomIn", "menu.view.zoomIn", Some("Ctrl++")),
-    ("zoomOut", "menu.view.zoomOut", Some("Ctrl+-")),
-    ("resetZoom", "menu.view.resetZoom", Some("Ctrl+0")),
+    ("zoomIn", "menu.view.zoomIn"),
+    ("zoomOut", "menu.view.zoomOut"),
+    ("resetZoom", "menu.view.resetZoom"),
 ];
 
 const TAB_SWITCH_ITEMS: [CommandItem; 2] = [
-    ("nextTab", "menu.window.nextTab", Some("Ctrl+Tab")),
-    (
-        "previousTab",
-        "menu.window.previousTab",
-        Some("Ctrl+Shift+Tab"),
-    ),
+    ("nextTab", "menu.window.nextTab"),
+    ("previousTab", "menu.window.previousTab"),
 ];
 
 const TAB_ARRANGE_ITEMS: [CommandItem; 3] = [
-    (
-        "moveTabLeft",
-        "menu.window.moveTabLeft",
-        Some("Ctrl+Shift+PgUp"),
-    ),
-    (
-        "moveTabRight",
-        "menu.window.moveTabRight",
-        Some("Ctrl+Shift+PgDn"),
-    ),
-    ("togglePinActiveTab", "menu.window.togglePin", None),
+    ("moveTabLeft", "menu.window.moveTabLeft"),
+    ("moveTabRight", "menu.window.moveTabRight"),
+    ("togglePinActiveTab", "menu.window.togglePin"),
 ];
 
 const TAB_CLOSE_ITEMS: [CommandItem; 3] = [
-    ("closeActiveTab", "menu.file.closeTab", Some("Ctrl+W")),
-    ("closeInactiveTabs", "menu.window.closeOthers", None),
-    (
-        "closeTabsRightOfActive",
-        "menu.window.closeToTheRight",
-        None,
-    ),
+    ("closeActiveTab", "menu.file.closeTab"),
+    ("closeInactiveTabs", "menu.window.closeOthers"),
+    ("closeTabsRightOfActive", "menu.window.closeToTheRight"),
 ];
 
 const HELP_ITEMS: [CommandItem; 2] = [
-    (
-        "showKeyboardShortcuts",
-        "menu.help.keyboardShortcuts",
-        Some("F1"),
-    ),
-    ("showAbout", "menu.help.about", None),
+    ("showKeyboardShortcuts", "menu.help.keyboardShortcuts"),
+    ("showAbout", "menu.help.about"),
 ];
+
+const SAMPLES_TITLE_KEY: &str = "menu.help.samples";
+
+/// Help > Samples ▸ Document Styles; each opens the same sample in one style.
+const STYLE_SAMPLES_TITLE_KEY: &str = "menu.help.samples.documentStyles";
+const STYLE_SAMPLE_ITEMS: [CommandItem; 3] = [
+    ("openStyleSample.github", "menu.view.typography.github"),
+    ("openStyleSample.book", "menu.view.typography.book"),
+    ("openStyleSample.academic", "menu.view.typography.academic"),
+];
+
+/// Help > Samples; each id names the bundled sample the window opens.
+const SAMPLE_ITEMS: [CommandItem; 3] = [
+    (
+        "openSample.markdownBasics",
+        "menu.help.samples.markdownBasics",
+    ),
+    (
+        "openSample.extendedSyntax",
+        "menu.help.samples.extendedSyntax",
+    ),
+    ("openSample.math", "menu.help.samples.math"),
+];
+
+/// Every item the window may show keys next to.
+fn command_items() -> impl Iterator<Item = CommandItem> {
+    let groups: [&'static [CommandItem]; 18] = [
+        &FILE_OPEN_ITEMS,
+        &WORKSPACE_ITEMS,
+        &FILE_SAVE_ITEMS,
+        &FILE_OTHER_ITEMS,
+        &EXPORT_ITEMS,
+        &FAVOURITES_FILE_ITEMS,
+        &EDIT_HISTORY_ITEMS,
+        &EDIT_SEARCH_ITEMS,
+        &EDIT_INSERT_ITEMS,
+        &PANEL_TOGGLE_ITEMS,
+        &NAVIGATION_ITEMS,
+        &ZOOM_ITEMS,
+        &TAB_SWITCH_ITEMS,
+        &TAB_ARRANGE_ITEMS,
+        &TAB_CLOSE_ITEMS,
+        &HELP_ITEMS,
+        &SAMPLE_ITEMS,
+        &STYLE_SAMPLE_ITEMS,
+    ];
+    let single_items = [
+        COPY_AS_HTML_ITEM,
+        PASTE_PLAIN_TEXT_ITEM,
+        PASTE_TABLE_ITEM,
+        SETTINGS_ITEM,
+        EXIT_ITEM,
+        COMMAND_PALETTE_ITEM,
+        CONTROL_WHEEL_ITEM,
+        TOGGLE_EDITING_ITEM,
+        TOGGLE_EDITING_MODE_ITEM,
+        PREVIEW_BESIDE_EDITOR_TOGGLE_ITEM,
+        SOURCE_VIEW_TOGGLE_ITEM,
+        HIDDEN_CHARACTERS_TOGGLE_ITEM,
+        PROMPT_INJECTION_CHECK_ITEM,
+        FULL_SCREEN_ITEM,
+    ];
+    groups.into_iter().flatten().copied().chain(single_items)
+}
 
 const MAX_TRANSLATED_LABELS: usize = 5_000;
 const MAX_TRANSLATED_LABEL_CHARACTERS: usize = 1_000;
 
 /// The parts of the main menu that change after it is built: check marks, Open Recent, labels and
-/// the shortcuts the user changed.
+/// the shortcuts the window sent.
 pub struct MainMenuParts {
     pub labels: MenuLabels,
     pub view_items: Vec<CheckMenuItem<Wry>>,
     pub recent_files: Submenu<Wry>,
-    pub rebindable_items: Vec<MenuItem<Wry>>,
     pub shortcut_texts: HashMap<String, String>,
 }
 
@@ -276,12 +332,17 @@ fn build_main_menu(
         app,
         labels,
         view_items: Vec::new(),
-        rebindable_items: Vec::new(),
         shortcut_texts,
+        are_web_documents_turned_off: !are_outside_addresses_offered(app),
     };
     let recent_files =
         SubmenuBuilder::new(app, builder.labels.label("menu.file.openRecent")).build()?;
-    fill_recent_menu(app, &recent_files, &[], &builder.labels)?;
+    fill_recent_menu(
+        app,
+        &recent_files,
+        &RecentMenuContents::default(),
+        &builder.labels,
+    )?;
     let menu = Menu::with_items(
         app,
         &[
@@ -297,7 +358,6 @@ fn build_main_menu(
         labels: builder.labels,
         view_items: builder.view_items,
         recent_files,
-        rebindable_items: builder.rebindable_items,
         shortcut_texts: builder.shortcut_texts,
     })
 }
@@ -320,51 +380,78 @@ pub fn update_menu_language(
     Ok(())
 }
 
-/// Shows the keys the user gave a command next to its menu item; an empty text shows none.
+/// Shows the keys of each command next to its menu item; an empty text shows none.
 #[tauri::command]
 pub fn update_menu_shortcuts(
     shortcuts: HashMap<String, String>,
+    app: AppHandle,
     menu: State<'_, MainMenu>,
 ) -> Result<(), DocumentError> {
     if !are_valid_menu_shortcuts(&shortcuts) {
         return Err(DocumentError::InvalidRequest);
     }
     let mut parts = menu.0.lock().map_err(|_| DocumentError::InvalidRequest)?;
-    parts.shortcut_texts.extend(shortcuts);
-    for item in &parts.rebindable_items {
-        let Some((id, label_key, default)) = REBINDABLE_ITEMS
-            .iter()
-            .find(|(id, _, _)| *id == item.id().as_ref())
-        else {
-            continue;
-        };
-        let shortcut = shown_shortcut(id, *default, &parts.shortcut_texts);
-        let _ = item.set_text(label_for(&parts.labels, label_key, shortcut));
+    merge_shortcuts(&mut parts.shortcut_texts, shortcuts);
+    if let Some(items) = app.menu().and_then(|menu| menu.items().ok()) {
+        relabel_command_items(&items, &parts);
     }
     Ok(())
 }
 
+fn merge_shortcuts(known: &mut HashMap<String, String>, sent: HashMap<String, String>) {
+    known.extend(sent);
+}
+
 fn are_valid_menu_shortcuts(shortcuts: &HashMap<String, String>) -> bool {
     shortcuts.iter().all(|(item_id, text)| {
-        REBINDABLE_ITEMS.iter().any(|(id, _, _)| id == item_id)
+        command_items().any(|(id, _)| id == item_id)
             && text.chars().count() <= MAX_MENU_SHORTCUT_CHARACTERS
+            && !text.chars().any(spoils_a_menu_label)
     })
 }
 
-fn shown_shortcut<'a>(
-    item_id: &str,
-    default: Option<&'a str>,
-    shortcut_texts: &'a HashMap<String, String>,
-) -> Option<&'a str> {
-    match shortcut_texts.get(item_id) {
-        Some(text) if text.is_empty() => None,
-        Some(text) => Some(text),
-        None => default,
+/// Characters that would break, hide or reorder what stands beside a menu item.
+fn spoils_a_menu_label(character: char) -> bool {
+    is_invisible_or_reordering(character) || matches!(character, '\u{2028}' | '\u{2029}')
+}
+
+fn relabel_command_items(items: &[MenuItemKind<Wry>], parts: &MainMenuParts) {
+    for item in items {
+        let label = relabeled_text(item.id().as_ref(), &parts.labels, &parts.shortcut_texts);
+        match (item, label) {
+            (MenuItemKind::Submenu(submenu), _) => {
+                if let Ok(children) = submenu.items() {
+                    relabel_command_items(&children, parts);
+                }
+            }
+            (MenuItemKind::MenuItem(item), Some(label)) => {
+                let _ = item.set_text(label);
+            }
+            (MenuItemKind::Check(item), Some(label)) => {
+                let _ = item.set_text(label);
+            }
+            _ => {}
+        }
     }
 }
 
-fn label_for(labels: &MenuLabels, label_key: &str, shortcut: Option<&str>) -> String {
-    match shortcut {
+/// The text a live menu item gets, or nothing for an item that is not a command (such as an Open Recent entry).
+fn relabeled_text(
+    item_id: &str,
+    labels: &MenuLabels,
+    shortcut_texts: &HashMap<String, String>,
+) -> Option<String> {
+    command_items()
+        .find(|(id, _)| *id == item_id)
+        .map(|command| item_label(labels, command, shortcut_texts))
+}
+
+fn item_label(
+    labels: &MenuLabels,
+    (id, label_key): CommandItem,
+    shortcut_texts: &HashMap<String, String>,
+) -> String {
+    match shortcut_texts.get(id).filter(|text| !text.is_empty()) {
         Some(shortcut) => labels.label_with_shortcut(label_key, shortcut),
         None => labels.label(label_key),
     }
@@ -378,15 +465,22 @@ fn are_valid_menu_labels(labels: &HashMap<String, String>) -> bool {
         })
 }
 
+/// Menu commands go to the window focused last; Exit closes every window, each asking about its edits.
 pub fn handle_menu_event(app: &AppHandle, event: &MenuEvent) {
-    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
-        return;
-    };
     if event.id().as_ref() == EXIT_ITEM_ID {
-        let _ = window.close();
+        let windows = app.state::<Arc<OpenWindows>>();
+        save_open_windows(&windows, &app.state::<WorkspaceDatabase>());
+        windows.start_exiting();
+        for window in app.webview_windows().into_values() {
+            let _ = window.close();
+        }
         return;
     }
-    let _ = window.emit(MENU_COMMAND_EVENT, event.id().as_ref());
+    let _ = app.emit_to(
+        target_window_label(app).as_str(),
+        MENU_COMMAND_EVENT,
+        event.id().as_ref(),
+    );
 }
 
 #[tauri::command]
@@ -403,8 +497,8 @@ struct MainMenuBuilder<'a> {
     app: &'a AppHandle,
     labels: MenuLabels,
     view_items: Vec<CheckMenuItem<Wry>>,
-    rebindable_items: Vec<MenuItem<Wry>>,
     shortcut_texts: HashMap<String, String>,
+    are_web_documents_turned_off: bool,
 }
 
 impl MainMenuBuilder<'_> {
@@ -413,11 +507,12 @@ impl MainMenuBuilder<'_> {
             FILE_OTHER_ITEMS.map(|item| self.command_item(item));
         let builder = SubmenuBuilder::new(self.app, self.labels.label("menu.file"));
         let builder = self
-            .with_items(builder, &FILE_OPEN_ITEMS)?
+            .with_items(builder, &file_open_items(self.are_web_documents_turned_off))?
             .item(recent_files)
             .item(&reopen_closed?)
             .item(&self.reopen_with_encoding_menu()?)
             .separator();
+        let builder = self.with_items(builder, &WORKSPACE_ITEMS)?.separator();
         let builder = self.with_items(builder, &FILE_SAVE_ITEMS)?.separator();
         let builder = self
             .with_items(builder, &EXPORT_ITEMS)?
@@ -431,7 +526,7 @@ impl MainMenuBuilder<'_> {
             .separator()
             .item(&self.command_item(SETTINGS_ITEM)?)
             .separator()
-            .item(&self.command_item((EXIT_ITEM_ID, "menu.file.exit", Some("Alt+F4")))?)
+            .item(&self.command_item(EXIT_ITEM)?)
             .build()
     }
 
@@ -477,12 +572,19 @@ impl MainMenuBuilder<'_> {
             .item(&copy)
             .item(&self.command_item(COPY_AS_HTML_ITEM)?)
             .item(&paste)
+            .item(&self.command_item(PASTE_PLAIN_TEXT_ITEM)?)
             .item(&select_all)
             .separator();
         self.with_items(builder, &EDIT_SEARCH_ITEMS)?
             .separator()
             .item(&self.command_item(PASTE_TABLE_ITEM)?)
+            .item(&self.insert_menu()?)
             .build()
+    }
+
+    fn insert_menu(&self) -> tauri::Result<Submenu<Wry>> {
+        let builder = SubmenuBuilder::new(self.app, self.labels.label("menu.edit.insert"));
+        self.with_items(builder, &EDIT_INSERT_ITEMS)?.build()
     }
 
     fn view_menu(&mut self) -> tauri::Result<Submenu<Wry>> {
@@ -494,16 +596,16 @@ impl MainMenuBuilder<'_> {
             .iter()
             .map(|item| self.toggle_item(*item))
             .collect::<tauri::Result<Vec<_>>>()?;
-        let preview_beside_editor = self.toggle_item(PREVIEW_BESIDE_EDITOR_TOGGLE_ITEM)?;
         let command_palette = self.command_item(COMMAND_PALETTE_ITEM)?;
-        let control_wheel = self.rebindable_item(CONTROL_WHEEL_ITEM)?;
-        let toggle_editing = self.command_item(TOGGLE_EDITING_ITEM)?;
+        let control_wheel = self.command_item(CONTROL_WHEEL_ITEM)?;
         let full_screen = self.command_item(FULL_SCREEN_ITEM)?;
+        let prompt_injection_check = self.command_item(PROMPT_INJECTION_CHECK_ITEM)?;
+        let hidden_characters = self.toggle_item(HIDDEN_CHARACTERS_TOGGLE_ITEM)?;
         let builder = SubmenuBuilder::new(self.app, self.labels.label("menu.view"))
             .item(&command_palette)
-            .item(&control_wheel)
-            .item(&toggle_editing)
-            .item(&preview_beside_editor)
+            .item(&control_wheel);
+        let builder = self
+            .with_editing_items(builder)?
             .separator()
             .item(&themes)
             .item(&reading_widths)
@@ -513,6 +615,8 @@ impl MainMenuBuilder<'_> {
             .with_items(builder, &ZOOM_ITEMS)?
             .separator()
             .item(&source_view)
+            .item(&hidden_characters)
+            .item(&prompt_injection_check)
             .separator();
         panels
             .iter()
@@ -520,6 +624,21 @@ impl MainMenuBuilder<'_> {
             .separator()
             .item(&full_screen)
             .build()
+    }
+
+    fn with_editing_items<'m>(
+        &mut self,
+        builder: SubmenuBuilder<'m, Wry, AppHandle>,
+    ) -> tauri::Result<SubmenuBuilder<'m, Wry, AppHandle>> {
+        let toggle_editing = self.command_item(TOGGLE_EDITING_ITEM)?;
+        let editing_modes = self.check_submenu(&EDITING_MODE_CHOICES)?;
+        let toggle_editing_mode = self.command_item(TOGGLE_EDITING_MODE_ITEM)?;
+        let preview_beside_editor = self.toggle_item(PREVIEW_BESIDE_EDITOR_TOGGLE_ITEM)?;
+        Ok(builder
+            .item(&toggle_editing)
+            .item(&editing_modes)
+            .item(&toggle_editing_mode)
+            .item(&preview_beside_editor))
     }
 
     fn window_menu(&self) -> tauri::Result<Submenu<Wry>> {
@@ -532,10 +651,24 @@ impl MainMenuBuilder<'_> {
 
     fn help_menu(&self) -> tauri::Result<Submenu<Wry>> {
         let [shortcuts, about] = HELP_ITEMS.map(|item| self.command_item(item));
+        let samples = self.samples_menu()?;
         SubmenuBuilder::new(self.app, self.labels.label("menu.help"))
             .item(&shortcuts?)
+            .item(&samples)
             .separator()
             .item(&about?)
+            .build()
+    }
+
+    fn samples_menu(&self) -> tauri::Result<Submenu<Wry>> {
+        let styles = SubmenuBuilder::new(self.app, self.labels.label(STYLE_SAMPLES_TITLE_KEY));
+        let styles = self.with_items(styles, &STYLE_SAMPLE_ITEMS)?.build()?;
+        let [basics, extended, math] = SAMPLE_ITEMS.map(|item| self.command_item(item));
+        SubmenuBuilder::new(self.app, self.labels.label(SAMPLES_TITLE_KEY))
+            .item(&basics?)
+            .item(&extended?)
+            .item(&styles)
+            .item(&math?)
             .build()
     }
 
@@ -554,11 +687,8 @@ impl MainMenuBuilder<'_> {
         items.iter().map(|item| self.command_item(*item)).collect()
     }
 
-    fn toggle_item(
-        &mut self,
-        (id, label_key, shortcut): CommandItem,
-    ) -> tauri::Result<CheckMenuItem<Wry>> {
-        let item = CheckMenuItemBuilder::with_id(id, self.label_for(label_key, shortcut))
+    fn toggle_item(&mut self, item: CommandItem) -> tauri::Result<CheckMenuItem<Wry>> {
+        let item = CheckMenuItemBuilder::with_id(item.0, self.label_of(item))
             .checked(true)
             .build(self.app)?;
         self.view_items.push(item.clone());
@@ -580,23 +710,12 @@ impl MainMenuBuilder<'_> {
         submenu.build()
     }
 
-    fn command_item(&self, (id, label_key, shortcut): CommandItem) -> tauri::Result<MenuItem<Wry>> {
-        MenuItemBuilder::with_id(id, self.label_for(label_key, shortcut)).build(self.app)
+    fn command_item(&self, item: CommandItem) -> tauri::Result<MenuItem<Wry>> {
+        MenuItemBuilder::with_id(item.0, self.label_of(item)).build(self.app)
     }
 
-    fn rebindable_item(
-        &mut self,
-        (id, label_key, default): CommandItem,
-    ) -> tauri::Result<MenuItem<Wry>> {
-        let shortcut = shown_shortcut(id, default, &self.shortcut_texts);
-        let item = MenuItemBuilder::with_id(id, label_for(&self.labels, label_key, shortcut))
-            .build(self.app)?;
-        self.rebindable_items.push(item.clone());
-        Ok(item)
-    }
-
-    fn label_for(&self, label_key: &str, shortcut: Option<&str>) -> String {
-        label_for(&self.labels, label_key, shortcut)
+    fn label_of(&self, item: CommandItem) -> String {
+        item_label(&self.labels, item, &self.shortcut_texts)
     }
 }
 
@@ -626,34 +745,51 @@ mod tests {
     }
 
     #[test]
+    fn policy_on_leaves_open_web_address_out_of_the_file_menu() {
+        let ids = |items: Vec<CommandItem>| items.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+
+        assert!(ids(file_open_items(false)).contains(&OPEN_WEB_ADDRESS_ITEM_ID));
+        assert_eq!(
+            ids(file_open_items(true)),
+            [
+                "newDocument",
+                "openNewWindow",
+                "openDocuments",
+                "openFolder"
+            ]
+        );
+    }
+
+    #[test]
+    fn every_command_item_can_be_shown_in_another_language() {
+        for (_, label_key) in command_items() {
+            let translations = HashMap::from([(label_key.to_owned(), "Translated".to_owned())]);
+
+            let labels = MenuLabels::with_translations(translations);
+
+            assert_eq!(labels.label(label_key), "Translated", "{label_key}");
+        }
+    }
+
+    #[test]
     fn every_command_item_has_a_label_in_the_catalog() {
         let labels = MenuLabels::english();
-        let items = FILE_OPEN_ITEMS
-            .iter()
-            .chain(&FILE_SAVE_ITEMS)
-            .chain(&FILE_OTHER_ITEMS)
-            .chain(&FAVOURITES_FILE_ITEMS)
-            .chain(&EDIT_HISTORY_ITEMS)
-            .chain(&EDIT_SEARCH_ITEMS)
-            .chain(&[
-                PASTE_TABLE_ITEM,
-                COPY_AS_HTML_ITEM,
-                SETTINGS_ITEM,
-                TOGGLE_EDITING_ITEM,
-                COMMAND_PALETTE_ITEM,
-                FULL_SCREEN_ITEM,
-                CONTROL_WHEEL_ITEM,
-            ])
-            .chain(&EXPORT_ITEMS)
-            .chain(&NAVIGATION_ITEMS)
-            .chain(&ZOOM_ITEMS)
-            .chain(&TAB_SWITCH_ITEMS)
-            .chain(&TAB_ARRANGE_ITEMS)
-            .chain(&TAB_CLOSE_ITEMS)
-            .chain(&HELP_ITEMS);
-
-        for (_, label_key, _) in items {
+        for (_, label_key) in command_items() {
             assert!(labels.has(label_key), "{label_key}");
+        }
+    }
+
+    #[test]
+    fn each_sample_item_opens_the_sample_it_is_named_after() {
+        assert!(MenuLabels::english().has(SAMPLES_TITLE_KEY));
+        assert!(MenuLabels::english().has(STYLE_SAMPLES_TITLE_KEY));
+        for (id, label_key) in STYLE_SAMPLE_ITEMS {
+            let style = id.strip_prefix("openStyleSample.").unwrap();
+            assert_eq!(label_key, format!("menu.view.typography.{style}"));
+        }
+        for (id, label_key) in SAMPLE_ITEMS {
+            let sample = id.strip_prefix("openSample.").unwrap();
+            assert_eq!(label_key, format!("menu.help.samples.{sample}"));
         }
     }
 
@@ -673,62 +809,165 @@ mod tests {
         assert!(!are_valid_menu_labels(&too_many));
     }
 
+    fn texts_from_the_window() -> HashMap<String, String> {
+        serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/menu-shortcuts.json"
+        ))
+        .unwrap()
+    }
+
     #[test]
     fn the_view_menu_has_control_wheel_with_ctrl_shift_space() {
+        assert!(command_items().any(|item| item == CONTROL_WHEEL_ITEM));
         assert_eq!(
-            CONTROL_WHEEL_ITEM,
-            (
-                "toggleControlWheel",
-                "menu.view.controlWheel",
-                Some("Ctrl+Shift+Space")
-            )
+            texts_from_the_window()[CONTROL_WHEEL_ITEM.0],
+            "Ctrl+Shift+Space"
         );
-        assert!(REBINDABLE_ITEMS.contains(&CONTROL_WHEEL_ITEM));
+    }
+
+    fn shortcut_text(item_id: &str, text: &str) -> HashMap<String, String> {
+        HashMap::from([(item_id.to_owned(), text.to_owned())])
     }
 
     #[test]
-    fn rejects_unknown_item_ids_and_long_shortcut_texts() {
-        let changed = HashMap::from([("toggleControlWheel".to_owned(), "Ctrl+Shift+J".to_owned())]);
-        let unknown = HashMap::from([("saveDocument".to_owned(), "Ctrl+J".to_owned())]);
-        let overlong = HashMap::from([(
-            "toggleControlWheel".to_owned(),
-            "x".repeat(MAX_MENU_SHORTCUT_CHARACTERS + 1),
-        )]);
-
-        assert!(are_valid_menu_shortcuts(&changed));
-        assert!(!are_valid_menu_shortcuts(&unknown));
-        assert!(!are_valid_menu_shortcuts(&overlong));
+    fn accepts_keys_only_for_known_command_items() {
+        assert!(are_valid_menu_shortcuts(&shortcut_text(
+            "saveDocument",
+            "Ctrl+J"
+        )));
+        for unknown in ["", "saveEverything", "theme.dark", "openRecent.0"] {
+            assert!(
+                !are_valid_menu_shortcuts(&shortcut_text(unknown, "Ctrl+J")),
+                "{unknown}"
+            );
+        }
     }
 
     #[test]
-    fn shows_a_changed_or_removed_shortcut_and_otherwise_the_default() {
-        let changed = HashMap::from([("toggleControlWheel".to_owned(), "Ctrl+Shift+J".to_owned())]);
-        let removed = HashMap::from([("toggleControlWheel".to_owned(), String::new())]);
-        let default = Some("Ctrl+Shift+Space");
+    fn rejects_oversized_shortcut_texts_and_control_characters() {
+        let longest = "é".repeat(MAX_MENU_SHORTCUT_CHARACTERS);
+        let overlong = "x".repeat(MAX_MENU_SHORTCUT_CHARACTERS + 1);
 
-        assert_eq!(
-            shown_shortcut("toggleControlWheel", default, &changed),
-            Some("Ctrl+Shift+J")
-        );
-        assert_eq!(
-            shown_shortcut("toggleControlWheel", default, &removed),
-            None
-        );
-        assert_eq!(
-            shown_shortcut("toggleControlWheel", default, &HashMap::new()),
-            default
-        );
+        assert!(are_valid_menu_shortcuts(&shortcut_text("print", &longest)));
+        for refused in [overlong.as_str(), "Ctrl\tP", "Ctrl+P\n", "Ctrl+\0"] {
+            assert!(
+                !are_valid_menu_shortcuts(&shortcut_text("print", refused)),
+                "{refused:?}"
+            );
+        }
+        for spoiling in ['\u{202e}', '\u{200b}', '\u{2028}'] {
+            let texts = HashMap::from([("exit".to_owned(), format!("Alt{spoiling}F4"))]);
+            assert!(!are_valid_menu_shortcuts(&texts), "{spoiling:?}");
+        }
+    }
+
+    #[test]
+    fn shows_no_keys_before_the_window_sends_them_or_after_they_are_removed() {
+        let labels = MenuLabels::english();
+
+        for texts in [HashMap::new(), shortcut_text("print", "")] {
+            assert_eq!(
+                item_label(&labels, ("print", "menu.file.print"), &texts),
+                labels.label("menu.file.print")
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn every_menu_item_with_a_shortcut_shows_the_window_text_after_a_tab() {
+        let labels = MenuLabels::english();
+        let sent = texts_from_the_window();
+
+        assert!(are_valid_menu_shortcuts(&sent));
+        for (item_id, text) in &sent {
+            let item = command_items()
+                .find(|(id, _)| id == item_id)
+                .unwrap_or_else(|| panic!("{item_id} is not a menu item"));
+            assert_eq!(
+                item_label(&labels, item, &sent),
+                format!("{}\t{text}", labels.label(item.1))
+            );
+        }
     }
 
     #[test]
     fn every_menu_choice_has_a_label_in_the_catalog() {
         let labels = MenuLabels::english();
 
-        for choices in [THEME_CHOICES, READING_WIDTH_CHOICES, TYPOGRAPHY_CHOICES] {
+        for choices in [
+            THEME_CHOICES,
+            READING_WIDTH_CHOICES,
+            TYPOGRAPHY_CHOICES,
+            EDITING_MODE_CHOICES,
+        ] {
             for choice in choices.choices {
                 let key = format!("{}.{choice}", choices.title_key);
                 assert!(labels.has(&key), "{key}");
             }
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn relabels_every_item_the_window_sent_a_shortcut_for() {
+        let labels = MenuLabels::english();
+        let sent = texts_from_the_window();
+
+        for (item_id, text) in &sent {
+            let label_key = command_items().find(|(id, _)| id == item_id).unwrap().1;
+            assert_eq!(
+                relabeled_text(item_id, &labels, &sent),
+                Some(format!("{}\t{text}", labels.label(label_key))),
+                "{item_id}"
+            );
+        }
+    }
+
+    #[test]
+    fn relabels_an_item_without_a_shortcut_to_its_plain_label() {
+        let labels = MenuLabels::english();
+
+        assert_eq!(
+            relabeled_text("saveDocument", &labels, &shortcut_text("print", "Ctrl+P")),
+            Some(labels.label("menu.file.save"))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn doubles_an_ampersand_in_the_shortcut_text_of_an_item() {
+        let texts = shortcut_text("print", "Ctrl+Shift+&");
+
+        assert_eq!(
+            relabeled_text("print", &MenuLabels::english(), &texts),
+            Some("Print…\tCtrl+Shift+&&".to_owned())
+        );
+    }
+
+    #[test]
+    fn ignores_an_item_that_is_not_a_command() {
+        let texts = shortcut_text("openRecent.0", "Ctrl+9");
+
+        for unknown in ["openRecent.0", "invented", ""] {
+            assert_eq!(
+                relabeled_text(unknown, &MenuLabels::english(), &texts),
+                None,
+                "{unknown}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_later_shortcut_message_replaces_the_text_of_the_same_item_and_keeps_the_others() {
+        let mut known = HashMap::from([
+            ("print".to_owned(), "Ctrl+P".to_owned()),
+            ("exit".to_owned(), "Alt+F4".to_owned()),
+        ]);
+
+        merge_shortcuts(&mut known, shortcut_text("print", "Ctrl+Alt+P"));
+
+        assert_eq!(known["print"], "Ctrl+Alt+P");
+        assert_eq!(known["exit"], "Alt+F4");
     }
 }

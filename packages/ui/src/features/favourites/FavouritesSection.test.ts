@@ -36,6 +36,28 @@ describe('FavouritesSection', () => {
     expect(screen.getByRole('treeitem', { name: 'Guide.md' })).toBeTruthy();
   });
 
+  it('web favourite: shows the globe marker and its readable address', () => {
+    const webGuide = {
+      canonicalKey: 'https://docs.example.org/caf%C3%A9.md',
+      displayPath: 'https://docs.example.org/caf%C3%A9.md',
+      fileName: 'café.md',
+    };
+    render(FavouritesSection, {
+      favourites: FavouritesList.empty().add(webGuide, 'file').favourites(),
+      pathStatuses: new Map(),
+      translator: createTranslator(),
+      onOpen: vi.fn(),
+      onCommand: vi.fn(),
+      onListFolder: () => Promise.resolve(EMPTY_LISTING),
+      onOpenDocument: vi.fn(),
+    });
+
+    const entry = screen.getByRole('treeitem', { name: 'café.md (web document)' });
+
+    expect(entry.querySelector('[data-icon="web"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(entry.title).toBe('https://docs.example.org/café.md\nWeb document from docs.example.org');
+  });
+
   it('renames a favourite with F2, saving on Enter', async () => {
     const { onCommand } = renderFavourites();
     screen.getByRole('treeitem', { name: 'Guide.md' }).focus();

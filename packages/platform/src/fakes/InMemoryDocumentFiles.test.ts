@@ -79,4 +79,23 @@ describe('InMemoryDocumentFiles', () => {
 
     expect([...statuses.values()]).toEqual(['available', 'unreachable', 'missing']);
   });
+
+  it('lists the documents that exist under the path they were last written with', () => {
+    const files = new InMemoryDocumentFiles({ 'C:/Docs/README.md': '# One', 'C:/Docs/gone.md': 'x' });
+    files.write('c:/docs/Readme.md', '# Two');
+    files.delete('C:/Docs/gone.md');
+
+    expect(files.textsByPath()).toEqual({ 'c:/docs/Readme.md': '# Two' });
+  });
+
+  it('reports a folder as available once it was added, and as missing before', async () => {
+    const files = new InMemoryDocumentFiles();
+    const folder = InMemoryDocumentFiles.locationOf('C:/Docs');
+    const before = await files.checkPathStatuses([folder]);
+
+    files.addFolder('c:/DOCS');
+
+    const after = await files.checkPathStatuses([folder]);
+    expect([...before.values(), ...after.values()]).toEqual(['missing', 'available']);
+  });
 });

@@ -1,5 +1,6 @@
 import { DEFAULT_VIEW_SETTINGS, type ViewSettings } from '@mdx/core';
 import { createTranslator } from '@mdx/i18n';
+import { InMemoryRemoteDocuments } from '@mdx/platform';
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -21,6 +22,109 @@ function renderSettings(settings: ViewSettings = DEFAULT_VIEW_SETTINGS) {
 }
 
 describe('SettingsDialog', () => {
+  describe('Notes', () => {
+    it('path and actions have accessible names', async () => {
+      const onCommand = vi.fn();
+      render(SettingsDialog, {
+        settings: DEFAULT_VIEW_SETTINGS,
+        dataFolder: DATA_FOLDER,
+        notesFolder: 'C:\\Users\\Ana\\Documents\\MDX Notes',
+        translator: createTranslator(),
+        onCommand,
+        onClose: vi.fn(),
+      });
+
+      const section = screen.getByRole('region', { name: 'Notes' });
+      const open = within(section).getByRole('button', { name: 'Open in File Explorer' });
+      await userEvent.click(open);
+
+      expect(open.getAttribute('aria-describedby')).toContain('settings-notes-folder');
+      expect(section.textContent).toContain('C:\\Users\\Ana\\Documents\\MDX Notes');
+      expect(onCommand).toHaveBeenCalledWith({
+        kind: 'revealInFileManager',
+        path: 'C:\\Users\\Ana\\Documents\\MDX Notes',
+      });
+    });
+
+    it('Change Location is reached by keyboard after Open in File Explorer', async () => {
+      const onCommand = vi.fn();
+      render(SettingsDialog, {
+        settings: DEFAULT_VIEW_SETTINGS,
+        dataFolder: DATA_FOLDER,
+        notesFolder: 'C:\\Users\\Ana\\Documents\\MDX Notes',
+        translator: createTranslator(),
+        onCommand,
+        onClose: vi.fn(),
+      });
+      const section = screen.getByRole('region', { name: 'Notes' });
+      within(section).getByRole('button', { name: 'Open in File Explorer' }).focus();
+
+      await userEvent.tab();
+      await userEvent.keyboard('{Enter}');
+
+      expect(document.activeElement?.textContent.trim()).toBe('Change Location…');
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'changeNotesLocation' });
+    });
+
+    it('has no Notes section outside a Notes workspace', () => {
+      renderSettings();
+
+      expect(screen.queryByRole('region', { name: 'Notes' })).toBeNull();
+    });
+  });
+
+  describe('per-workspace scope', () => {
+    function renderWithWorkspace(overrides: Record<string, string>) {
+      const onCommand = vi.fn();
+      render(SettingsDialog, {
+        settings: DEFAULT_VIEW_SETTINGS,
+        dataFolder: DATA_FOLDER,
+        workspace: { name: 'Reading', overrides },
+        translator: createTranslator(),
+        onCommand,
+        onClose: vi.fn(),
+      });
+      return { onCommand };
+    }
+
+    it('offers a scope for theme, reading width and typography only', () => {
+      renderWithWorkspace({});
+
+      const scopes = screen.getAllByRole('combobox', { name: 'Applies to' });
+
+      expect(scopes).toHaveLength(3);
+      expect(screen.getAllByRole('option', { name: 'Only Reading' })).toHaveLength(3);
+    });
+
+    it('shows which settings the workspace overrides', () => {
+      renderWithWorkspace({ theme: 'dark' });
+
+      const [themeScope, ...others] = screen.getAllByRole('combobox', { name: 'Applies to' });
+
+      expect((themeScope as HTMLSelectElement).value).toBe('workspace');
+      expect(others.map((scope) => (scope as HTMLSelectElement).value)).toEqual(['app', 'app']);
+    });
+
+    it('choosing This workspace starts an override, and All workspaces clears it', async () => {
+      const { onCommand } = renderWithWorkspace({ theme: 'dark' });
+      const [themeScope] = screen.getAllByRole('combobox', { name: 'Applies to' });
+
+      await userEvent.selectOptions(themeScope as HTMLSelectElement, 'app');
+
+      expect(onCommand).toHaveBeenCalledWith({
+        kind: 'setWorkspaceOverride',
+        field: 'theme',
+        isOverridden: false,
+      });
+    });
+
+    it('offers no scope without workspaces', () => {
+      renderSettings();
+
+      expect(screen.queryByRole('combobox', { name: 'Applies to' })).toBeNull();
+    });
+  });
+
   it('opens with the search box focused', () => {
     renderSettings();
 
@@ -96,6 +200,16 @@ describe('SettingsDialog', () => {
     expect(onCommand).toHaveBeenCalledWith({ kind: 'confirmClearAllData' });
   });
 
+  it('says where the copies of web documents are kept', () => {
+    renderSettings();
+
+    const privacy = screen.getByRole('region', { name: 'Privacy' });
+
+    expect(privacy.textContent).toContain(
+      'Copies of the web documents you open are kept in %LOCALAPPDATA%\\getaxtools\\MDX\\Cache\\remote.',
+    );
+  });
+
   it('finds Clear All Data by searching', async () => {
     renderSettings();
 
@@ -103,6 +217,146 @@ describe('SettingsDialog', () => {
 
     expect(screen.getByRole('button', { name: 'Clear All Data…' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Appearance' })).toBeNull();
+  });
+
+  describe('offline copies of web documents', () => {
+    const HALF_A_MEGABYTE = 512 * 1024;
+
+    async function renderWithCopies(settings: ViewSettings = DEFAULT_VIEW_SETTINGS) {
+      const cache = new InMemoryRemoteDocuments();
+      for (const name of ['a', 'b']) {
+        const address = `https://example.org/${name}.md`;
+        cache.answers.set(address, {
+          outcome: 'fetched',
+          finalAddress: address,
+          text: 'a'.repeat(HALF_A_MEGABYTE),
+          encoding: 'utf-8',
+          hasByteOrderMark: false,
+          hasDecodingErrors: false,
+          lineEnding: 'lf',
+          fetchedAtMs: 0,
+        });
+        await cache.fetch({ requestId: name, address, openTabKeys: [] });
+      }
+      const onCommand = vi.fn();
+      render(SettingsDialog, {
+        settings,
+        dataFolder: DATA_FOLDER,
+        webDocumentCache: cache,
+        translator: createTranslator(),
+        onCommand,
+        onClose: vi.fn(),
+      });
+      return { cache, onCommand, privacy: within(screen.getByRole('region', { name: 'Privacy' })) };
+    }
+
+    it('shows how much room the offline copies take', async () => {
+      const { privacy } = await renderWithCopies();
+
+      expect(await privacy.findByText('Offline copies of web documents: 1 MB in 2 copies.')).toBeTruthy();
+    });
+
+    it('clear only offline copies: the button removes the copies and keeps every setting', async () => {
+      const { cache, onCommand, privacy } = await renderWithCopies();
+      await privacy.findByText(/in 2 copies/);
+
+      await userEvent.click(privacy.getByRole('button', { name: 'Clear Cached Web Documents' }));
+
+      expect(cache.copies.size).toBe(0);
+      expect(await privacy.findByText('Offline copies of web documents: 0 MB in 0 copies.')).toBeTruthy();
+      expect(privacy.getByRole('status').textContent).toContain('Removed 2 offline copies.');
+      expect(onCommand).not.toHaveBeenCalled();
+    });
+
+    it('says so when the offline copies could not be cleared', async () => {
+      const { cache, privacy } = await renderWithCopies();
+      cache.clearCache = () => Promise.reject(new Error('locked'));
+
+      await userEvent.click(privacy.getByRole('button', { name: 'Clear Cached Web Documents' }));
+
+      expect(await privacy.findByText('The offline copies could not be cleared. Try again.')).toBeTruthy();
+    });
+
+    it('shows the cache limit and sets a new one in whole megabytes', async () => {
+      const { onCommand, privacy } = await renderWithCopies({
+        ...DEFAULT_VIEW_SETTINGS,
+        webDocumentCacheLimitMegabytes: 250,
+      });
+      const limit = privacy.getByRole('spinbutton', { name: 'Offline copies limit (MB)' });
+
+      expect((limit as HTMLInputElement).value).toBe('250');
+      await userEvent.clear(limit);
+      await userEvent.type(limit, '20');
+      await userEvent.tab();
+
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'setWebDocumentCacheLimit', megabytes: 20 });
+    });
+
+    it('cache over its limit: shows the new size once the app has applied a lower limit', async () => {
+      const cache = new InMemoryRemoteDocuments();
+      cache.answers.set('https://example.org/a.md', {
+        outcome: 'fetched',
+        finalAddress: 'https://example.org/a.md',
+        text: 'a'.repeat(HALF_A_MEGABYTE),
+        encoding: 'utf-8',
+        hasByteOrderMark: false,
+        hasDecodingErrors: false,
+        lineEnding: 'lf',
+        fetchedAtMs: 0,
+      });
+      await cache.fetch({ requestId: 'a', address: 'https://example.org/a.md', openTabKeys: [] });
+      const limitListeners = new Set<() => void>();
+      render(SettingsDialog, {
+        settings: DEFAULT_VIEW_SETTINGS,
+        dataFolder: DATA_FOLDER,
+        webDocumentCache: {
+          cacheSize: () => cache.cacheSize(),
+          clearCache: () => cache.clearCache(),
+          onLimitApplied: (listener: () => void) => {
+            limitListeners.add(listener);
+            return () => limitListeners.delete(listener);
+          },
+        },
+        translator: createTranslator(),
+        onCommand: vi.fn(),
+        onClose: vi.fn(),
+      });
+      const privacy = within(screen.getByRole('region', { name: 'Privacy' }));
+      await privacy.findByText('Offline copies of web documents: 0.5 MB in 1 copy.');
+
+      cache.copies.clear();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(privacy.getByText('Offline copies of web documents: 0.5 MB in 1 copy.')).toBeTruthy();
+      for (const listener of limitListeners) listener();
+
+      expect(await privacy.findByText('Offline copies of web documents: 0 MB in 0 copies.')).toBeTruthy();
+    });
+
+    it('keeps the cache limit when given one outside 0 to 1000 megabytes', async () => {
+      const { onCommand, privacy } = await renderWithCopies();
+      const limit = privacy.getByRole('spinbutton', { name: 'Offline copies limit (MB)' });
+
+      await userEvent.clear(limit);
+      await userEvent.type(limit, '1001');
+      await userEvent.tab();
+
+      expect(onCommand).not.toHaveBeenCalled();
+      expect((limit as HTMLInputElement).value).toBe('100');
+    });
+
+    it('finds Clear Cached Web Documents by searching', async () => {
+      await renderWithCopies();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'cached');
+
+      expect(screen.getByRole('button', { name: 'Clear Cached Web Documents' })).toBeTruthy();
+    });
+
+    it('offers no offline copies where the app opens no web documents', () => {
+      renderSettings();
+
+      expect(screen.queryByRole('button', { name: 'Clear Cached Web Documents' })).toBeNull();
+    });
   });
 
   it('the Workspace kinds section lists the four settings and the kind choices', async () => {
@@ -128,11 +382,200 @@ describe('SettingsDialog', () => {
     );
   });
 
+  it('the zoom description follows the setting', () => {
+    renderSettings({ ...DEFAULT_VIEW_SETTINGS, ctrlWheelAction: 'zoom' });
+    const zoomDescription = () => globalThis.document.getElementById('setting-zoom-description')?.textContent;
+    expect(zoomDescription()).toContain('Ctrl with the mouse wheel');
+
+    const keyboard = within(screen.getByRole('region', { name: 'Keyboard' }));
+    const wheel = keyboard.getByRole<HTMLSelectElement>('combobox', { name: 'Ctrl with the mouse wheel' });
+
+    expect(wheel.value).toBe('zoom');
+  });
+
+  it('the zoom description leaves the wheel out while it moves between files', () => {
+    renderSettings();
+
+    expect(globalThis.document.getElementById('setting-zoom-description')?.textContent).not.toContain(
+      'wheel',
+    );
+  });
+
+  describe('Protected notes', () => {
+    const section = () => within(screen.getByRole('region', { name: 'Protected notes' }));
+    const minutesBox = () =>
+      section().getByRole<HTMLInputElement>('spinbutton', { name: 'Minutes without input before locking' });
+    const neverBox = () =>
+      section().getByRole<HTMLInputElement>('checkbox', { name: 'Never lock when idle' });
+
+    it('shows the idle lock time in a box that takes whole minutes from 1 to 120', () => {
+      renderSettings({ ...DEFAULT_VIEW_SETTINGS, protectedIdleLockMinutes: 25 });
+
+      expect(minutesBox().value).toBe('25');
+      expect([minutesBox().min, minutesBox().max, minutesBox().step]).toEqual(['1', '120', '1']);
+      expect(minutesBox().getAttribute('aria-describedby')).toBe('setting-protectedIdleLock-description');
+      expect(neverBox().checked).toBe(false);
+    });
+
+    it('sends a typed time once the box is left', async () => {
+      const { onCommand } = renderSettings();
+
+      await userEvent.clear(minutesBox());
+      await userEvent.type(minutesBox(), '25');
+      await userEvent.tab();
+
+      expect(onCommand).toHaveBeenCalledOnce();
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'setProtectedIdleLockMinutes', minutes: 25 });
+    });
+
+    it('puts back the time it has when a typed one is not 1 to 120 whole minutes', async () => {
+      const { onCommand } = renderSettings();
+      const shownAfter: string[] = [];
+
+      for (const typed of ['0', '121', '2.5', '']) {
+        await userEvent.clear(minutesBox());
+        if (typed) await userEvent.type(minutesBox(), typed);
+        await userEvent.tab();
+        shownAfter.push(minutesBox().value);
+      }
+
+      expect(onCommand).not.toHaveBeenCalled();
+      expect(shownAfter).toEqual(['10', '10', '10', '10']);
+    });
+
+    it('never turns idle locking off, reached by keyboard and turned on with Space', async () => {
+      const { onCommand } = renderSettings();
+      minutesBox().focus();
+
+      await userEvent.tab();
+      await userEvent.keyboard(' ');
+
+      expect(globalThis.document.activeElement).toBe(neverBox());
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'setProtectedIdleLockMinutes', minutes: 'never' });
+    });
+
+    it('while never is on the box is off, and turning never off brings back ten minutes', async () => {
+      const { onCommand } = renderSettings({ ...DEFAULT_VIEW_SETTINGS, protectedIdleLockMinutes: 'never' });
+
+      expect(minutesBox().disabled).toBe(true);
+      expect(minutesBox().value).toBe('10');
+      expect(neverBox().checked).toBe(true);
+      await userEvent.click(neverBox());
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'setProtectedIdleLockMinutes', minutes: 10 });
+    });
+
+    it('hiding protected notes from screen capture is on by default and turned off with its checkbox', async () => {
+      const { onCommand } = renderSettings();
+      const hiddenFromCapture = section().getByRole<HTMLInputElement>('checkbox', {
+        name: 'Hide protected notes from screen capture',
+      });
+
+      expect(hiddenFromCapture.checked).toBe(true);
+      await userEvent.click(hiddenFromCapture);
+
+      expect(hiddenFromCapture.getAttribute('aria-describedby')).toBe(
+        'setting-protectedHiddenFromCapture-description',
+      );
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'toggleProtectedContentHiddenFromCapture' });
+    });
+
+    it('what protection covers follows the protected notes settings, reached by keyboard and opened with Enter', async () => {
+      renderSettings();
+      section().getByRole('checkbox', { name: 'Hide protected notes from screen capture' }).focus();
+
+      await userEvent.tab();
+      await userEvent.keyboard('{Enter}');
+
+      const disclosure = section().getByRole('button', { name: 'What protection covers' });
+      expect(globalThis.document.activeElement).toBe(disclosure);
+      expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+      expect(section().getByRole('heading', { level: 4, name: 'What it covers' })).toBeTruthy();
+      expect(section().getByRole('heading', { level: 4, name: 'What Lock does' })).toBeTruthy();
+      expect(section().getByRole('heading', { level: 4, name: 'What it does not cover' })).toBeTruthy();
+    });
+
+    it('searching for words of the help shows it open in the Protected notes section', async () => {
+      renderSettings();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'crash dumps');
+
+      const disclosure = section().getByRole('button', { name: 'What protection covers' });
+      expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+      expect(
+        section().queryByRole('checkbox', { name: 'Hide protected notes from screen capture' }),
+      ).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Appearance' })).toBeNull();
+    });
+
+    it('a search that finds only the help shows the Protected notes section with the help alone', async () => {
+      renderSettings();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Credential Manager');
+
+      expect(
+        screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent.trim()),
+      ).toEqual(['Protected notes']);
+      expect(section().queryByRole('spinbutton')).toBeNull();
+      expect(section().queryByRole('checkbox')).toBeNull();
+      expect(
+        section().getByRole('button', { name: 'What protection covers' }).getAttribute('aria-expanded'),
+      ).toBe('true');
+    });
+
+    it('a search that finds neither its settings nor the help hides the Protected notes section', async () => {
+      renderSettings();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'zebra');
+
+      expect(screen.queryByRole('region', { name: 'Protected notes' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'What protection covers' })).toBeNull();
+    });
+
+    it('the help stays closed when the search finds only a protected notes setting', async () => {
+      renderSettings();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'idle');
+
+      expect(neverBox()).toBeTruthy();
+      expect(
+        section().getByRole('button', { name: 'What protection covers' }).getAttribute('aria-expanded'),
+      ).toBe('false');
+    });
+
+    it('the help stays closed while no search is typed', () => {
+      renderSettings();
+
+      const disclosure = section().getByRole('button', { name: 'What protection covers' });
+
+      expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+    });
+  });
+
   it('closes with Escape', async () => {
     const { onClose } = renderSettings();
 
     await userEvent.keyboard('{Escape}');
 
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('opens in the shared frame with only the header close, since every setting applies at once', async () => {
+    const { onClose } = renderSettings();
+    const close = screen.getByRole('button', { name: 'Close' });
+
+    await userEvent.click(close);
+
+    expect(close.title).toBe('Close (Esc)');
+    expect(close.closest('header')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('enter in the search box closes nothing', async () => {
+    const { onClose } = renderSettings();
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'theme{Enter}');
+
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

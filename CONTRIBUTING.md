@@ -28,7 +28,11 @@ Thanks for helping. This guide covers everything you need: setup, workflow, the 
 | ---------------------------------- | ------------------------------ |
 | Run the app                        | `just dev`                     |
 | All unit tests (TypeScript + Rust) | `just test`                    |
-| UI tests                           | `just test-ui`                 |
+| Interface UI tests, headless       | `just test-web`                |
+| UI tests in the desktop app        | `just test-ui`                 |
+| Time, memory and CPU budgets       | `just test-budgets`            |
+| Before each commit                 | `just check-task`              |
+| What a nightly run does            | `just check-nightly`           |
 | Tests for one feature              | `just test-feature favourites` |
 | Lint, format check, type check     | `just lint`                    |
 | Fix formatting                     | `just fmt`                     |
@@ -49,7 +53,7 @@ packages/ui/           design tokens, components and feature views
 tests/                 UI tests, visual tests, security tests and shared fixtures
 ```
 
-Start with the feature folder that matches your change: domain logic in `packages/core/src/<feature>/`, its view in `packages/ui/src/features/<feature>/`, its UI tests in `tests/e2e/desktop/<feature>/`.
+Start with the feature folder that matches your change: domain logic in `packages/core/src/<feature>/`, its view in `packages/ui/src/features/<feature>/`, its UI tests in `tests/e2e/web/specs/<feature>/`, or `tests/e2e/desktop/<feature>/` when they need the app.
 
 ## Workflow
 

@@ -1,19 +1,21 @@
 <script lang="ts">
   import type { KindSwitcher, WorkspaceKindsState } from '@mdx/core';
   import type { Translator } from '@mdx/i18n';
+  import LazyView from '../lazy-panels/LazyView.svelte';
   import type { ViewerCommand } from '../viewer/viewerCommands';
+  import { viewerPanels } from '../viewer/viewerPanels';
   import KindIcon from './KindIcon.svelte';
-  import KindSettingsPopup from './KindSettingsPopup.svelte';
-  import { GEAR_ICON, KIND_ICONS, kindNameOf } from './kindPresentation';
+  import { GEAR_ICON, KIND_ICONS, kindColourOf, kindNameOf } from './kindPresentation';
 
   interface Props {
     kinds: WorkspaceKindsState;
     kindSwitcher: KindSwitcher;
     translator: Translator;
     onCommand: (command: ViewerCommand) => void;
+    onLoadFailed?: (() => void) | undefined;
   }
 
-  const { kinds, kindSwitcher, translator, onCommand }: Props = $props();
+  const { kinds, kindSwitcher, translator, onCommand, onLoadFailed }: Props = $props();
 
   /** With one built kind there is nothing to switch to, so the bar stays out of the way. */
   const MIN_BUILT_KINDS = 2;
@@ -21,6 +23,7 @@
   let group: HTMLElement | undefined = $state();
   let gearButton: HTMLButtonElement | undefined = $state();
   let isKindSettingsOpen = $state(false);
+  let isPopupAwaitingCode = false;
 
   const builtKindCount = $derived(kinds.kinds().filter((kind) => kind.availability === 'built').length);
   const isShown = $derived(kindSwitcher !== 'wheel' && builtKindCount >= MIN_BUILT_KINDS);
@@ -34,6 +37,21 @@
     globalThis.addEventListener('pointerdown', closeOnPressOutside, true);
     return () => globalThis.removeEventListener('pointerdown', closeOnPressOutside, true);
   });
+
+  function toggleKindSettings() {
+    isPopupAwaitingCode = viewerPanels.kindSettings.loaded === undefined;
+    isKindSettingsOpen = !isKindSettingsOpen;
+  }
+
+  function mayPopupTakeFocus(): boolean {
+    const focused = globalThis.document.activeElement;
+    return !isPopupAwaitingCode || focused === gearButton || focused === globalThis.document.body;
+  }
+
+  function closeAfterFailedLoad() {
+    isKindSettingsOpen = false;
+    onLoadFailed?.();
+  }
 
   function closeKindSettings() {
     isKindSettingsOpen = false;
@@ -51,9 +69,11 @@
     {#each kinds.enabledKindIds() as kindId (kindId)}
       {@const name = kindNameOf(kindId, translator)}
       <button
+        class="kind"
         aria-label={name}
         title={name}
         aria-pressed={kindId === kinds.activeKindId()}
+        style:--kind-colour={kindColourOf(kindId)}
         onclick={() => onCommand({ kind: 'switchWorkspaceKind', kindId })}
       >
         <KindIcon paths={KIND_ICONS[kindId]} />
@@ -65,12 +85,23 @@
       title={gearLabel}
       aria-haspopup="dialog"
       aria-expanded={isKindSettingsOpen}
-      onclick={() => (isKindSettingsOpen = !isKindSettingsOpen)}
+      onclick={toggleKindSettings}
     >
       <KindIcon paths={GEAR_ICON} />
     </button>
     {#if isKindSettingsOpen}
-      <KindSettingsPopup {kinds} anchor="bar" {translator} {onCommand} onClose={closeKindSettings} />
+      <LazyView module={viewerPanels.kindSettings} shouldHoldKeys onFailed={closeAfterFailedLoad}>
+        {#snippet children(KindSettingsPopup)}
+          <KindSettingsPopup
+            {kinds}
+            anchor="bar"
+            {translator}
+            {onCommand}
+            onClose={closeKindSettings}
+            shouldTakeFocus={mayPopupTakeFocus}
+          />
+        {/snippet}
+      </LazyView>
     {/if}
   </div>
   <hr class="separator" />
@@ -83,6 +114,11 @@
     flex-direction: column;
     gap: var(--space-1);
     align-items: center;
+  }
+
+  /* The place that holds keys while the popup loads must not move the buttons. */
+  .kind-bar > :global([aria-busy='true']) {
+    position: absolute;
   }
 
   button {
@@ -102,9 +138,16 @@
     background: var(--color-surface-hover);
   }
 
+  .kind {
+    color: var(--kind-colour);
+  }
+
+  .kind:hover {
+    color: var(--kind-colour);
+  }
+
   button[aria-pressed='true'] {
-    color: var(--color-accent);
-    background: var(--color-surface-selected);
+    background: color-mix(in srgb, var(--kind-colour) 14%, transparent);
   }
 
   /* The pressed kind also gets a mark at its start edge, so it is not shown by colour alone. */
@@ -115,7 +158,7 @@
     inset-inline-start: -6px;
     width: 3px;
     border-radius: 2px;
-    background: var(--color-accent);
+    background: var(--kind-colour);
   }
 
   button:focus-visible {

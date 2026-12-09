@@ -31,6 +31,27 @@ describe('effectiveCommandShortcuts', () => {
     expect(commandForShortcut(CTRL_SHIFT_SPACE, 'windows', shortcuts)).toBeUndefined();
   });
 
+  it('a key saved before it became a default keeps opening what the user chose', () => {
+    const shortcuts = effectiveCommandShortcuts({ toggleControlWheel: ['ctrl', 'PageDown'] });
+    const ctrlPageDown = keys('PageDown', { ctrlKey: true });
+
+    expect(commandForShortcut(ctrlPageDown, 'windows', shortcuts)).toEqual({ kind: 'toggleControlWheel' });
+    expect(commandForShortcut(keys('Tab', { ctrlKey: true }), 'windows', shortcuts)).toEqual({
+      kind: 'nextTab',
+    });
+    expect(shortcuts.find(({ command }) => command.kind === 'nextTab')?.combinations).toEqual([
+      ['ctrl', 'Tab'],
+    ]);
+  });
+
+  it('a chosen symbol key is taken from a default that differs only by Shift', () => {
+    const shortcuts = effectiveCommandShortcuts({ toggleControlWheel: ['ctrl', 'shift', '/'] });
+    const ctrlSlash = keys('/', { ctrlKey: true });
+
+    expect(commandForShortcut(ctrlSlash, 'windows', shortcuts)).toEqual({ kind: 'toggleControlWheel' });
+    expect(shortcuts.find(({ command }) => command.kind === 'toggleEditingMode')?.combinations).toEqual([]);
+  });
+
   it('an empty override removes the shortcut', () => {
     const shortcuts = effectiveCommandShortcuts({ toggleControlWheel: [] });
 

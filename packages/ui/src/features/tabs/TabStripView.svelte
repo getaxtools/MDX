@@ -1,13 +1,17 @@
 <script lang="ts">
   import type { Tab } from '@mdx/core';
   import type { Translator } from '@mdx/i18n';
-  import { isUntitledLocation, type PathStatus } from '@mdx/platform';
+  import { isRemoteLocation, isUntitledLocation, type PathStatus } from '@mdx/platform';
   import ContextMenu from '../../components/ContextMenu.svelte';
   import { contextMenuPosition, isContextMenuKey } from '../../components/ContextMenuItem';
   import { logicalArrowKey } from '../../components/textDirection';
   import type { PathCommand } from '../file-paths/pathCommands';
+  import TreeItemIcon from '../folder-tree/TreeItemIcon.svelte';
+  import type { CopyWebAddressCommand } from '../remote-documents/webAddressCommands';
+  import { webDocumentTooltip } from '../remote-documents/webDocumentTooltip';
   import type { TabCommand } from './tabCommands';
   import { commandForTabMenuItem, tabContextMenuItems, type TabMenuItemId } from './tabContextMenu';
+  import SidebarToggleButton from '../view/SidebarToggleButton.svelte';
 
   interface Props {
     tabs: readonly Tab[];
@@ -16,7 +20,9 @@
     unsavedKeys?: ReadonlySet<string>;
     translator: Translator;
     onActivate: (canonicalKey: string) => void;
-    onCommand: (command: TabCommand | PathCommand) => void;
+    onCommand: (command: TabCommand | PathCommand | CopyWebAddressCommand) => void;
+    /** Given while the side bar is hidden: the strip then starts with Show side bar. */
+    onShowSidebar?: (() => void) | undefined;
   }
 
   const {
@@ -27,6 +33,7 @@
     translator,
     onActivate,
     onCommand,
+    onShowSidebar,
   }: Props = $props();
 
   function isMissing(tab: Tab): boolean {
@@ -38,6 +45,13 @@
     if (isMissing(tab)) return translator.translate('tabs.status.missing', { fileName });
     if (isUntitledLocation(tab.location)) return translator.translate('tabs.status.notSaved', { fileName });
     return fileName;
+  }
+
+  function tooltipOf(tab: Tab): string {
+    if (isMissing(tab))
+      return translator.translate('tabs.status.missing', { fileName: tab.location.displayPath });
+    if (isRemoteLocation(tab.location)) return webDocumentTooltip(tab.location, translator);
+    return tab.location.displayPath;
   }
 
   const PRIMARY_MOUSE_BUTTON = 0;
@@ -115,51 +129,58 @@
 
 <svelte:window onpointerup={finishDrag} />
 
-<div class="tab-strip" data-focus-region role="tablist" aria-label={translator.translate('tabs.label')}>
-  {#each tabs as tab, index (tab.location.canonicalKey)}
-    {@const isActive = tab.location.canonicalKey === activeKey}
-    <div
-      class="tab"
-      class:active={isActive}
-      class:pinned={tab.isPinned}
-      class:missing={isMissing(tab)}
-      role="presentation"
-      onpointerenter={() => markDropTarget(index)}
-    >
-      <button
-        bind:this={tabButtons[index]}
-        class="tab-label"
-        role="tab"
-        aria-selected={isActive}
-        tabindex={isActive ? 0 : -1}
-        title={isMissing(tab)
-          ? translator.translate('tabs.status.missing', { fileName: tab.location.displayPath })
-          : tab.location.displayPath}
-        onclick={() => onActivate(tab.location.canonicalKey)}
-        onkeydown={(event) => handleKeydown(event, index)}
-        onauxclick={(event) => handleAuxClick(event, tab.location.canonicalKey)}
-        oncontextmenu={(event) => openMenu(event, index)}
-        onpointerdown={(event) => startDrag(event, tab.location.canonicalKey)}
+<div class="tab-row" data-focus-region>
+  {#if onShowSidebar}
+    <SidebarToggleButton action="show" {translator} onToggle={() => onShowSidebar()} />
+  {/if}
+  <div class="tab-strip" role="tablist" aria-label={translator.translate('tabs.label')}>
+    {#each tabs as tab, index (tab.location.canonicalKey)}
+      {@const isActive = tab.location.canonicalKey === activeKey}
+      <div
+        class="tab"
+        class:active={isActive}
+        class:pinned={tab.isPinned}
+        class:missing={isMissing(tab)}
+        role="presentation"
+        onpointerenter={() => markDropTarget(index)}
       >
-        {#if tab.isPinned}<span class="pin" aria-hidden="true">📌</span>{/if}
-        {labelOf(tab)}
-        {#if unsavedKeys.has(tab.location.canonicalKey)}
-          <span class="unsaved-dot" aria-hidden="true">●</span>
-          <span class="visually-hidden">{translator.translate('tabs.status.unsavedHint')}</span>
-        {/if}
-      </button>
-      <!-- A tab list may only contain tabs, so keyboard and screen reader users close tabs with Ctrl+W instead. -->
-      <button
-        class="tab-close"
-        tabindex="-1"
-        aria-hidden="true"
-        title={translator.translate('tabs.closeTab', { fileName: tab.location.fileName })}
-        onclick={() => onCommand({ kind: 'closeTab', canonicalKey: tab.location.canonicalKey })}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
-      </button>
-    </div>
-  {/each}
+        <button
+          bind:this={tabButtons[index]}
+          class="tab-label"
+          role="tab"
+          aria-selected={isActive}
+          tabindex={isActive ? 0 : -1}
+          title={tooltipOf(tab)}
+          onclick={() => onActivate(tab.location.canonicalKey)}
+          onkeydown={(event) => handleKeydown(event, index)}
+          onauxclick={(event) => handleAuxClick(event, tab.location.canonicalKey)}
+          oncontextmenu={(event) => openMenu(event, index)}
+          onpointerdown={(event) => startDrag(event, tab.location.canonicalKey)}
+        >
+          {#if tab.isPinned}<span class="pin" aria-hidden="true">📌</span>{/if}
+          {#if isRemoteLocation(tab.location)}<span class="web-marker"><TreeItemIcon kind="web" /></span>{/if}
+          {labelOf(tab)}
+          {#if isRemoteLocation(tab.location)}
+            <span class="visually-hidden">{translator.translate('webDocument.marker')}</span>
+          {/if}
+          {#if unsavedKeys.has(tab.location.canonicalKey)}
+            <span class="unsaved-dot" aria-hidden="true">●</span>
+            <span class="visually-hidden">{translator.translate('tabs.status.unsavedHint')}</span>
+          {/if}
+        </button>
+        <!-- A tab list may only contain tabs, so keyboard and screen reader users close tabs with Ctrl+W instead. -->
+        <button
+          class="tab-close"
+          tabindex="-1"
+          aria-hidden="true"
+          title={translator.translate('tabs.closeTab', { fileName: tab.location.fileName })}
+          onclick={() => onCommand({ kind: 'closeTab', canonicalKey: tab.location.canonicalKey })}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+        </button>
+      </div>
+    {/each}
+  </div>
 </div>
 {#if menuRequest && menuTab}
   <ContextMenu
@@ -176,12 +197,18 @@
 {/if}
 
 <style>
-  .tab-strip {
+  .tab-row {
     display: flex;
     flex: none;
     min-height: 36px;
     background: var(--color-surface);
     box-shadow: inset 0 -1px 0 var(--color-border);
+  }
+
+  .tab-strip {
+    display: flex;
+    flex: 1;
+    min-width: 0;
     overflow-x: auto;
     scrollbar-width: thin;
   }
@@ -235,6 +262,12 @@
     font-size: 0.75em;
   }
 
+  .web-marker {
+    display: inline-flex;
+    vertical-align: middle;
+    margin-inline-end: var(--space-1);
+  }
+
   .tab-close {
     display: grid;
     place-items: center;
@@ -283,5 +316,28 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  @media (forced-colors: active) {
+    .tab.active {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      box-shadow: none;
+      color: HighlightText;
+    }
+
+    .tab.active :is(.tab-label, .tab-close, .unsaved-dot) {
+      color: inherit;
+    }
+
+    .tab.active .tab-close:hover {
+      background: HighlightText;
+      color: Highlight;
+    }
+
+    .tab.active button:focus-visible {
+      outline-color: HighlightText;
+    }
   }
 </style>

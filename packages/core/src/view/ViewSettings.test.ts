@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canZoomIn,
+  canZoomOut,
   DEFAULT_VIEW_SETTINGS,
+  isProtectedIdleLockMinutes,
+  isWebDocumentCacheLimitMegabytes,
   panelWidthOf,
   parseViewSettings,
   resetPanelWidth,
@@ -15,6 +19,7 @@ import {
   toggleExplorerSection,
   zoomIn,
   zoomOut,
+  ZOOM_LEVELS_PERCENT,
 } from './ViewSettings';
 
 const atZoom = (zoomPercent: number) => ({ ...DEFAULT_VIEW_SETTINGS, zoomPercent });
@@ -30,6 +35,7 @@ describe('view settings', () => {
       isSidebarVisible: true,
       sidebarView: 'explorer',
       isStatusBarVisible: true,
+      isToolbarVisible: true,
       isBreadcrumbsVisible: true,
       collapsedExplorerSections: [],
       explorerSectionHeights: {},
@@ -40,8 +46,19 @@ describe('view settings', () => {
       wheelDock: 'bottomInlineEnd',
       isWheelOpenedAtPointer: false,
       isWheelButtonInStatusBar: false,
+      editingMode: 'richText',
       isSlashMenuInRichText: true,
       isSlashMenuInSource: false,
+      isSpellCheckedInRichText: true,
+      isSpellCheckedInSource: false,
+      isNoteDeletionConfirmed: true,
+      isNoteLinkUpdateConfirmed: true,
+      isShowingHiddenCharacters: false,
+      automaticInjectionCheck: 'agentContext',
+      ctrlWheelAction: 'moveBetweenFiles',
+      protectedIdleLockMinutes: 10,
+      isProtectedContentHiddenFromCapture: true,
+      webDocumentCacheLimitMegabytes: 100,
     });
   });
 
@@ -61,6 +78,20 @@ describe('view settings', () => {
     expect(setZoom(DEFAULT_VIEW_SETTINGS, 177).zoomPercent).toBe(100);
   });
 
+  it('the stepper steps through the same levels as the shortcuts', () => {
+    const visited: number[] = [];
+    let settings = atZoom(ZOOM_LEVELS_PERCENT[0] ?? 0);
+    while (canZoomIn(settings.zoomPercent)) {
+      visited.push(settings.zoomPercent);
+      settings = zoomIn(settings);
+    }
+    visited.push(settings.zoomPercent);
+
+    expect(visited).toEqual(ZOOM_LEVELS_PERCENT);
+    expect(canZoomOut(ZOOM_LEVELS_PERCENT[0] ?? 0)).toBe(false);
+    expect(canZoomOut(100)).toBe(true);
+  });
+
   it('resets zoom to 100%', () => {
     expect(resetZoom(atZoom(250)).zoomPercent).toBe(100);
   });
@@ -75,6 +106,7 @@ describe('view settings', () => {
       isSidebarVisible: false,
       sidebarView: 'outline',
       isStatusBarVisible: false,
+      isToolbarVisible: false,
       isBreadcrumbsVisible: false,
       collapsedExplorerSections: ['favourites', 'recentFiles'],
       explorerSectionHeights: { favourites: 120, folders: 300 },
@@ -85,11 +117,146 @@ describe('view settings', () => {
       wheelDock: 'bottomInlineStart',
       isWheelOpenedAtPointer: true,
       isWheelButtonInStatusBar: true,
+      editingMode: 'richText',
       isSlashMenuInRichText: false,
       isSlashMenuInSource: true,
+      isSpellCheckedInRichText: false,
+      isSpellCheckedInSource: true,
+      isNoteDeletionConfirmed: false,
+      isNoteLinkUpdateConfirmed: false,
+      isShowingHiddenCharacters: true,
+      automaticInjectionCheck: 'off',
+      ctrlWheelAction: 'zoom',
+      protectedIdleLockMinutes: 45,
+      isProtectedContentHiddenFromCapture: false,
+      webDocumentCacheLimitMegabytes: 250,
     };
 
     expect(parseViewSettings(saved)).toEqual(saved);
+  });
+
+  describe('Check spelling', () => {
+    it('Source is off by default, Rich text on, also for settings saved before the setting', () => {
+      expect(DEFAULT_VIEW_SETTINGS.isSpellCheckedInSource).toBe(false);
+      expect(DEFAULT_VIEW_SETTINGS.isSpellCheckedInRichText).toBe(true);
+      expect(parseViewSettings({}).isSpellCheckedInSource).toBe(false);
+      expect(parseViewSettings({}).isSpellCheckedInRichText).toBe(true);
+    });
+  });
+
+  describe('Ctrl with the mouse wheel', () => {
+    it('the setting survives a restart', () => {
+      const saved: unknown = JSON.parse(
+        JSON.stringify({ ...DEFAULT_VIEW_SETTINGS, ctrlWheelAction: 'zoom' }),
+      );
+
+      expect(parseViewSettings(saved).ctrlWheelAction).toBe('zoom');
+    });
+
+    it('a missing or bad value falls back to moves between files', () => {
+      expect(parseViewSettings({ ctrlWheelAction: 'scroll' }).ctrlWheelAction).toBe('moveBetweenFiles');
+      expect(parseViewSettings({ ctrlWheelAction: 1 }).ctrlWheelAction).toBe('moveBetweenFiles');
+    });
+
+    it('an earlier state without the field still restores', () => {
+      const earlier = { theme: 'dark', zoomPercent: 125, isSidebarVisible: false };
+
+      expect(parseViewSettings(earlier)).toMatchObject({
+        theme: 'dark',
+        zoomPercent: 125,
+        isSidebarVisible: false,
+        ctrlWheelAction: 'moveBetweenFiles',
+      });
+    });
+  });
+
+  describe('protected notes idle lock', () => {
+    it('locks after ten minutes by default, also for settings saved before the setting', () => {
+      expect(DEFAULT_VIEW_SETTINGS.protectedIdleLockMinutes).toBe(10);
+      expect(parseViewSettings({ theme: 'dark' }).protectedIdleLockMinutes).toBe(10);
+    });
+
+    it('keeps whole minutes from 1 to 120 or never', () => {
+      const kept = [1, 2, 60, 119, 120, 'never'].map(
+        (protectedIdleLockMinutes) =>
+          parseViewSettings({ protectedIdleLockMinutes }).protectedIdleLockMinutes,
+      );
+
+      expect(kept).toEqual([1, 2, 60, 119, 120, 'never']);
+    });
+
+    it('a value outside 1 to 120 minutes falls back to ten minutes', () => {
+      const restored = [0, -5, 121, 1.5, Number.NaN, '10', null, true, 'Never'].map(
+        (protectedIdleLockMinutes) =>
+          parseViewSettings({ protectedIdleLockMinutes }).protectedIdleLockMinutes,
+      );
+
+      expect(restored).toEqual(Array.from({ length: 9 }, () => 10));
+    });
+
+    it('tells a time the app accepts from one it refuses', () => {
+      const accepted = [1, 120, 'never', 0, 121, 1.5, Number.NaN, '10', null].map(isProtectedIdleLockMinutes);
+
+      expect(accepted).toEqual([true, true, true, false, false, false, false, false, false]);
+    });
+
+    it('the setting survives a restart', () => {
+      const saved: unknown = JSON.parse(
+        JSON.stringify({ ...DEFAULT_VIEW_SETTINGS, protectedIdleLockMinutes: 'never' }),
+      );
+
+      expect(parseViewSettings(saved).protectedIdleLockMinutes).toBe('never');
+    });
+  });
+
+  describe('offline copies of web documents', () => {
+    it('keeps up to 100 MB by default, also for settings saved before the setting', () => {
+      expect(DEFAULT_VIEW_SETTINGS.webDocumentCacheLimitMegabytes).toBe(100);
+      expect(parseViewSettings({ theme: 'dark' }).webDocumentCacheLimitMegabytes).toBe(100);
+    });
+
+    it('keeps whole megabytes from 0 to 1000', () => {
+      const kept = [0, 1, 250, 1000].map(
+        (webDocumentCacheLimitMegabytes) =>
+          parseViewSettings({ webDocumentCacheLimitMegabytes }).webDocumentCacheLimitMegabytes,
+      );
+
+      expect(kept).toEqual([0, 1, 250, 1000]);
+    });
+
+    it('a value outside 0 to 1000 MB falls back to 100 MB', () => {
+      const restored = [-1, 1001, 2.5, Number.NaN, '100', null, true].map(
+        (webDocumentCacheLimitMegabytes) =>
+          parseViewSettings({ webDocumentCacheLimitMegabytes }).webDocumentCacheLimitMegabytes,
+      );
+
+      expect(restored).toEqual(Array.from({ length: 7 }, () => 100));
+    });
+
+    it('tells a limit the app accepts from one it refuses', () => {
+      const accepted = [0, 1000, -1, 1001, 2.5, '100'].map(isWebDocumentCacheLimitMegabytes);
+
+      expect(accepted).toEqual([true, true, false, false, false, false]);
+    });
+  });
+
+  describe('keeping protected content out of screen capture', () => {
+    it('only a saved false turns it off', () => {
+      const restored = [false, true, undefined, 'false', 0, null].map(
+        (isProtectedContentHiddenFromCapture) =>
+          parseViewSettings({ isProtectedContentHiddenFromCapture }).isProtectedContentHiddenFromCapture,
+      );
+
+      expect(restored).toEqual([false, true, true, true, true, true]);
+    });
+
+    it('the setting survives a restart', () => {
+      const saved: unknown = JSON.parse(
+        JSON.stringify({ ...DEFAULT_VIEW_SETTINGS, isProtectedContentHiddenFromCapture: false }),
+      );
+
+      expect(parseViewSettings(saved).isProtectedContentHiddenFromCapture).toBe(false);
+    });
   });
 
   it('restores every named theme', () => {
@@ -119,7 +286,7 @@ describe('view settings', () => {
         language: '<script>',
         isSidebarVisible: 'no',
       }),
-    ).toEqual(DEFAULT_VIEW_SETTINGS);
+    ).toEqual({ ...DEFAULT_VIEW_SETTINGS, editingMode: 'source' });
   });
 
   it('shows a side bar view, and hides the side bar when that view is shown again', () => {
@@ -250,5 +417,36 @@ describe('view settings', () => {
     expect(settings.wheelDock).toBe('bottomInlineEnd');
     expect(settings.isWheelOpenedAtPointer).toBe(false);
     expect(settings.isWheelButtonInStatusBar).toBe(false);
+  });
+
+  it('a saved state without the setting reads as Source', () => {
+    expect(parseViewSettings({ theme: 'dark' }).editingMode).toBe('source');
+    expect(parseViewSettings({ editingMode: 'richText' }).editingMode).toBe('richText');
+    expect(parseViewSettings({ editingMode: 'wysiwyg' }).editingMode).toBe('source');
+  });
+
+  it('a new installation starts in Rich text', () => {
+    expect(DEFAULT_VIEW_SETTINGS.editingMode).toBe('richText');
+    expect(parseViewSettings(undefined).editingMode).toBe('richText');
+  });
+
+  it('reads Show hidden characters, off unless it was turned on', () => {
+    expect(parseViewSettings({ isShowingHiddenCharacters: true }).isShowingHiddenCharacters).toBe(true);
+    expect(parseViewSettings({ isShowingHiddenCharacters: 'yes' }).isShowingHiddenCharacters).toBe(false);
+    expect(parseViewSettings({}).isShowingHiddenCharacters).toBe(false);
+  });
+
+  it('reads the automatic prompt injection check, falling back to agent files for unknown values', () => {
+    expect(parseViewSettings({ automaticInjectionCheck: 'allDocuments' }).automaticInjectionCheck).toBe(
+      'allDocuments',
+    );
+    expect(parseViewSettings({ automaticInjectionCheck: 'off' }).automaticInjectionCheck).toBe('off');
+    expect(parseViewSettings({ automaticInjectionCheck: 'always' }).automaticInjectionCheck).toBe(
+      'agentContext',
+    );
+  });
+
+  it('remembers the prompt injection panel as the side bar view', () => {
+    expect(parseViewSettings({ sidebarView: 'promptInjection' }).sidebarView).toBe('promptInjection');
   });
 });

@@ -3,6 +3,7 @@
   import type { Translator } from '@mdx/i18n';
   import type { DocumentLocation } from '@mdx/platform';
   import { scrollIntoViewWhen } from '../folder-tree/scrollIntoViewWhen';
+  import { checkWebAddress } from '../remote-documents/webAddressEntry';
   import type { ViewerCommand } from '../viewer/viewerCommands';
   import { highlightSegments } from './highlightSegments';
   import type { PaletteCommand } from './paletteCommands';
@@ -14,9 +15,18 @@
     onRunCommand: (command: ViewerCommand) => void;
     onOpenDocument: (documentPath: string) => void;
     onClose: () => void;
+    isWebTurnedOffByOrganization?: boolean;
   }
 
-  const { translator, commands, loadDocuments, onRunCommand, onOpenDocument, onClose }: Props = $props();
+  const {
+    translator,
+    commands,
+    loadDocuments,
+    onRunCommand,
+    onOpenDocument,
+    onClose,
+    isWebTurnedOffByOrganization = false,
+  }: Props = $props();
 
   interface PaletteResult {
     readonly id: string;
@@ -37,7 +47,9 @@
   const isCommandSearch = $derived(query.startsWith(COMMAND_PREFIX));
   const searchText = $derived((isCommandSearch ? query.slice(COMMAND_PREFIX.length) : query).trim());
   const results: readonly PaletteResult[] = $derived(
-    isCommandSearch ? commandResults(searchText) : documentResults(searchText),
+    isCommandSearch
+      ? commandResults(searchText)
+      : [...webAddressResults(searchText), ...documentResults(searchText)],
   );
   const emptyMessage = $derived.by(() => {
     if (isCommandSearch) return translator.translate('palette.noCommands');
@@ -70,6 +82,16 @@
         detail: item.displayPath,
         choose: () => onOpenDocument(item.displayPath),
       }));
+  }
+
+  function webAddressResults(text: string): PaletteResult[] {
+    const entry = checkWebAddress(text);
+    if (isWebTurnedOffByOrganization || !entry.isOpenable) return [];
+    const open = () => onRunCommand({ kind: 'openWebAddress', address: text });
+    const label = translator.translate('palette.openWebAddress');
+    return [
+      { id: 'open-web-address', label, matchedIndexes: [], detail: entry.fetchedAddress, choose: open },
+    ];
   }
 
   function choose(result: PaletteResult | undefined) {
@@ -244,6 +266,11 @@
     font-weight: 700;
   }
 
+  /* The accent on the selected tint falls below 4.5:1 in the dark, Nord and Solarized Dark themes; the bold weight still marks the match. */
+  li.active mark {
+    color: var(--color-text);
+  }
+
   .detail {
     flex: 1;
     min-width: 0;
@@ -271,6 +298,26 @@
     margin: 0;
     padding: var(--space-2) var(--space-3);
     color: var(--color-text-secondary);
+  }
+
+  @media (forced-colors: active) {
+    li.active {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    li.active mark,
+    li.active .detail {
+      color: HighlightText;
+    }
+
+    li.active kbd {
+      border-color: HighlightText;
+      background: Highlight;
+      box-shadow: none;
+      color: HighlightText;
+    }
   }
 
   @keyframes fade-in {

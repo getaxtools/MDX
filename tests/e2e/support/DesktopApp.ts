@@ -1,24 +1,43 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { remote } from 'webdriverio';
 import type { TestWorkspace } from './TestWorkspace';
+import {
+  PICKED_FOLDER_VARIABLES,
+  realAppFolders,
+  refusalToLaunch,
+  uiTestAppPath,
+  uiTestBuildFrom,
+  type UiTestBuild,
+} from './uiTestAppGuard';
 
-const UI_TEST_APP_NAME = process.platform === 'win32' ? 'mdx-ui-test.exe' : 'mdx-ui-test';
-const UI_TEST_APP_PATH = join(
-  import.meta.dirname,
-  ...['..', '..', '..', 'apps', 'desktop', 'src-tauri', 'target', 'debug', UI_TEST_APP_NAME],
-);
 const LOCALHOST = '127.0.0.1';
 const DRIVER_READY_TIMEOUT_MS = 30_000;
 const DRIVER_POLL_INTERVAL_MS = 100;
 const APP_EXIT_TIMEOUT_MS = 10_000;
+/**
+ * Each launch gets a WebView2 profile of its own here. WebView2 still holds its profile for a moment
+ * after the app exits, so the profiles live outside the test's folder, which is removed at once.
+ */
+const WEBVIEW_PROFILES_FOLDER = join(tmpdir(), 'mdx-ui-test-webview');
+/** Another run's profile is left alone, unless it is this old and so cannot be in use any more. */
+const ABANDONED_PROFILE_AGE_MS = 24 * 60 * 60 * 1000;
+let launchCount = 0;
 
 export interface LaunchOptions {
   readonly workspace: TestWorkspace;
+  /** The debug UI test app by default; `MDX_UI_TEST_BUILD=release` picks the release-like one. */
+  readonly build?: UiTestBuild;
   readonly documentFileNames?: readonly string[];
+  /** Command-line arguments after the document paths, such as a web address. */
+  readonly extraArguments?: readonly string[];
+  /** More environment variables for the app, such as the folders the UI test app answers its folder picker with. */
+  readonly environment?: Readonly<Record<string, string>>;
 }
 
 export class DesktopApp {
@@ -28,44 +47,83 @@ export class DesktopApp {
     private readonly driverPort: number,
   ) {}
 
-  static async launch({ workspace, documentFileNames = [] }: LaunchOptions): Promise<DesktopApp> {
+  static async launch({
+    workspace,
+    build = uiTestBuildFrom(process.env),
+    documentFileNames = [],
+    extraArguments = [],
+    environment = {},
+  }: LaunchOptions): Promise<DesktopApp> {
+    const appPath = uiTestAppPath(build);
     const driverPort = await findFreePort();
-    const appProcess = spawn(UI_TEST_APP_PATH, documentPaths(workspace, documentFileNames), {
-      env: {
-        ...process.env,
-        MDX_DATA_DIR: workspace.profileFolder,
-        TAURI_WEBDRIVER_PORT: String(driverPort),
-      },
+    launchCount += 1;
+    removeUnusedWebViewProfiles();
+    const env = {
+      // WebView2 lets go of its profile a little after the app exits, and an app started
+      // meanwhile on the same profile fails to start, so no two launches share one, unless the
+      // spec chose a profile itself.
+      WEBVIEW2_USER_DATA_FOLDER: join(
+        WEBVIEW_PROFILES_FOLDER,
+        `${String(process.pid)}-${String(launchCount)}`,
+      ),
+      ...process.env,
+      MDX_DATA_DIR: workspace.profileFolder,
+      MDX_DOCUMENTS_DIR: workspace.homeDocumentsFolder,
+      TAURI_WEBDRIVER_PORT: String(driverPort),
+      ...environment,
+    };
+    refuseUnsafeLaunch(appPath, env, environment);
+    const appProcess = spawn(appPath, [...documentPaths(workspace, documentFileNames), ...extraArguments], {
+      env,
       stdio: 'ignore',
       windowsHide: true,
     });
-    await waitForDriver(driverPort, appProcess);
-    const browser = await remote({
-      hostname: LOCALHOST,
-      port: driverPort,
-      logLevel: 'warn',
-      capabilities: { 'wdio:enforceWebDriverClassic': true },
-    });
-    return new DesktopApp(browser, appProcess, driverPort);
+    try {
+      await waitForDriver(driverPort, appProcess);
+      const browser = await remote({
+        hostname: LOCALHOST,
+        port: driverPort,
+        logLevel: 'warn',
+        capabilities: { 'wdio:enforceWebDriverClassic': true },
+      });
+      return new DesktopApp(browser, appProcess, driverPort);
+    } catch (error) {
+      // An app left running would take every later launch as a second instance of it.
+      appProcess.kill();
+      throw error;
+    }
   }
 
   /** Starts a second copy of the app, the way Explorer does, and waits for it to hand over and exit. */
-  static async launchSecondInstance({ workspace, documentFileNames = [] }: LaunchOptions): Promise<void> {
-    const secondInstance = spawn(UI_TEST_APP_PATH, documentPaths(workspace, documentFileNames), {
-      env: { ...process.env, MDX_DATA_DIR: workspace.profileFolder },
+  static async launchSecondInstance({
+    workspace,
+    build = uiTestBuildFrom(process.env),
+    documentFileNames = [],
+  }: LaunchOptions): Promise<void> {
+    const appPath = uiTestAppPath(build);
+    const env = {
+      ...process.env,
+      MDX_DATA_DIR: workspace.profileFolder,
+      MDX_DOCUMENTS_DIR: workspace.homeDocumentsFolder,
+    };
+    refuseUnsafeLaunch(appPath, env, {});
+    const secondInstance = spawn(appPath, documentPaths(workspace, documentFileNames), {
+      env,
       stdio: 'ignore',
       windowsHide: true,
     });
     await once(secondInstance, 'exit');
   }
 
-  async quit(): Promise<void> {
-    if (hasExited(this.appProcess)) return;
+  /** Closes the main window and waits for the app to exit: false if it had to be killed instead. */
+  async quit(): Promise<boolean> {
+    if (hasExited(this.appProcess)) return true;
     const exited = once(this.appProcess, 'exit');
     await this.closeMainWindow();
-    if (await exitsWithin(exited, APP_EXIT_TIMEOUT_MS)) return;
+    if (await exitsWithin(exited, APP_EXIT_TIMEOUT_MS)) return true;
     this.appProcess.kill();
     await exited;
+    return false;
   }
 
   /**
@@ -78,6 +136,34 @@ export class DesktopApp {
   }
 }
 
+function refuseUnsafeLaunch(
+  appPath: string,
+  env: NodeJS.ProcessEnv,
+  namedByTest: Readonly<Record<string, string>>,
+): void {
+  const refusal = refusalToLaunch({
+    appPath,
+    dataFolder: env.MDX_DATA_DIR,
+    documentsFolder: env.MDX_DOCUMENTS_DIR,
+    pickedFolders: pickedFoldersIn(env),
+    inheritedPickVariables: PICKED_FOLDER_VARIABLES.filter(
+      (variable) => env[variable] !== undefined && namedByTest[variable] === undefined,
+    ),
+    realFolders: realAppFolders(),
+  });
+  if (refusal !== undefined) throw new Error(`Refusing to start the app in a test: ${refusal}`);
+}
+
+function pickedFoldersIn(env: NodeJS.ProcessEnv): string[] {
+  const savedFile = env.MDX_UI_TEST_SAVED_FILE;
+  const picks = [
+    env.MDX_PICKED_FOLDER ?? '',
+    ...(env.MDX_UI_TEST_PICKED_FOLDERS ?? '').split(';'),
+    savedFile === undefined || savedFile === '' ? '' : dirname(savedFile),
+  ];
+  return picks.filter((folder) => folder !== '');
+}
+
 function hasExited(appProcess: ChildProcess): boolean {
   return appProcess.exitCode !== null || appProcess.signalCode !== null;
 }
@@ -88,6 +174,34 @@ async function exitsWithin(exited: Promise<unknown>, timeoutMs: number): Promise
   const hasExitedInTime = await Promise.race([exited.then(() => true), timedOut]);
   timeout.abort();
   return hasExitedInTime;
+}
+
+/**
+ * This run's profiles of earlier launches, and other runs' long abandoned ones; another run's
+ * recent profile may be in use by a run going on beside this one. A profile WebView2 still holds is
+ * left for a later launch to remove.
+ */
+function removeUnusedWebViewProfiles(): void {
+  let profiles: string[];
+  try {
+    profiles = readdirSync(WEBVIEW_PROFILES_FOLDER);
+  } catch {
+    return;
+  }
+  const ownPrefix = `${String(process.pid)}-`;
+  for (const profile of profiles) {
+    const folder = join(WEBVIEW_PROFILES_FOLDER, profile);
+    try {
+      if (!profile.startsWith(ownPrefix) && !isAbandoned(folder)) continue;
+      rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // Still in use by a WebView2 that has not let go of it yet.
+    }
+  }
+}
+
+function isAbandoned(folder: string): boolean {
+  return Date.now() - statSync(folder).mtimeMs > ABANDONED_PROFILE_AGE_MS;
 }
 
 function documentPaths(workspace: TestWorkspace, fileNames: readonly string[]): string[] {

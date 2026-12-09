@@ -68,4 +68,20 @@ describe('NavigationHistory', () => {
 
     expect(steps).toBe(MAX_NAVIGATION_ENTRIES - 1);
   });
+
+  it('drops a forgotten document and keeps the way back to the others', () => {
+    const [guide, bank, plan] = ['guide.md', 'bank.md', 'plan.md'].map((fileName) => ({
+      canonicalKey: fileName,
+      displayPath: fileName,
+      fileName,
+    }));
+    if (!guide || !bank || !plan) throw new Error('three locations expected');
+    const history = NavigationHistory.empty().visit(guide).visit(bank).visit(plan);
+
+    const forgotten = history.without('bank.md');
+
+    expect(forgotten.current()).toBe(plan);
+    expect(forgotten.back(() => true)?.location).toBe(guide);
+    expect(forgotten.without('bank.md')).toBe(forgotten);
+  });
 });

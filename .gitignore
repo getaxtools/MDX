@@ -12,6 +12,7 @@ apps/desktop/src-tauri/gen/
 *.pdb
 
 # Test, coverage and audit output
+apps/desktop/src-tauri/fuzz/artifacts/
 coverage/
 lcov.info
 playwright-report/
@@ -40,6 +41,7 @@ GEMINI.md
 .aider*
 .gemini/
 docs/
+!tests/fixtures/**/docs/
 *.plan.md
 
 # Editors and OS

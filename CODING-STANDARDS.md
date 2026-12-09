@@ -72,7 +72,8 @@ Feature-first. Everything for a feature is easy to find by its name:
 packages/core/src/favourites/          domain logic + unit tests
 packages/ui/src/features/favourites/   views + component tests
 apps/desktop/src-tauri/src/storage/    Rust persistence
-tests/e2e/desktop/favourites/          UI tests
+tests/e2e/web/specs/favourites/        UI tests of the interface
+tests/e2e/desktop/favourites/          UI tests that need the app
 ```
 
 | Rule                                                                                                                | Enforced by                                                   |
@@ -87,14 +88,25 @@ tests/e2e/desktop/favourites/          UI tests
 
 **Every feature ships with tests. A PR without tests isn't mergeable.**
 
-| Layer            | Tool                     | Location                                         |
-| ---------------- | ------------------------ | ------------------------------------------------ |
-| TypeScript unit  | Vitest                   | next to the code: `FavouritesList.test.ts`       |
-| Svelte component | Vitest + Testing Library | next to the component: `TabStripView.test.ts`    |
-| Rust unit        | cargo-nextest            | `#[cfg(test)] mod tests` in the same file        |
-| Rust integration | cargo-nextest            | `apps/desktop/src-tauri/tests/`                  |
-| UI (end-to-end)  | WebdriverIO              | `tests/e2e/desktop/<feature>/<behavior>.spec.ts` |
-| Fixtures         | -                        | `tests/fixtures/` (synthetic data only)          |
+| Layer            | Tool                     | Location                                                |
+| ---------------- | ------------------------ | ------------------------------------------------------- |
+| TypeScript unit  | Vitest                   | next to the code: `FavouritesList.test.ts`              |
+| Svelte component | Vitest + Testing Library | next to the component: `TabStripView.test.ts`           |
+| Rust unit        | cargo-nextest            | `#[cfg(test)] mod tests` in the same file               |
+| Rust integration | cargo-nextest            | `apps/desktop/src-tauri/tests/`                         |
+| UI (interface)   | Playwright, headless     | `tests/e2e/web/specs/<feature>/<behavior>.spec.ts`      |
+| UI (end-to-end)  | WebdriverIO              | `tests/e2e/desktop/<feature>/<behavior>.spec.ts`        |
+| UI (budgets)     | WebdriverIO              | `tests/e2e/desktop/<feature>/<behavior>.budget.spec.ts` |
+| Fixtures         | -                        | `tests/fixtures/` (synthetic data only)                 |
+
+A UI test runs headless on the in-memory back ends when only the interface decides its outcome. It runs
+in the desktop app when it needs files on disk, encryption, restarts, several windows, timing budgets or
+anything else the native side does.
+
+A spec that asserts a time, memory or processor budget is named `<behavior>.budget.spec.ts`. Budget specs run
+on their own, one file at a time (`just test-budgets`), because load on the machine decides their result; the
+checks of what the feature does stay in a normal spec, so a budget never hides a behavior test. A unit test
+fails when a spec that asserts a budget is not named that way.
 
 Rules:
 
@@ -117,7 +129,7 @@ Flaky tests are bugs: tag them `@flaky`, open an issue, and fix within a week. N
 | Every rendered document goes through the shared HTML sanitizer. No bypasses        | security tests in `tests/security/`, review |
 | Strict Content Security Policy: no `unsafe-eval`, no remote origins                | config test                                 |
 | Rust commands validate every argument; paths are canonicalized before use          | Rust tests, review                          |
-| No network calls (first release)                                                   | UI test with a network guard                |
+| Network calls only for a web document the user asked for, from one module          | lint boundary check, UI test network guard  |
 | No new dependency without a reason (size, license, maintenance)                    | review                                      |
 | Allowed licenses: MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, MPL-2.0, Unicode-3.0 | `cargo deny`, license check in `just audit` |
 | No known High/Critical advisories                                                  | `cargo deny`, `pnpm audit`, `osv-scanner`   |

@@ -13,6 +13,8 @@ export interface OpenedDocument {
   readonly hasDecodingErrors?: boolean;
   readonly lineEnding: LineEnding;
   readonly modifiedAtMs: number;
+  /** A bundled sample not saved yet, which can be had again, so closing it unedited asks nothing. */
+  readonly isSample?: boolean;
 }
 
 /** What Save As writes: a copy of an open document, or the text of a document not saved yet. */
@@ -41,4 +43,9 @@ export interface DocumentFilePort {
    */
   save(document: EditedDocumentSave): Promise<number>;
   checkPathStatuses(locations: readonly DocumentLocation[]): Promise<ReadonlyMap<string, PathStatus>>;
+  /**
+   * When a file the app may read was last changed, in milliseconds since 1970, without reading it;
+   * undefined when that is not known.
+   */
+  readModifiedTime(path: string): Promise<number | undefined>;
 }

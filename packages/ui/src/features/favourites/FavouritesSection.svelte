@@ -1,7 +1,7 @@
 <script lang="ts">
   import { displayNameOf, nextFavouriteGroupId, type Favourite, type FavouriteGroup } from '@mdx/core';
   import type { Translator } from '@mdx/i18n';
-  import type { FolderListing, PathStatus } from '@mdx/platform';
+  import { isRemoteLocation, type FolderListing, type PathStatus } from '@mdx/platform';
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import ContextMenu from '../../components/ContextMenu.svelte';
@@ -24,6 +24,7 @@
   import type { FolderTreeCommand } from '../folder-tree/folderTreeCommands';
   import type { ExplorerActionCommand } from '../explorer/explorerCommands';
   import ExplorerSectionHeader from '../explorer/ExplorerSectionHeader.svelte';
+  import { webDocumentTooltip } from '../remote-documents/webDocumentTooltip';
 
   interface Props {
     favourites: readonly Favourite[];
@@ -283,7 +284,9 @@
         tabindex="-1"
         aria-level={level}
         class:unavailable={(pathStatuses.get(favourite.location.canonicalKey) ?? 'available') !== 'available'}
-        title={favourite.location.displayPath}
+        title={isRemoteLocation(favourite.location)
+          ? webDocumentTooltip(favourite.location, translator)
+          : favourite.location.displayPath}
         aria-expanded={favourite.kind === 'folder'
           ? expandedFolderKeys.has(favourite.location.canonicalKey)
           : undefined}
@@ -297,9 +300,12 @@
           <TreeItemIcon kind={isExpanded ? 'openFolder' : 'folder'} />
         {:else}
           <span class="chevron-space" aria-hidden="true"></span>
-          <TreeItemIcon kind="document" />
+          <TreeItemIcon kind={isRemoteLocation(favourite.location) ? 'web' : 'document'} />
         {/if}
         <span class="name">{labelOf(favourite)}</span>
+        {#if isRemoteLocation(favourite.location)}
+          <span class="visually-hidden">{translator.translate('webDocument.marker')}</span>
+        {/if}
       </div>
       {#if expandedFolderKeys.has(favourite.location.canonicalKey)}
         <FolderContents
@@ -414,6 +420,7 @@
         groups,
         groupId: menuFavourite.groupId,
         isFolder: menuFavourite.kind === 'folder',
+        isWeb: isRemoteLocation(menuFavourite.location),
         isAvailable: (pathStatuses.get(menuFavourite.location.canonicalKey) ?? 'available') !== 'missing',
       },
       translator,
@@ -445,7 +452,7 @@
     margin-inline-end: var(--space-1);
     padding: 0 var(--space-2);
     border: 0;
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-xsmall);
     background: none;
     color: var(--color-text-secondary);
     font: inherit;
@@ -472,6 +479,15 @@
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .group-items {
