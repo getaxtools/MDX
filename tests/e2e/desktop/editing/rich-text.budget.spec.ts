@@ -146,8 +146,9 @@ describe('Rich text budgets', () => {
     else await mainWindow.openEditor();
     expect(await mainWindow.isEditorInRichText()).toBe(mode === 'richText');
     await delay(SETTLE_MS);
-    const browser = app?.browser;
-    if (!browser) throw new Error('The app is not running');
+    const running = app;
+    if (!running) throw new Error('The app is not running');
+    const { browser } = running;
     for (let collection = 0; collection < COLLECTIONS; collection += 1) {
       await browser.execute(() => (globalThis as { gc?: () => void }).gc?.());
       await delay(1000);
@@ -159,7 +160,7 @@ describe('Rich text budgets', () => {
     const memory = {
       heapMegabytes: heapBytes / BYTES_PER_MEGABYTE,
       elements,
-      privateWorkingSetMegabytes: privateWorkingSetMegabytes(),
+      privateWorkingSetMegabytes: privateWorkingSetMegabytes(running.toMeasure),
     };
     await app?.quit();
     app = undefined;

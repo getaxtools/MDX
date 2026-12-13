@@ -91,7 +91,7 @@ describe('Large documents in the preview, within budget', () => {
       elements: document.getElementsByTagName('*').length,
     }));
     return {
-      privateWorkingSetMegabytes: privateWorkingSetMegabytes(),
+      privateWorkingSetMegabytes: privateWorkingSetMegabytes(runningApp().toMeasure),
       heapMegabytes: heapBytes / BYTES_PER_MEGABYTE,
       elements,
     };

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { remote } from 'webdriverio';
+import type { AppToMeasure } from './appMemory';
 import type { TestWorkspace } from './TestWorkspace';
 import {
   PICKED_FOLDER_VARIABLES,
@@ -40,12 +41,34 @@ export interface LaunchOptions {
   readonly environment?: Readonly<Record<string, string>>;
 }
 
+/** What one launch produced, which the app needs to drive and to stop that very launch. */
+interface LaunchedApp {
+  readonly browser: WebdriverIO.Browser;
+  readonly appProcess: ChildProcess;
+  readonly driverPort: number;
+  /** The WebView2 data folder this launch was given, which tells its webview processes apart. */
+  readonly webviewDataFolder: string;
+}
+
 export class DesktopApp {
-  private constructor(
-    readonly browser: WebdriverIO.Browser,
-    private readonly appProcess: ChildProcess,
-    private readonly driverPort: number,
-  ) {}
+  readonly browser: WebdriverIO.Browser;
+  private readonly webviewDataFolder: string;
+  private readonly appProcess: ChildProcess;
+  private readonly driverPort: number;
+
+  private constructor(launched: LaunchedApp) {
+    this.browser = launched.browser;
+    this.webviewDataFolder = launched.webviewDataFolder;
+    this.appProcess = launched.appProcess;
+    this.driverPort = launched.driverPort;
+  }
+
+  /** What a memory measurement needs to take in this launch and leave out any other. */
+  get toMeasure(): AppToMeasure {
+    const processId = this.appProcess.pid;
+    if (processId === undefined) throw new Error('The app process has no process id to measure');
+    return { processId, webviewDataFolder: this.webviewDataFolder };
+  }
 
   static async launch({
     workspace,
@@ -86,7 +109,12 @@ export class DesktopApp {
         logLevel: 'warn',
         capabilities: { 'wdio:enforceWebDriverClassic': true },
       });
-      return new DesktopApp(browser, appProcess, driverPort);
+      return new DesktopApp({
+        browser,
+        appProcess,
+        driverPort,
+        webviewDataFolder: env.WEBVIEW2_USER_DATA_FOLDER,
+      });
     } catch (error) {
       // An app left running would take every later launch as a second instance of it.
       appProcess.kill();
