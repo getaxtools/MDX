@@ -4,7 +4,7 @@ Everything MDX - Markdown Explorer does today, and what's planned next.
 
 This page is the long version. The [README](README.md#features) has the short tour with screenshots, and the [CHANGELOG](CHANGELOG.md) records what landed in each release.
 
-MDX is pre-1.0 (currently 0.8.x), so anything under [Planned](#planned) may change shape, slip or be dropped. Anything under [Available now](#available-now) is built, tested and in the app.
+MDX is pre-1.0 (currently 0.8.x), so anything under [Planned](#planned) may change shape, slip or be dropped. Anything under [Available now](#available-now) is built and tested; some of it is newer than the latest release and ships in the next one.
 
 - [Available now](#available-now)
 - [Planned](#planned)
@@ -29,8 +29,11 @@ MDX is pre-1.0 (currently 0.8.x), so anything under [Planned](#planned) may chan
 | Source view               | The raw Markdown with line numbers, side by side or alone                                                                                  |
 | Live reload               | Edit a document in another editor and MDX re-renders it as soon as it's saved, keeping your scroll position                                |
 | Printing                  | Print or print to PDF with page-aware breaks                                                                                               |
-| Zoom                      | Per-document zoom that's remembered between sessions                                                                                       |
-| Reading width and theme   | Narrow, medium, wide or full width; light, dark or follow Windows                                                                          |
+| Zoom                      | Zoom in and out, remembered between sessions                                                                                               |
+| Reading width and theme   | Narrow, medium, wide or full width; GitHub, Book or Academic typography. A workspace can have its own                                      |
+| Themes                    | Follow Windows, light, dark, sepia, Solarized light and dark, Nord and high contrast                                                       |
+| Large documents           | Long documents are rendered in sections, so big files stay usable                                                                          |
+| Copy and export           | Copy as HTML, or export a standalone HTML or plain-text file                                                                               |
 
 ### Editing
 
@@ -40,14 +43,16 @@ MDX is pre-1.0 (currently 0.8.x), so anything under [Planned](#planned) may chan
 | Rich text mode            | Edit the formatted document directly, over the same file, with byte-exact saving so your file isn't rewritten behind your back |
 | Preview beside the editor | Scroll-synced preview as you type                                                                                              |
 | Formatting keys           | Bold, italic, inline code, links, headings, lists, quotes and horizontal rules                                                 |
+| Moving blocks             | Drag a block by its handle or use `Alt`+`Shift`+`Up`/`Down`; reorder, promote and demote whole sections from the outline       |
 | Slash menu                | Type `/` for tables, code blocks, callouts, images, equations and more                                                         |
+| Callouts and toggles      | Callouts look the same in rich text as in the preview and can fold; `<details>` blocks show as toggles                         |
 | Snippets                  | Reusable text with placeholders, expanded by prefix                                                                            |
 | Tables                    | Tab between cells, insert and delete rows and columns, and a grid picker in rich text mode                                     |
 | Paste Table               | Cells copied from Excel or a web page become a Markdown table                                                                  |
 | Equation editor           | Build math visually instead of writing LaTeX by hand                                                                           |
 | Formula paste             | Paste from Word or MathType and get LaTeX                                                                                      |
-| Spell check               | Per-language checking with your own dictionary                                                                                 |
-| Find and replace          | Within a document, with regular expressions                                                                                    |
+| Spell check               | Uses the spelling dictionaries installed in Windows, with Add to dictionary                                                    |
+| Find and replace          | In the editor, including regular expressions. The reading view has find with match case and whole word                         |
 | Go to line                | Jump straight to a line number                                                                                                 |
 | Hidden characters         | Reveal non-breaking spaces, zero-width characters and trailing whitespace                                                      |
 | Attachments               | Drag or paste a picture and it's saved beside the document in an assets folder, with a relative link                           |
@@ -55,21 +60,23 @@ MDX is pre-1.0 (currently 0.8.x), so anything under [Planned](#planned) may chan
 
 ### Files, tabs and navigation
 
-| Feature                 | What it does                                                                                                           |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Tabs                    | Open many documents at once, reorder them by dragging, reopen a closed tab, and get them all back after a restart      |
-| Multiple windows        | Work on separate sets of documents side by side                                                                        |
-| Sidebar                 | Folders, favourites and recent files in one panel                                                                      |
-| Favourites              | Star documents and folders for one-click access                                                                        |
-| Recent files            | Pinnable, clearable, and grouped by when you opened them                                                               |
-| Folder tree             | Browse a folder and its subfolders without leaving the app                                                             |
-| File Arc                | Hide the sidebar and switch documents with a half-dial that appears on `Ctrl`+scroll                                   |
-| Command palette         | `Ctrl`+`Shift`+`P` for every command, plus quick open by filename                                                      |
-| Find in folders         | Search the text of every Markdown file under a folder, with context lines                                              |
-| File associations       | MDX registers for `.md`, `.markdown`, `.mdown`, `.mkd` and `.mdx`                                                      |
-| Single instance         | Opening a file from Explorer adds a tab to the running window instead of starting a second copy                        |
-| Network and cloud paths | UNC paths, mapped drives and OneDrive folders, with a clear message when a location can't be reached instead of a hang |
-| Keyboard shortcuts      | A full, discoverable set; press `F1` for the list                                                                      |
+| Feature                       | What it does                                                                                                           |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Tabs                          | Open many documents at once, reorder them by dragging, reopen a closed tab, and get them all back after a restart      |
+| Multiple windows              | Work on separate sets of documents side by side                                                                        |
+| Sidebar                       | Folders, favourites and recent files in one panel                                                                      |
+| Favourites                    | Star documents and folders for one-click access                                                                        |
+| Recent files                  | Newest first, with pinning and clearing                                                                                |
+| Breadcrumbs, Back and Forward | See where a document lives and retrace your way through links                                                          |
+| Folder tree                   | Browse a folder and its subfolders without leaving the app                                                             |
+| File Arc                      | Hide the sidebar and switch documents with a half-dial that appears on `Ctrl`+scroll                                   |
+| Command palette               | `Ctrl`+`Shift`+`P` for every command, plus quick open by filename                                                      |
+| Find in folders               | Search the text of every Markdown file under a folder, with context lines                                              |
+| File associations             | MDX registers for `.md`, `.markdown`, `.mdown`, `.mkd` and `.mdx`                                                      |
+| Single instance               | Opening a file from Explorer adds a tab to the running window instead of starting a second copy                        |
+| Network and cloud paths       | UNC paths, mapped drives and OneDrive folders, with a clear message when a location can't be reached instead of a hang |
+| Keyboard shortcuts            | A full, discoverable set; press `F1` for the list                                                                      |
+| Taskbar Jump List             | Recent workspaces on the taskbar right-click menu                                                                      |
 
 ### Workspaces
 
@@ -84,14 +91,15 @@ MDX is pre-1.0 (currently 0.8.x), so anything under [Planned](#planned) may chan
 
 ### Notes
 
-| Feature                  | What it does                                                                                                     |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Plain files, your folder | Notes are ordinary `.md` files in a folder you choose, `Documents\MDX Notes` by default. No database, no lock-in |
-| Full-text search         | An index over every note, with results as you type                                                               |
-| Backlinks                | Every note that links to the one you're reading                                                                  |
-| Link-preserving moves    | Move or rename a note and the links to it are updated                                                            |
-| Import                   | Bring in a folder of existing Markdown, with a report of anything that couldn't be read                          |
-| Protected notes          | Notes you unlock to read, kept out of search and previews until then                                             |
+| Feature                  | What it does                                                                                                                                        |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plain files, your folder | Notes are ordinary `.md` files in a folder you choose, `Documents\MDX Notes` by default. No database, no lock-in                                    |
+| Full-text search         | An index over every note, with results as you type                                                                                                  |
+| Backlinks                | Every note that links to the one you're reading                                                                                                     |
+| Tags                     | Browse notes by a tag tree                                                                                                                          |
+| Link-preserving moves    | Move or rename a note and the links to it are updated                                                                                               |
+| Import                   | Bring in a folder of existing Markdown, with a report of anything that couldn't be read                                                             |
+| Protected notes          | Notes you unlock to read, kept out of search and previews until then. They lock again when Windows locks or sleeps, or after a period without input |
 
 ### Text and languages
 
@@ -143,32 +151,35 @@ Ordered roughly by when we expect to get to them. Nothing here has a date.
 
 ### Next
 
-| Feature                        | Why it's not done yet                                                                                                                                      |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Diagrams (Mermaid)             | The authoring path and the syntax highlighting are already in; the rendering step is the remaining work, and it has to run without weakening the sanitizer |
-| Code-signed installer          | Waiting on a certificate, so SmartScreen stops warning on first run                                                                                        |
-| winget package                 | Follows signing, so `winget install` works                                                                                                                 |
-| Direct PDF export              | Printing to PDF works today; a one-step export with proper page control doesn't                                                                            |
-| DOCX and HTML export           | Standalone HTML export exists. Word and a richer HTML export are the gap people ask about most                                                             |
-| Import from Word, EPUB and PDF | Turn documents you already have into Markdown                                                                                                              |
-| Large-document performance     | A 1 MB document currently takes several seconds to render in one pass. Rendering it in sections, as you scroll, is specified and measured but not built    |
-| Lower idle memory              | An empty window sits a little over our own budget. Being honest about it here because we measure it                                                        |
-| Windows Jump List              | Recent documents on the taskbar right-click menu                                                                                                           |
-| OneDrive placeholder progress  | Opening a file that isn't downloaded yet should show progress and let you cancel                                                                           |
+| Feature                                  | Why it's not done yet                                                                                                                    |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Diagrams (Mermaid)                       | The slash menu can already insert a `mermaid` block; drawing it is the remaining work, and it has to run without weakening the sanitizer |
+| Code-signed installer                    | Waiting on a certificate, so SmartScreen stops warning on first run                                                                      |
+| winget package                           | Follows signing, so `winget install` works                                                                                               |
+| Direct PDF export                        | Printing to PDF works today; a one-step export with proper page control doesn't                                                          |
+| DOCX export, richer HTML                 | Standalone HTML export exists. Word and a richer HTML export are the gap people ask about most                                           |
+| Import from Word, EPUB and PDF           | Turn documents you already have into Markdown                                                                                            |
+| Lower idle memory                        | An empty window sits a little over our own budget. Being honest about it here because we measure it                                      |
+| Windows Jump List                        | Recent workspaces are listed today; recent documents are not yet                                                                         |
+| OneDrive placeholder progress            | Opening a file that isn't downloaded yet should show progress and let you cancel                                                         |
+| Web images, after asking                 | Remote images are always blocked today. The plan is a per-document choice to load them, for web and local documents                      |
+| Prompt injection check for web documents | Running the automatic check on fetched copies as well                                                                                    |
+| Accessibility and input-method passes    | Full screen reader, high contrast and input-method verification before 1.0                                                               |
 
 ### After that
 
-| Feature                                     | Notes                                                                                                                                                |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Compare two documents                       | Side-by-side diff with word-level changes                                                                                                            |
-| Highlights, comments and notes on documents | Annotations stored separately, so your files stay untouched                                                                                          |
-| Semantic search in notes                    | Search by meaning, not just words. Opt-in, local, and it needs a model download, so it stays off until that's something we're comfortable asking for |
-| Git sync for a notes folder                 | Commit and pull on save, for people who already keep notes in a repository                                                                           |
-| More themes                                 | Beyond the current light, dark and follow-Windows                                                                                                    |
-| Templates                                   | New documents from a starting point                                                                                                                  |
-| macOS and Linux                             | The shell is cross-platform already; packaging, menus and signing per platform are the work                                                          |
-| Browser extension                           | Render `.md` URLs and local files in Chrome and Edge                                                                                                 |
-| Settings sync                               | Your settings on more than one PC                                                                                                                    |
+| Feature                                     | Notes                                                                                                                                                                        |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Compare two documents                       | Side-by-side diff with word-level changes                                                                                                                                    |
+| Editing cells inside a rendered table       | Type into the table itself in rich text mode                                                                                                                                 |
+| Azure DevOps Wiki Markdown                  | Show wiki pages as Azure DevOps does: `[[_TOC_]]` and `[[_TOSP_]]`, `:::` blocks, image sizes such as `=500x250`, and links between pages, including `.attachments` pictures |
+| Highlights, comments and notes on documents | Annotations stored separately, so your files stay untouched                                                                                                                  |
+| Semantic search in notes                    | Search by meaning, not just words. Opt-in, local, and it needs a model download, so it stays off until that's something we're comfortable asking for                         |
+| Git sync for a notes folder                 | Commit and pull on save, for people who already keep notes in a repository                                                                                                   |
+| Templates                                   | New documents from a starting point                                                                                                                                          |
+| macOS and Linux                             | The shell is cross-platform already; packaging, menus and signing per platform are the work                                                                                  |
+| Browser extension                           | Render `.md` URLs and local files in Chrome and Edge                                                                                                                         |
+| Settings sync                               | Your settings on more than one PC                                                                                                                                            |
 
 ## Not planned
 

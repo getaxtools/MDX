@@ -335,6 +335,11 @@
 
 <style>
   .header-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
     margin-inline-end: var(--space-1);
     padding: 0 var(--space-2);
     border: 0;
