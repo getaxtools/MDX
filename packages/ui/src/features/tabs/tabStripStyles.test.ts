@@ -11,6 +11,13 @@ function forcedColorsDeclarationsOf(selector: string): string {
   return new RegExp(`\\n {4}${escaped} \\{([^}]*)\\}`).exec(forcedColorsStyles)?.[1] ?? '';
 }
 
+// A selector may be styled by more than one rule, so a size is pinned against all of them together.
+function declarationsOf(selector: string): string {
+  const escaped = selector.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rules = TAB_STRIP_STYLES.matchAll(new RegExp(`(^|,)\\n? *${escaped} \\{([^}]*)\\}`, 'gm'));
+  return [...rules].map((rule) => rule[2]).join('');
+}
+
 describe('tab strip styles', () => {
   it('in a contrast theme the active tab is filled with the system highlight', () => {
     const activeTab = forcedColorsDeclarationsOf('.tab.active');
@@ -44,5 +51,15 @@ describe('tab strip styles', () => {
     expect(forcedColorsDeclarationsOf('.tab.active button:focus-visible')).toMatch(
       /outline-color: HighlightText;/,
     );
+  });
+
+  it('the close button is at least as large as the smallest target a pointer can be asked to hit', () => {
+    const closeButton = declarationsOf('.tab-close');
+
+    expect(closeButton).toMatch(/\n\s*width: 24px;/);
+    expect(closeButton).toMatch(/\n\s*height: 24px;/);
+    // A border or padding would be taken out of that box, leaving the target itself below the minimum.
+    expect(closeButton).toMatch(/\n\s*padding: 0;/);
+    expect(closeButton).toMatch(/\n\s*border: 0;/);
   });
 });

@@ -268,11 +268,12 @@
     margin-inline-end: var(--space-1);
   }
 
+  /* A target below 24px fails the minimum size for pointers unless its neighbours leave room. */
   .tab-close {
     display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     margin-inline-end: var(--space-2);
     padding: 0;
     border-radius: var(--radius-xsmall);
