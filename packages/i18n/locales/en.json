@@ -1738,7 +1738,7 @@
   "settings.protectedNotes.help.lock.now.term": "Lock.",
   "settings.protectedNotes.help.lock.now.text": "MDX saves your edits, closes every protected note in every MDX window, clears protected text you copied from the clipboard and forgets the key. Opening the notes again needs the password, the recovery key or this PC's remembered key.",
   "settings.protectedNotes.help.lock.byItself.term": "Locking by itself.",
-  "settings.protectedNotes.help.lock.byItself.text": "Protected notes also lock when there is no input in MDX for the time in “Minutes without input before locking”, unless you chose never, and when you lock Windows, when the PC goes to sleep and when you quit MDX. MDX always starts with them locked.",
+  "settings.protectedNotes.help.lock.byItself.text": "Protected notes also lock when there is no input in MDX for the time in “Minutes without input before locking”, unless you chose never, and when you lock Windows, when the PC goes to sleep, when Windows shuts down, restarts or signs you out, and when you quit MDX. MDX always starts with them locked.",
   "settings.protectedNotes.help.limits.heading": "What it does not cover",
   "settings.protectedNotes.help.limits.unlockedPc.term": "Your PC while notes are unlocked.",
   "settings.protectedNotes.help.limits.unlockedPc.text": "Anyone using your Windows account, an administrator of the PC, and any program running as you, malware included, can read what MDX shows and what you copy. A program that records your keys can also catch the password.",

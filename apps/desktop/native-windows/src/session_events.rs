@@ -16,8 +16,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DestroyWindow, DispatchMessageW,
     GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, MSG, PBT_APMRESUMEAUTOMATIC,
     PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PostThreadMessageW, RegisterClassW, SetWindowLongPtrW,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_POWERBROADCAST, WM_QUIT, WM_WTSSESSION_CHANGE, WNDCLASSW,
-    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_QUIT,
+    WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{PCWSTR, w};
 
@@ -41,12 +41,20 @@ pub enum ShellEvent {
     Suspending,
     /// The PC woke from sleep or hibernation; Windows may report this twice.
     Resumed,
+    /// Windows is ending the session to shut down, restart or sign the user out. It asks before it
+    /// does, so this arrives while the app can still save.
+    SessionEnding,
 }
 
 type EventCallback = Box<dyn Fn(ShellEvent) + Send>;
 
 /// The shell event a window message carries, if any.
 fn shell_event_of(message: u32, wparam: usize) -> Option<ShellEvent> {
+    // This message says which kind of ending it is in lParam, and leaves wparam unused; the app
+    // saves and locks the same way for all of them, so the message alone is the news.
+    if message == WM_QUERYENDSESSION {
+        return Some(ShellEvent::SessionEnding);
+    }
     let code = u32::try_from(wparam).ok()?;
     match (message, code) {
         (WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK) => Some(ShellEvent::SessionLocked),
@@ -59,8 +67,9 @@ fn shell_event_of(message: u32, wparam: usize) -> Option<ShellEvent> {
     }
 }
 
-/// Reports session lock and unlock, sleep and wake until it is dropped. A hidden window on a thread
-/// of its own receives them; dropping the watcher ends that thread and removes the window.
+/// Reports session lock and unlock, sleep and wake, and the session ending, until it is dropped.
+/// A hidden window on a thread of its own receives them; dropping the watcher ends that thread and
+/// removes the window.
 pub struct ShellEventWatcher {
     thread_id: u32,
     thread: Option<JoinHandle<()>>,
@@ -258,6 +267,9 @@ extern "system" fn window_procedure(
     lparam: LPARAM,
 ) -> LRESULT {
     if let Some(event) = shell_event_of(message, wparam.0) {
+        // Reporting runs here, before anything answers Windows, so a callback that saves holds up
+        // the suspend or the session ending until it is done. Both are then allowed: a suspend by
+        // the granted result below, a session ending by the default procedure.
         report(window, event);
         if message == WM_POWERBROADCAST {
             return GRANTED;
@@ -315,6 +327,30 @@ mod tests {
         );
         assert_eq!(shell_event_of(WM_WTSSESSION_CHANGE, 1), None);
         assert_eq!(shell_event_of(WM_QUIT, lock), None);
+    }
+
+    #[test]
+    fn windows_ending_the_session_is_read_whatever_its_flags_say() {
+        for wparam in [0, 1, usize::MAX] {
+            assert_eq!(
+                shell_event_of(WM_QUERYENDSESSION, wparam),
+                Some(ShellEvent::SessionEnding)
+            );
+        }
+    }
+
+    #[test]
+    fn the_session_ending_reaches_the_callback_before_windows_is_answered() {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let recorder = Arc::clone(&heard);
+        let watcher =
+            watch_shell_events(move |event| recorder.lock().unwrap().push(event)).unwrap();
+
+        watcher.send_for_test(WM_QUERYENDSESSION, 0);
+
+        // `send_for_test` waits for the window procedure, which reports before it answers Windows,
+        // so hearing the event by now is what gives a save its chance before the session ends.
+        assert_eq!(*heard.lock().unwrap(), vec![ShellEvent::SessionEnding]);
     }
 
     #[test]

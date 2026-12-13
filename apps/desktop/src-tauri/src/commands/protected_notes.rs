@@ -330,12 +330,15 @@ fn broadcast_from(app: &AppHandle, locked: &LockedSections) {
 /// could not save are lost and that window says so.
 pub async fn lock_every_section(app: &AppHandle, save_timeout: Duration) {
     let notes = Arc::clone(&app.state::<Arc<ProtectedNotes>>());
+    // Whether the windows saved in time changes nothing here: the locking must happen either way,
+    // or a window that never answers would keep the keys in memory. Hence the ignored answer.
     save_everywhere_before_lock(app, notes.unlocked_location_keys(), save_timeout).await;
     broadcast_from(app, &notes.lock_all());
 }
 
 /// Locks every section as the app quits, so their keys are wiped before the process ends. It saves
-/// nothing: a normal quit has closed every window, and a Windows shutdown asks none of them.
+/// nothing: a normal quit has closed every window, and a Windows shutdown never arrives here - it
+/// saves and locks while answering Windows, then the process ends without a quit.
 pub fn lock_every_section_on_quit(app: &AppHandle) {
     if let Some(notes) = app.try_state::<Arc<ProtectedNotes>>() {
         clear_clipboard_after_lock(app, &notes.lock_all().location_keys);
