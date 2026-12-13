@@ -446,6 +446,29 @@ mod tests {
         );
     }
 
+    /// The copy is written under a partial name and renamed into place, so no file under the
+    /// copy's own name is ever a half-written database.
+    #[test]
+    fn a_copy_appears_only_once_it_is_complete() {
+        let folder = tempfile::tempdir().unwrap();
+        let connection = first_step_database(folder.path());
+        let copy = copy_path(folder.path(), APP_VERSION, 1);
+        let partial = partial_path_for(&copy);
+
+        connection
+            .execute("VACUUM INTO ?1", [partial.to_str().unwrap()])
+            .unwrap();
+
+        assert!(partial.is_file());
+        assert!(!copy.exists());
+        assert_eq!(workspace_count(&partial), 1);
+
+        finish_copy(&partial, &copy).unwrap();
+
+        assert!(!partial.exists());
+        assert_eq!(workspace_count(&copy), 1);
+    }
+
     #[test]
     fn a_copy_that_cannot_be_written_stops_the_upgrade() {
         let folder = tempfile::tempdir().unwrap();
