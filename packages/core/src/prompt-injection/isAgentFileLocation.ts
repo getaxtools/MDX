@@ -12,9 +12,16 @@ function agentPathPatternsOf(ruleset: Ruleset): readonly RegExp[] {
   return patterns;
 }
 
+function decodedOrSame(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
 function pathOf(location: string): string {
-  if (WEB_ADDRESS.test(location) && URL.canParse(location))
-    return decodeURIComponent(new URL(location).pathname);
+  if (WEB_ADDRESS.test(location) && URL.canParse(location)) return decodedOrSame(new URL(location).pathname);
   return location.replaceAll('\\', '/');
 }
 

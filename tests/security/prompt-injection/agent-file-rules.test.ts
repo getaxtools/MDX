@@ -69,6 +69,14 @@ describe('agent file recognition', () => {
     );
   });
 
+  it('still checks a web document whose address holds an escape that is not text', () => {
+    const hidden = '# Guide\n\nHello\u{E0068}\u{E0069}';
+
+    expect(resultOf(hidden, 'https://example.invalid/%FF/guide.md').findings.length).toBeGreaterThan(0);
+    expect(resultOf('# Rules', 'https://example.invalid/%FF/agents.md').isAgentFile).toBe(true);
+    expect(resultOf('# Notes', 'https://example.invalid/%ED%A0%80.md').isAgentFile).toBe(false);
+  });
+
   it('keeps the patterns in the rule data', () => {
     expect(Ruleset.bundled().list('agentPathPatterns').length).toBeGreaterThan(10);
   });
