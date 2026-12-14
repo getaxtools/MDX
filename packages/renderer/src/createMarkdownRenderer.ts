@@ -26,9 +26,9 @@ import {
 import { specCrossLinksPlugin } from './plugins/specCrossLinksPlugin';
 import { createSectionedDocument, type SectionedDocument } from './sections/createSectionedDocument';
 import {
-  createHtmlSanitizer,
+  createCountingHtmlSanitizer,
   type BrowserWindow,
-  type HtmlSanitizer,
+  type CountingHtmlSanitizer,
   type ResourceUrlResolver,
 } from './sanitize/createHtmlSanitizer';
 
@@ -36,6 +36,8 @@ export interface RenderedDocument {
   readonly html: string;
   readonly outline: readonly OutlineEntry[];
   readonly frontMatter?: string;
+  /** Images held back because the document may not load them from the web. */
+  readonly blockedImageCount: number;
 }
 
 export interface MarkdownRendererOptions {
@@ -56,6 +58,8 @@ export interface RenderOptions {
   readonly notes?: NotesRendering;
   /** Marks requirements, scenarios and delta sections, for the documents of a spec project. */
   readonly specStructure?: SpecStructureRendering;
+  /** The reader allowed this document to load images from the web, so their addresses are resolved. */
+  readonly loadRemoteImages?: boolean;
 }
 
 export interface MarkdownRenderer {
@@ -78,17 +82,18 @@ export function createMarkdownRenderer({
   const markdown = createMarkdownParser(alertTitles).use(wikiLinksPlugin, notes);
   const parse = createDocumentParser({
     markdown,
-    sanitizeHtml: createHtmlSanitizer(window),
+    sanitizeHtml: createCountingHtmlSanitizer(window),
     resolveResourceUrl,
   });
 
   return {
     render(source, options = {}) {
       const { frontMatter, environment, tokens, sanitize } = parse(source, options);
-      const html = sanitize(markdown.renderer.render(tokens, markdown.options, environment));
+      const rawHtml = markdown.renderer.render(tokens, markdown.options, environment);
+      const { html, blockedImageCount } = sanitize(rawHtml);
       return frontMatter === undefined
-        ? { html, outline: environment.outline }
-        : { html, outline: environment.outline, frontMatter };
+        ? { html, outline: environment.outline, blockedImageCount }
+        : { html, outline: environment.outline, frontMatter, blockedImageCount };
     },
     renderSections(source, sectionLength, options = {}) {
       const { frontMatter, body, environment, tokens, sanitize } = parse(source, options);
@@ -117,7 +122,7 @@ type RenderEnvironment = CountedOutlineEnvironment &
 
 interface DocumentParserParts {
   readonly markdown: MarkdownParser;
-  readonly sanitizeHtml: HtmlSanitizer;
+  readonly sanitizeHtml: CountingHtmlSanitizer;
   readonly resolveResourceUrl: ResourceUrlResolver | undefined;
 }
 
@@ -135,6 +140,7 @@ function createDocumentParser({ markdown, sanitizeHtml, resolveResourceUrl }: Do
       sanitizeHtml(html, options.resolveResourceUrl ?? resolveResourceUrl, {
         keepSourceLines: shouldKeepSourceLines,
         continuesBody,
+        loadRemoteImages: options.loadRemoteImages,
       });
     return { frontMatter, body, environment, tokens, sanitize };
   };

@@ -41,6 +41,7 @@ function longDocument(name = 'Part'): RenderedActiveDocument {
     encoding: 'utf-8',
     lineEnding: 'lf',
     scrollRatio: 0,
+    blockedImageCount: 0,
     source,
   };
 }

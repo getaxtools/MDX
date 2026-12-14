@@ -22,6 +22,7 @@ function longDocument(name: string): RenderedActiveDocument {
     encoding: 'utf-8',
     lineEnding: 'lf',
     scrollRatio: 0,
+    blockedImageCount: 0,
     source,
   };
 }

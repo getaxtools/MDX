@@ -55,6 +55,8 @@
     /** The shown Notes workspace's protected section is unlocked, so a Lock button is shown. */
     isProtectedSectionUnlocked?: boolean;
     isWebTurnedOffByOrganization?: boolean;
+    /** Called when the reader asks for the images the document held back to be loaded. */
+    onLoadRemoteImages?: (() => void) | undefined;
     onLockProtectedNotes?: () => void;
     onWebDocumentCommand?: (command: WebDocumentStatusCommand) => void;
   }
@@ -82,6 +84,7 @@
     onShowInjectionCheck = () => undefined,
     isProtectedSectionUnlocked = false,
     isWebTurnedOffByOrganization = false,
+    onLoadRemoteImages,
     onLockProtectedNotes = () => undefined,
     onWebDocumentCommand = () => undefined,
   }: Props = $props();
@@ -108,6 +111,8 @@
   function chooseEncoding(itemId: EncodingMenuItemId) {
     onReopenWithEncoding(itemId === DETECT_ENCODING_ITEM ? undefined : itemId);
   }
+
+  const blockedImageCount = $derived(document?.blockedImageCount ?? 0);
 
   const modeKey = $derived.by(() => {
     if (isEditing) return 'statusBar.mode.editing';
@@ -172,7 +177,7 @@
       <span>{detail}</span>
     {/each}
     {#if isProtectedSectionUnlocked}
-      <span class="protected-status">
+      <span class="with-button">
         {translator.translate('protectedNotes.status.unlocked')}
         <button
           aria-label={translator.translate('protectedNotes.lock.command')}
@@ -180,6 +185,16 @@
         >
           {translator.translate('protectedNotes.lock.button')}
         </button>
+      </span>
+    {/if}
+    {#if blockedImageCount > 0}
+      <span class="with-button">
+        {translator.translate('statusBar.blockedImages', { count: blockedImageCount })}
+        {#if onLoadRemoteImages}
+          <button onclick={onLoadRemoteImages}>
+            {translator.translate('statusBar.loadRemoteImages')}
+          </button>
+        {/if}
       </span>
     {/if}
     {#if document && isWebDocument}
@@ -285,7 +300,7 @@
 {/if}
 
 <style>
-  .protected-status {
+  .with-button {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);

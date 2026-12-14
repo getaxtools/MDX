@@ -127,6 +127,32 @@ describe('renderSections', () => {
     expect(htmls[3]).toContain('with two paragraphs');
   });
 
+  it('counts every held-back image once the whole document is drawn', () => {
+    const source = '![a](https://example.com/a.png)\n\n![b](local.png)\n\n![c](https://example.com/c.png)';
+
+    const { sections, blockedImageCount } = renderer.renderSections(source, 1);
+    sections.forEach((section) => section.html());
+
+    expect(blockedImageCount()).toBe(2);
+  });
+
+  it('counts as many held-back images as it marks in the drawn sections', () => {
+    const source = '![a](https://example.com/a.png)\n\n![b](local.png)\n\n![c](https://example.com/c.png)';
+
+    const { sections, blockedImageCount } = renderer.renderSections(source, 1);
+    const drawn = sections.map((section) => section.html()).join('');
+
+    expect(blockedImageCount()).toBe(drawn.split('data-mdx-blocked-src').length - 1);
+  });
+
+  it('has not yet counted the images of sections it has not drawn', () => {
+    const source = '![a](https://example.com/a.png)\n\n![b](local.png)\n\n![c](https://example.com/c.png)';
+
+    const { blockedImageCount } = renderer.renderSections(source, 1);
+
+    expect(blockedImageCount()).toBeLessThan(2);
+  });
+
   it('keeps blocks inside raw HTML left open in the section that opens it', () => {
     const source = '<div class="box">\n\nInside the box.\n\n</div>\n\nAfter the box.';
 

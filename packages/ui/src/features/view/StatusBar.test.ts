@@ -17,6 +17,7 @@ const savedDocument: RenderedActiveDocument = {
   encoding: 'utf-8',
   lineEnding: 'crlf',
   scrollRatio: 0,
+  blockedImageCount: 0,
   source: '# Source',
 };
 
@@ -343,6 +344,37 @@ describe('StatusBar', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Lock Protected Notes' }));
 
     expect(onLockProtectedNotes).toHaveBeenCalledOnce();
+  });
+
+  it('says how many images held back a web document has, and offers to load them', async () => {
+    const onLoadRemoteImages = vi.fn();
+    render(StatusBar, {
+      document: { ...savedDocument, blockedImageCount: 2 },
+      zoomPercent: 100,
+      isSourceView: false,
+      translator: createTranslator(),
+      onResetZoom: vi.fn(),
+      onLoadRemoteImages,
+    });
+
+    expect(screen.getByRole('contentinfo').textContent).toContain('2 remote images held back');
+    await userEvent.click(screen.getByRole('button', { name: 'Load remote images' }));
+
+    expect(onLoadRemoteImages).toHaveBeenCalledOnce();
+  });
+
+  it('says how many images were held back even where nothing can load them yet', () => {
+    renderStatusBar({ ...savedDocument, blockedImageCount: 1 });
+
+    expect(screen.getByRole('contentinfo').textContent).toContain('1 remote image held back');
+    expect(screen.queryByRole('button', { name: 'Load remote images' })).toBeNull();
+  });
+
+  it('says nothing about images held back while the document has none', () => {
+    renderStatusBar(savedDocument);
+
+    expect(screen.queryByRole('button', { name: 'Load remote images' })).toBeNull();
+    expect(screen.getByRole('contentinfo').textContent).not.toContain('not loaded');
   });
 
   it('shows no Lock button while no protected section is unlocked', () => {

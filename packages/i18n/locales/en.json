@@ -867,6 +867,8 @@
   "webDocument.saveCopy": "Save a Copy",
   "webDocument.copySaved": "Saved a copy to {path}.",
   "webDocument.openCopy": "Open Copy",
+  "statusBar.blockedImages": "{count, plural, one {# remote image held back} other {# remote images held back}}",
+  "statusBar.loadRemoteImages": "Load remote images",
   "statusBar.webDocument.host": "From {host}",
   "statusBar.webDocument.readOnly": "Read-only",
   "statusBar.webDocument.fetchedAt": "Fetched {fetchedAt, date, medium} at {fetchedAt, time, short}",

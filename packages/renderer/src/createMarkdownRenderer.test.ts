@@ -34,6 +34,32 @@ describe('createMarkdownRenderer', () => {
       expect(image?.getAttribute('alt')).toBe('a $x');
     });
 
+    it('asks the resolver for a remote image once the document may load images', () => {
+      const { html } = renderer.render('![Tracker](https://example.com/pixel.png)', {
+        resolveResourceUrl: (source) => `image://web/${encodeURIComponent(source)}`,
+        loadRemoteImages: true,
+      });
+
+      expect(html).toContain('src="image://web/https%3A%2F%2Fexample.com%2Fpixel.png"');
+      expect(html).not.toContain('data-mdx-blocked-src');
+    });
+
+    it('counts the images it held back, raw html among them, and none it resolved', () => {
+      const { blockedImageCount } = renderer.render(
+        '![a](https://example.com/a.png)\n\n<img src="//example.com/b.png">\n\n![c](local.png)',
+      );
+
+      expect(blockedImageCount).toBe(2);
+    });
+
+    it('counts no held back image once the document may load images from the web', () => {
+      const { blockedImageCount } = renderer.render('![a](https://example.com/a.png)', {
+        loadRemoteImages: true,
+      });
+
+      expect(blockedImageCount).toBe(0);
+    });
+
     it('never loads remote images', () => {
       const { html } = renderer.render('![Tracker](https://example.com/pixel.png)');
 

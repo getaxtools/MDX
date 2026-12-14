@@ -1,4 +1,5 @@
 import type { MarkdownIt, Token } from 'markdown-it';
+import type { SanitizedHtml } from '../sanitize/createHtmlSanitizer';
 import type { OutlineEntry } from '../plugins/headingAnchorsPlugin';
 import { HEADING_ID_PREFIX } from '../plugins/headingAnchorsPlugin';
 import { lineStartsOf, sectionRanges, type TokenRange } from './sectionRanges';
@@ -34,6 +35,11 @@ export interface SectionedDocument {
   readonly sections: readonly RenderedSection[];
   readonly outline: readonly OutlineEntry[];
   readonly frontMatter?: string;
+  /**
+   * Images held back because the document may not load them from the web, in the sections drawn so
+   * far. Counting the rest would mean sanitizing the whole document, which is what sections avoid.
+   */
+  readonly blockedImageCount: () => number;
 }
 
 interface ParsedDocument {
@@ -47,7 +53,7 @@ export interface SectionedDocumentParts {
   readonly markdown: MarkdownIt;
   readonly parsed: ParsedDocument;
   readonly sectionLength: number;
-  readonly sanitize: (html: string, continuesBody: boolean) => string;
+  readonly sanitize: (html: string, continuesBody: boolean) => SanitizedHtml;
 }
 
 const FOOTNOTE_PREFIX = `${HEADING_ID_PREFIX}fn`;
@@ -63,7 +69,7 @@ export function createSectionedDocument(parts: SectionedDocumentParts): Sectione
   const firstLines = ranges.map(
     (range) => (firstLineOf(tokens, range) ?? lastLine - lineOffset) + lineOffset,
   );
-  const { htmlOf, contentKeys } = sectionHtmls(parts, ranges);
+  const { htmlOf, contentKeys, blockedImageCount } = sectionHtmls(parts, ranges);
   const sections = ranges.map((range, index): RenderedSection => {
     const sectionTokens = tokens.slice(range.start, range.end);
     return {
@@ -77,8 +83,8 @@ export function createSectionedDocument(parts: SectionedDocumentParts): Sectione
     };
   });
   return frontMatter === undefined
-    ? { sections, outline: environment.outline }
-    : { sections, outline: environment.outline, frontMatter };
+    ? { sections, outline: environment.outline, blockedImageCount }
+    : { sections, outline: environment.outline, frontMatter, blockedImageCount };
 }
 
 /**
@@ -89,7 +95,7 @@ export function createSectionedDocument(parts: SectionedDocumentParts): Sectione
 function sectionHtmls(
   { markdown, parsed: { tokens, environment }, sanitize }: SectionedDocumentParts,
   ranges: readonly TokenRange[],
-): { htmlOf: (index: number) => string; contentKeys: string[] } {
+): { htmlOf: (index: number) => string; contentKeys: string[]; blockedImageCount: () => number } {
   const renderedHtmls = ranges.map((range) =>
     markdown.renderer.render(tokens.slice(range.start, range.end), markdown.options, environment),
   );
@@ -99,16 +105,20 @@ function sectionHtmls(
   );
   const rawHtmls: (string | undefined)[] = renderedHtmls;
   const sanitizedHtmls = new Map<number, string>();
+  const blockedImageCounts = new Map<number, number>();
   const htmlOf = (index: number) => {
     let html = sanitizedHtmls.get(index);
     if (html === undefined) {
-      html = sanitize(rawHtmls[index] ?? '', index > firstBodySection);
+      const sanitized = sanitize(rawHtmls[index] ?? '', index > firstBodySection);
+      html = sanitized.html;
       sanitizedHtmls.set(index, html);
+      blockedImageCounts.set(index, sanitized.blockedImageCount);
       rawHtmls[index] = undefined;
     }
     return html;
   };
-  return { htmlOf, contentKeys };
+  const blockedImageCount = () => [...blockedImageCounts.values()].reduce((sum, c) => sum + c, 0);
+  return { htmlOf, contentKeys, blockedImageCount };
 }
 
 const SOURCE_LINE_MARKER = / data-mdx-source-line="\d+"/g;

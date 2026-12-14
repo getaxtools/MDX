@@ -311,6 +311,8 @@ export interface RenderedActiveDocument {
   readonly picturesVersion?: object;
   /** Present for a web document shown from a fetched or kept copy: when that copy was fetched. */
   readonly fetchedAtMs?: number;
+  /** Images the renderer held back because the document may not load them from the web. */
+  readonly blockedImageCount: number;
 }
 
 interface DocumentNotice {
@@ -2805,7 +2807,7 @@ export class ViewerController {
     shouldMarkSourceLines: boolean,
   ): RenderedActiveDocument {
     const isUntitled = isUntitledLocation(document.location);
-    const { html, sections, outline, frontMatter } = this.renderedContent(text, {
+    const { html, sections, outline, blockedImageCount, frontMatter } = this.renderedContent(text, {
       resolveResourceUrl: this.resourceResolverFor(document.location),
       includeSourceLines: shouldMarkSourceLines,
       ...this.notesRenderingFor(document.location),
@@ -2830,6 +2832,9 @@ export class ViewerController {
       ...this.propertiesEditabilityPart(document.location, text, frontMatter),
       ...this.picturesVersionPart(document.location),
       ...this.fetchTimePart(document.location),
+      get blockedImageCount() {
+        return blockedImageCount();
+      },
     };
   }
 
@@ -2848,13 +2853,23 @@ export class ViewerController {
   private renderedContent(text: string, options: RenderOptions) {
     const { renderer } = this.dependencies;
     if (text.length <= SECTIONED_PREVIEW_CHARACTERS) {
-      const { html, outline, frontMatter } = renderer.render(text, options);
-      return { html: () => html, sections: undefined, outline, frontMatter };
+      const { html, outline, frontMatter, blockedImageCount } = renderer.render(text, options);
+      return {
+        html: () => html,
+        sections: undefined,
+        outline,
+        frontMatter,
+        blockedImageCount: () => blockedImageCount,
+      };
     }
-    const { sections, outline, frontMatter } = renderer.renderSections(text, SECTION_CHARACTERS, options);
+    const { sections, outline, frontMatter, blockedImageCount } = renderer.renderSections(
+      text,
+      SECTION_CHARACTERS,
+      options,
+    );
     let wholeHtml: string | undefined;
     const html = () => (wholeHtml ??= sections.map((section) => section.html()).join(''));
-    return { html, sections, outline, frontMatter };
+    return { html, sections, outline, frontMatter, blockedImageCount };
   }
 
   private propertiesEditabilityPart(

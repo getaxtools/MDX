@@ -78,6 +78,7 @@ function documentOf(html: string | undefined, { canonicalKey, frontMatter }: Doc
     encoding: 'utf-8',
     lineEnding: 'lf' as const,
     scrollRatio: 0.5,
+    blockedImageCount: 0,
     source: '# Source',
   };
 }
@@ -299,6 +300,7 @@ describe('DocumentView', () => {
       encoding: 'utf-8',
       lineEnding: 'lf' as const,
       scrollRatio: 0,
+      blockedImageCount: 0,
       source: html,
     });
     const props = {

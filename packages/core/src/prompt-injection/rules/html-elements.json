@@ -13,7 +13,11 @@
     "annotation-xml",
     "foreignobject",
     "mi",
-    "mtext"
+    "mtext",
+    "svg",
+    "math",
+    "video",
+    "audio"
   ],
   "rawTextElements": [
     "script",

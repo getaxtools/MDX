@@ -1,6 +1,7 @@
 import createDOMPurify from 'dompurify';
 import { HEADING_ID_PREFIX } from '../plugins/headingAnchorsPlugin';
 import { SOURCE_LINE_ATTRIBUTE } from '../plugins/sourceLinesPlugin';
+import { REMOTE_URL } from './remoteUrl';
 
 export type ResourceUrlResolver = (relativeUrl: string) => string | undefined;
 
@@ -23,10 +24,16 @@ const FORBIDDEN_TAGS = [
   'meta',
   'dialog',
   'template',
+  'svg',
+  'math',
+  'video',
+  'audio',
+  'source',
+  'track',
+  'picture',
 ];
-const FORBIDDEN_ATTRIBUTES = ['style', 'target', 'srcset', 'formaction', 'ping'];
+const FORBIDDEN_ATTRIBUTES = ['style', 'target', 'srcset', 'formaction', 'ping', 'background'];
 const EXTERNAL_LINK = /^(https?:|mailto:)/i;
-const REMOTE_URL = /^(https?:)?\/\//i;
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const LINE_NUMBER = /^\d{1,9}$/;
 
@@ -49,6 +56,14 @@ export interface SanitizeOptions {
    * start stays where it is, as it would in the whole document, instead of moving to the head.
    */
   readonly continuesBody?: boolean;
+  /** The reader allowed this document to load images from the web, so their addresses are resolved. */
+  readonly loadRemoteImages?: boolean | undefined;
+}
+
+export interface SanitizedHtml {
+  readonly html: string;
+  /** How many images this HTML carried that came from the web and were held back. */
+  readonly blockedImageCount: number;
 }
 
 export type HtmlSanitizer = (
@@ -57,7 +72,22 @@ export type HtmlSanitizer = (
   options?: SanitizeOptions,
 ) => string;
 
+export type CountingHtmlSanitizer = (
+  html: string,
+  resolveResourceUrl?: ResourceUrlResolver,
+  options?: SanitizeOptions,
+) => SanitizedHtml;
+
 export function createHtmlSanitizer(window: BrowserWindow): HtmlSanitizer {
+  const sanitize = createCountingHtmlSanitizer(window);
+  return (html, resolveResourceUrl, options) => sanitize(html, resolveResourceUrl, options).html;
+}
+
+/**
+ * The same sanitizer, reporting what it held back. The count comes from the elements it decided
+ * about, so no reading of the text can disagree with what the reader is shown.
+ */
+export function createCountingHtmlSanitizer(window: BrowserWindow): CountingHtmlSanitizer {
   const purifier = createDOMPurify(window);
   // Some DOM implementations report support but let scripts through; fail closed instead of rendering unsafely.
   assertSanitizerWorks(purifier.sanitize(SELF_CHECK_HTML));
@@ -70,15 +100,15 @@ export function createHtmlSanitizer(window: BrowserWindow): HtmlSanitizer {
       RETURN_DOM_FRAGMENT: true,
       FORCE_BODY: options.continuesBody === true,
     }) as DocumentFragment | null;
-    if (!fragment) return '';
+    if (!fragment) return { html: '', blockedImageCount: 0 };
     keepOnlyLineNumbersAsSourceLines(fragment);
     keepOnlyPrefixedIds(fragment);
     keepOnlyDisabledCheckboxes(fragment);
     classifyLinks(fragment);
-    resolveImages(fragment, resolveResourceUrl);
+    const blockedImageCount = resolveImages(fragment, resolveResourceUrl, options.loadRemoteImages === true);
     const container = window.document.createElement('div');
     container.append(fragment);
-    return container.innerHTML;
+    return { html: container.innerHTML, blockedImageCount };
   };
 }
 
@@ -135,16 +165,21 @@ export function linkKindOf(href: string): LinkKind | undefined {
 function resolveImages(
   fragment: DocumentFragment,
   resolveResourceUrl: ResourceUrlResolver | undefined,
-): void {
+  loadRemoteImages: boolean,
+): number {
+  let blockedImageCount = 0;
   for (const image of fragment.querySelectorAll('img')) {
     const source = image.getAttribute('src');
     if (source === null || source.startsWith('data:image/')) continue;
     image.removeAttribute('src');
-    if (REMOTE_URL.test(source)) {
+    const isRemote = REMOTE_URL.test(source);
+    if (isRemote && !loadRemoteImages) {
       image.setAttribute('data-mdx-blocked-src', source);
+      blockedImageCount += 1;
       continue;
     }
-    const resolvedSource = HAS_SCHEME.test(source) ? undefined : resolveResourceUrl?.(source);
+    const resolvedSource = !isRemote && HAS_SCHEME.test(source) ? undefined : resolveResourceUrl?.(source);
     if (resolvedSource) image.setAttribute('src', resolvedSource);
   }
+  return blockedImageCount;
 }
