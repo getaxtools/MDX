@@ -902,6 +902,7 @@
   "errors.remote.tooLarge": "The document is too large to open from the web.",
   "errors.remote.webPage": "This address is a web page, not a Markdown file. Use the address of the raw file.",
   "errors.remote.notMarkdown": "This address is not a Markdown or text file.",
+  "errors.remote.notAnImage": "This address is not a picture MDX can show.",
   "errors.remote.unexpected": "The web document could not be opened.",
   "errors.remoteCache.invalidRequest": "MDX could not read the offline copy of this document.",
   "errors.remoteCache.notStored": "This document is not stored on this PC.",

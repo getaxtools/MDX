@@ -65,6 +65,8 @@ pub enum RemoteError {
     WebPage,
     #[error("the address is not a Markdown or text file")]
     NotMarkdown,
+    #[error("the address is not a picture the app can show")]
+    NotAnImage,
 }
 
 impl RemoteError {
@@ -131,6 +133,7 @@ impl From<ResponseRefusal> for RemoteError {
             ResponseRefusal::InvalidLength => Self::InvalidResponse,
             ResponseRefusal::WebPage => Self::WebPage,
             ResponseRefusal::NotMarkdown => Self::NotMarkdown,
+            ResponseRefusal::NotAnImage => Self::NotAnImage,
         }
     }
 }

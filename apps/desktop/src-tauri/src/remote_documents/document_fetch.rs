@@ -1,4 +1,6 @@
+use std::future::Future;
 use std::net::IpAddr;
+use std::pin::Pin;
 use std::time::Duration;
 
 use crate::documents::DecodedText;
@@ -11,7 +13,8 @@ use super::remote_fetcher::{
     ExchangeRequest, ExchangeResponse, RemoteFetcher, ResponseBody, ResponseHeaders, Validators,
 };
 use super::response_limits::{
-    MAX_DOCUMENT_BYTES, StreamCap, check_content_type, check_declared_length, decode_response_body,
+    MAX_DOCUMENT_BYTES, ResponseRefusal, StreamCap, check_content_type, check_declared_length,
+    decode_response_body,
 };
 
 /// Everything from the first lookup to the last byte, redirects included.
@@ -26,12 +29,15 @@ pub struct DocumentRequest {
     pub validators: Validators,
 }
 
+/// What a fetch gave back: something new to keep, or word that the stored copy is still current.
 #[derive(Debug, PartialEq, Eq)]
-pub enum FetchOutcome {
-    Fetched(FetchedDocument),
+pub enum Outcome<T> {
+    Fetched(T),
     /// The stored copy is current; the validators are the server's latest.
     NotModified(Validators),
 }
+
+pub type FetchOutcome = Outcome<FetchedDocument>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct FetchedDocument {
@@ -59,28 +65,63 @@ async fn fetch_document_within(
     request: &DocumentRequest,
     time_limit: Duration,
 ) -> Result<FetchOutcome, RemoteError> {
-    tokio::time::timeout(time_limit, follow_and_read(fetcher, policy, request))
+    let web = Web { fetcher, policy };
+    fetch_within(&web, request, time_limit, |exchange, response| {
+        Box::pin(read_document(exchange.address.clone(), response))
+    })
+    .await
+}
+
+/// Where requests go and which addresses they may reach: the pair every hop of a fetch needs.
+pub(super) struct Web<'a> {
+    pub fetcher: &'a dyn RemoteFetcher,
+    pub policy: &'a UrlPolicy,
+}
+
+/// Reads the response the server finally gave, once its status says there is a body to read.
+pub type ReadingResponse<T> = Pin<Box<dyn Future<Output = Result<T, RemoteError>> + Send>>;
+
+/// Everything both documents and images do: the address check, the lookup, at most five checked
+/// redirects, the status check and the whole-fetch time limit. `read` takes it from there.
+pub(super) async fn fetch_within<T, R>(
+    web: &Web<'_>,
+    request: &DocumentRequest,
+    time_limit: Duration,
+    read: R,
+) -> Result<Outcome<T>, RemoteError>
+where
+    R: FnOnce(&ExchangeRequest, ExchangeResponse) -> ReadingResponse<T>,
+{
+    tokio::time::timeout(time_limit, follow_and_read(web, request, read))
         .await
         .unwrap_or(Err(RemoteError::TimedOut))
 }
 
-async fn follow_and_read(
-    fetcher: &dyn RemoteFetcher,
-    policy: &UrlPolicy,
+async fn follow_and_read<T, R>(
+    web: &Web<'_>,
     request: &DocumentRequest,
-) -> Result<FetchOutcome, RemoteError> {
-    let first = policy.check_address(&request.address)?;
+    read: R,
+) -> Result<Outcome<T>, RemoteError>
+where
+    R: FnOnce(&ExchangeRequest, ExchangeResponse) -> ReadingResponse<T>,
+{
+    let Web { fetcher, policy } = *web;
+    let DocumentRequest {
+        address,
+        validators: stored,
+    } = request;
+    let first = policy.check_address(address)?;
     let answers = look_up(fetcher, &first).await?;
-    let (mut chain, mut targets) = RedirectChain::start(policy, &answers, &request.address)?;
+    let (mut chain, mut targets) = RedirectChain::start(policy, &answers, address)?;
     loop {
         let exchange = ExchangeRequest {
             address: chain.current().clone(),
             targets,
-            validators: validators_for_hop(chain.current(), &first, &request.validators),
+            validators: validators_for_hop(chain.current(), &first, stored),
         };
         let response = fetcher.exchange(&exchange).await?;
         if !is_redirect(response.status) {
-            return outcome_of(&exchange, response).await;
+            return outcome_of(&exchange, response, read).await;
         }
         let location = response
             .headers
@@ -120,17 +161,19 @@ fn is_redirect(status: u16) -> bool {
     matches!(status, 301 | 302 | 303 | 307 | 308)
 }
 
-async fn outcome_of(
+async fn outcome_of<T, R>(
     exchange: &ExchangeRequest,
     response: ExchangeResponse,
-) -> Result<FetchOutcome, RemoteError> {
+    read: R,
+) -> Result<Outcome<T>, RemoteError>
+where
+    R: FnOnce(&ExchangeRequest, ExchangeResponse) -> ReadingResponse<T>,
+{
     let sent = &exchange.validators;
     let has_sent_validators = sent.etag.is_some() || sent.last_modified.is_some();
     match response.status {
-        200 | 203 => read_document(&exchange.address, response)
-            .await
-            .map(FetchOutcome::Fetched),
-        304 if has_sent_validators => Ok(FetchOutcome::NotModified(Validators {
+        200 | 203 => read(exchange, response).await.map(Outcome::Fetched),
+        304 if has_sent_validators => Ok(Outcome::NotModified(Validators {
             etag: sendable(response.headers.etag).or_else(|| sent.etag.clone()),
             last_modified: sendable(response.headers.last_modified)
                 .or_else(|| sent.last_modified.clone()),
@@ -140,18 +183,17 @@ async fn outcome_of(
 }
 
 async fn read_document(
-    address: &CheckedAddress,
+    address: CheckedAddress,
     response: ExchangeResponse,
 ) -> Result<FetchedDocument, RemoteError> {
     let ExchangeResponse {
         headers, mut body, ..
     } = response;
-    if is_encoded(&headers) {
-        return Err(RemoteError::InvalidResponse);
-    }
-    let accepted = check_content_type(headers.content_type.as_deref(), &address.path_and_query)?;
+    let accepted = check_response_type(&headers, |content_type| {
+        check_content_type(content_type, &address.path_and_query)
+    })?;
     check_declared_length(headers.content_length.as_deref(), MAX_DOCUMENT_BYTES)?;
-    let bytes = read_capped_body(body.as_mut()).await?;
+    let bytes = read_capped_body(body.as_mut(), MAX_DOCUMENT_BYTES).await?;
     Ok(FetchedDocument {
         final_address: address.url(),
         decoded: decode_response_body(&bytes, accepted.charset),
@@ -163,6 +205,20 @@ async fn read_document(
     })
 }
 
+/// Refuses an encoded body, then asks the caller's own check what this kind of response may be.
+pub(super) fn check_response_type<T, C>(
+    headers: &ResponseHeaders,
+    check: C,
+) -> Result<T, RemoteError>
+where
+    C: FnOnce(Option<&str>) -> Result<T, ResponseRefusal>,
+{
+    if is_encoded(headers) {
+        return Err(RemoteError::InvalidResponse);
+    }
+    Ok(check(headers.content_type.as_deref())?)
+}
+
 /// No compression is asked for, so an encoded body would be shown as bytes it is not.
 fn is_encoded(headers: &ResponseHeaders) -> bool {
     headers
@@ -171,8 +227,11 @@ fn is_encoded(headers: &ResponseHeaders) -> bool {
         .is_some_and(|encoding| !encoding.trim().eq_ignore_ascii_case("identity"))
 }
 
-async fn read_capped_body(body: &mut dyn ResponseBody) -> Result<Vec<u8>, RemoteError> {
-    let mut cap = StreamCap::new(MAX_DOCUMENT_BYTES);
+pub(super) async fn read_capped_body(
+    body: &mut dyn ResponseBody,
+    limit: u64,
+) -> Result<Vec<u8>, RemoteError> {
+    let mut cap = StreamCap::new(limit);
     let mut bytes = Vec::new();
     while let Some(chunk) = body.next_chunk().await? {
         cap.accept_chunk(chunk.len())?;

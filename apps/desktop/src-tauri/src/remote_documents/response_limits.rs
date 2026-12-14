@@ -19,6 +19,15 @@ pub enum ResponseRefusal {
     WebPage,
     #[error("the address is not a Markdown or text file")]
     NotMarkdown,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the protocol serves web pictures once consent is asked for"
+        )
+    )]
+    #[error("the address is not a picture the app can show")]
+    NotAnImage,
 }
 
 /// Refuses at once when the server announces more than the limit; `Content-Encoding` is not read here.

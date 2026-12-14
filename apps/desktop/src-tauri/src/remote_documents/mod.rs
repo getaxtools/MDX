@@ -13,6 +13,14 @@ mod redirect_steps;
 mod remote_cache;
 mod remote_error;
 mod remote_fetcher;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the protocol serves web pictures once consent is asked for"
+    )
+)]
+mod remote_images;
 mod remote_requests;
 mod request_cancellation;
 mod response_limits;
