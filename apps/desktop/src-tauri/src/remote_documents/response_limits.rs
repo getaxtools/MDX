@@ -22,7 +22,10 @@ pub enum ResponseRefusal {
 }
 
 /// Refuses at once when the server announces more than the limit; `Content-Encoding` is not read here.
-pub fn check_declared_length(content_length: Option<&str>) -> Result<(), ResponseRefusal> {
+pub fn check_declared_length(
+    content_length: Option<&str>,
+    limit: u64,
+) -> Result<(), ResponseRefusal> {
     let Some(announced) = content_length else {
         return Ok(());
     };
@@ -31,26 +34,27 @@ pub fn check_declared_length(content_length: Option<&str>) -> Result<(), Respons
         return Err(ResponseRefusal::InvalidLength);
     }
     match digits.parse::<u64>() {
-        Ok(length) if length <= MAX_DOCUMENT_BYTES => Ok(()),
+        Ok(length) if length <= limit => Ok(()),
         _ => Err(ResponseRefusal::TooLarge),
     }
 }
 
 /// Counts the bytes of a body as they arrive and refuses the chunk that passes the limit.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct StreamCap {
     received: u64,
+    limit: u64,
 }
 
 impl StreamCap {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(limit: u64) -> Self {
+        Self { received: 0, limit }
     }
 
     pub fn accept_chunk(&mut self, chunk_length: usize) -> Result<(), ResponseRefusal> {
         let chunk = u64::try_from(chunk_length).unwrap_or(u64::MAX);
         self.received = self.received.saturating_add(chunk);
-        if self.received > MAX_DOCUMENT_BYTES {
+        if self.received > self.limit {
             return Err(ResponseRefusal::TooLarge);
         }
         Ok(())
@@ -135,7 +139,11 @@ mod tests {
             Some(" 100 "),
             Some("007"),
         ] {
-            assert_eq!(check_declared_length(header), Ok(()), "{header:?}");
+            assert_eq!(
+                check_declared_length(header, MAX_DOCUMENT_BYTES),
+                Ok(()),
+                "{header:?}"
+            );
         }
     }
 
@@ -148,7 +156,7 @@ mod tests {
             "99999999999999999999999",
         ] {
             assert_eq!(
-                check_declared_length(Some(header)),
+                check_declared_length(Some(header), MAX_DOCUMENT_BYTES),
                 Err(ResponseRefusal::TooLarge),
                 "{header}"
             );
@@ -161,7 +169,7 @@ mod tests {
             "", " ", "abc", "-1", "+5", "1.5", "1,2", "0x10", "1 2", "١٢",
         ] {
             assert_eq!(
-                check_declared_length(Some(header)),
+                check_declared_length(Some(header), MAX_DOCUMENT_BYTES),
                 Err(ResponseRefusal::InvalidLength),
                 "{header:?}"
             );
@@ -170,25 +178,28 @@ mod tests {
 
     #[test]
     fn accepts_a_body_of_exactly_20_mb_in_one_chunk() {
-        assert_eq!(StreamCap::new().accept_chunk(LIMIT), Ok(()));
+        assert_eq!(
+            StreamCap::new(MAX_DOCUMENT_BYTES).accept_chunk(LIMIT),
+            Ok(())
+        );
     }
 
     #[test]
     fn refuses_a_body_one_byte_over_20_mb_in_one_chunk() {
         assert_eq!(
-            StreamCap::new().accept_chunk(LIMIT + 1),
+            StreamCap::new(MAX_DOCUMENT_BYTES).accept_chunk(LIMIT + 1),
             Err(ResponseRefusal::TooLarge)
         );
     }
 
     #[test]
     fn accepts_chunks_that_add_up_to_exactly_20_mb_and_refuses_the_next_byte() {
-        let mut cap = StreamCap::new();
+        let mut cap = StreamCap::new(MAX_DOCUMENT_BYTES);
         for _ in 0..4 {
             assert_eq!(cap.accept_chunk(LIMIT / 4), Ok(()));
         }
         assert_eq!(cap.accept_chunk(1), Err(ResponseRefusal::TooLarge));
-        let mut cap = StreamCap::new();
+        let mut cap = StreamCap::new(MAX_DOCUMENT_BYTES);
         assert_eq!(cap.accept_chunk(LIMIT - 1), Ok(()));
         assert_eq!(cap.accept_chunk(1), Ok(()));
         assert_eq!(cap.accept_chunk(1), Err(ResponseRefusal::TooLarge));
@@ -196,15 +207,37 @@ mod tests {
 
     #[test]
     fn keeps_refusing_after_the_limit_was_passed() {
-        let mut cap = StreamCap::new();
+        let mut cap = StreamCap::new(MAX_DOCUMENT_BYTES);
         assert!(cap.accept_chunk(LIMIT + 1).is_err());
         assert_eq!(cap.accept_chunk(0), Err(ResponseRefusal::TooLarge));
         assert_eq!(cap.accept_chunk(1), Err(ResponseRefusal::TooLarge));
     }
 
     #[test]
+    fn refuses_an_announced_length_over_a_smaller_limit() {
+        let smaller = 10 * 1024 * 1024;
+        assert_eq!(check_declared_length(Some("10485760"), smaller), Ok(()));
+        assert_eq!(
+            check_declared_length(Some("10485761"), smaller),
+            Err(ResponseRefusal::TooLarge)
+        );
+        assert_eq!(
+            check_declared_length(Some("10485761"), MAX_DOCUMENT_BYTES),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn refuses_a_body_over_a_smaller_limit() {
+        let smaller = 10 * 1024 * 1024;
+        let mut cap = StreamCap::new(smaller);
+        assert_eq!(cap.accept_chunk(smaller as usize), Ok(()));
+        assert_eq!(cap.accept_chunk(1), Err(ResponseRefusal::TooLarge));
+    }
+
+    #[test]
     fn counts_empty_chunks_and_never_overflows() {
-        let mut cap = StreamCap::new();
+        let mut cap = StreamCap::new(MAX_DOCUMENT_BYTES);
         for _ in 0..1000 {
             assert_eq!(cap.accept_chunk(0), Ok(()));
         }

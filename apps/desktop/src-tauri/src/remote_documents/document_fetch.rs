@@ -11,7 +11,7 @@ use super::remote_fetcher::{
     ExchangeRequest, ExchangeResponse, RemoteFetcher, ResponseBody, ResponseHeaders, Validators,
 };
 use super::response_limits::{
-    StreamCap, check_content_type, check_declared_length, decode_response_body,
+    MAX_DOCUMENT_BYTES, StreamCap, check_content_type, check_declared_length, decode_response_body,
 };
 
 /// Everything from the first lookup to the last byte, redirects included.
@@ -150,7 +150,7 @@ async fn read_document(
         return Err(RemoteError::InvalidResponse);
     }
     let accepted = check_content_type(headers.content_type.as_deref(), &address.path_and_query)?;
-    check_declared_length(headers.content_length.as_deref())?;
+    check_declared_length(headers.content_length.as_deref(), MAX_DOCUMENT_BYTES)?;
     let bytes = read_capped_body(body.as_mut()).await?;
     Ok(FetchedDocument {
         final_address: address.url(),
@@ -172,7 +172,7 @@ fn is_encoded(headers: &ResponseHeaders) -> bool {
 }
 
 async fn read_capped_body(body: &mut dyn ResponseBody) -> Result<Vec<u8>, RemoteError> {
-    let mut cap = StreamCap::new();
+    let mut cap = StreamCap::new(MAX_DOCUMENT_BYTES);
     let mut bytes = Vec::new();
     while let Some(chunk) = body.next_chunk().await? {
         cap.accept_chunk(chunk.len())?;
