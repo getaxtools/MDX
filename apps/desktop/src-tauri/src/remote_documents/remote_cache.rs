@@ -7,6 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::Serialize;
 use thiserror::Error;
 
+use crate::attachments::ImageKind;
 use crate::documents::{DecodedText, decode_document_bytes_as, encoding_for_label};
 
 use super::cache_eviction::{CacheLimit, copies_to_remove};
@@ -16,6 +17,7 @@ use super::cache_index::{
 };
 use super::document_fetch::FetchedDocument;
 use super::remote_fetcher::Validators;
+use super::remote_images::MAX_REMOTE_IMAGE_BYTES;
 use super::response_limits::MAX_DOCUMENT_BYTES;
 use super::web_key::{is_canonical_web_key, is_web_address};
 
@@ -47,6 +49,17 @@ pub struct CopyToStore<'a> {
     pub document: &'a FetchedDocument,
     pub fetched_at_ms: u64,
     /// `RemoteCache::clear_count` before the fetch began, so a copy fetched across a clear is
+    /// never kept.
+    pub clear_count_at_fetch: u64,
+}
+
+/// A fetched picture to keep under its own address; the document that embeds it keeps its own copy.
+pub struct PictureToStore<'a> {
+    pub key: &'a str,
+    pub final_address: &'a str,
+    pub bytes: &'a [u8],
+    pub fetched_at_ms: u64,
+    /// `RemoteCache::clear_count` before the fetch began, so a picture fetched across a clear is
     /// never kept.
     pub clear_count_at_fetch: u64,
 }
@@ -129,7 +142,7 @@ impl RemoteCache {
                 return Ok(StoreOutcome::ClearedDuringFetch);
             }
             let limit = self.limit();
-            let fits = fits_in_the_cache(size_bytes, limit);
+            let fits = fits_in_the_cache(size_bytes, CopyKind::Document, limit);
             let name = CopyName::document(copy.key);
             let mut unlisted = Vec::new();
             if fits {
@@ -141,7 +154,7 @@ impl RemoteCache {
             }
             unlisted.extend(unlist_copies_over_the_limit(
                 index,
-                Some(copy.key),
+                Some(&name),
                 limit,
                 open_tab_keys,
             ));
@@ -190,6 +203,82 @@ impl RemoteCache {
         })
     }
 
+    /// Keeps a fetched picture under its own address, then brings the cache back within its limit.
+    /// A picture over the picture cap is not kept, and nothing of that address is left behind.
+    pub fn store_picture(
+        &self,
+        picture: &PictureToStore<'_>,
+        open_tab_keys: &HashSet<String>,
+    ) -> Result<StoreOutcome, RemoteCacheError> {
+        if !is_canonical_web_key(picture.key) || !is_web_address(picture.final_address) {
+            return Err(RemoteCacheError::InvalidRequest);
+        }
+        let size_bytes = u64::try_from(picture.bytes.len()).unwrap_or(u64::MAX);
+        let entry = picture_entry_for(picture, size_bytes);
+        if size_bytes <= MAX_REMOTE_IMAGE_BYTES && !is_valid_entry(&entry) {
+            return Err(RemoteCacheError::InvalidRequest);
+        }
+        self.with_index(|folder, index| {
+            if self.clear_count() != picture.clear_count_at_fetch {
+                return Ok(StoreOutcome::ClearedDuringFetch);
+            }
+            let limit = self.limit();
+            let fits = fits_in_the_cache(size_bytes, CopyKind::Picture, limit);
+            let name = CopyName::picture(picture.key);
+            let mut unlisted = Vec::new();
+            if fits {
+                write_copy(folder, &name, picture.bytes)?;
+                index.insert(entry);
+            } else if index.remove(&name).is_some() {
+                unlisted.push(name.clone());
+            }
+            unlisted.extend(unlist_copies_over_the_limit(
+                index,
+                Some(&name),
+                limit,
+                open_tab_keys,
+            ));
+            if fits || !unlisted.is_empty() {
+                save_index(folder, index)?;
+            }
+            remove_copy_files(folder, &unlisted);
+            Ok(if fits {
+                StoreOutcome::Stored
+            } else {
+                StoreOutcome::NotStored
+            })
+        })
+    }
+
+    /// The stored bytes of a web picture; a copy that is gone or damaged is forgotten and reported
+    /// as not stored, so the next request fetches it again.
+    pub fn open_picture(&self, key: &str) -> Result<Vec<u8>, RemoteCacheError> {
+        if !is_canonical_web_key(key) {
+            return Err(RemoteCacheError::InvalidRequest);
+        }
+        self.with_index(|folder, index| {
+            let name = CopyName::picture(key);
+            let entry = index
+                .get(&name)
+                .cloned()
+                .ok_or(RemoteCacheError::NotStored)?;
+            let Some(bytes) = read_copy(folder, &entry)? else {
+                forget_copy(folder, index, &name)?;
+                return Err(RemoteCacheError::NotStored);
+            };
+            // A copy damaged to its recorded length still reads; dropping it lets the next
+            // request fetch the picture again instead of refusing it for good.
+            if !is_a_picture_we_show(&bytes) {
+                forget_copy(folder, index, &name)?;
+                return Err(RemoteCacheError::NotStored);
+            }
+            index.mark_used(&name);
+            // Not recording the use only makes this copy older for eviction; the copy still opens.
+            let _ = save_index(folder, index);
+            Ok(bytes)
+        })
+    }
+
     /// The offline copy exactly as it was fetched, for a copy saved byte for byte. Another window
     /// may have stored a newer version since this one was shown, so the fetch time must match.
     pub fn stored_bytes(
@@ -211,13 +300,23 @@ impl RemoteCache {
         })
     }
 
+    /// Whether the reader allowed web images in this document. A document with no offline copy has
+    /// given no answer, so the pictures stay held back.
+    pub fn are_images_allowed(&self, key: &str) -> Result<bool, RemoteCacheError> {
+        if !is_canonical_web_key(key) {
+            return Err(RemoteCacheError::InvalidRequest);
+        }
+        self.with_index(|_, index| {
+            Ok(index
+                .get(&CopyName::document(key))
+                .is_some_and(|entry| entry.images_allowed))
+        })
+    }
+
     /// Records that the user allowed web images in this document, kept with its copy.
     #[cfg_attr(
         not(test),
-        expect(
-            dead_code,
-            reason = "image consent is asked for once web images are shown"
-        )
+        expect(dead_code, reason = "the window records consent in its own command")
     )]
     pub fn allow_images(&self, key: &str) -> Result<(), RemoteCacheError> {
         if !is_canonical_web_key(key) {
@@ -298,8 +397,25 @@ impl RemoteCache {
     }
 }
 
-fn fits_in_the_cache(size_bytes: u64, limit: CacheLimit) -> bool {
-    !limit.stores_nothing() && size_bytes <= MAX_DOCUMENT_BYTES && size_bytes <= limit.bytes()
+fn fits_in_the_cache(size_bytes: u64, kind: CopyKind, limit: CacheLimit) -> bool {
+    !limit.stores_nothing() && size_bytes <= kind.size_limit() && size_bytes <= limit.bytes()
+}
+
+/// A picture is bytes, not text, so it carries the empty encoding label and no validators, and it
+/// never answers for a document's image consent.
+fn picture_entry_for(picture: &PictureToStore<'_>, size_bytes: u64) -> CacheEntry {
+    CacheEntry {
+        kind: CopyKind::Picture,
+        key: picture.key.to_owned(),
+        final_address: picture.final_address.to_owned(),
+        encoding: String::new(),
+        etag: None,
+        last_modified: None,
+        fetched_at_ms: picture.fetched_at_ms,
+        size_bytes,
+        images_allowed: false,
+        last_use: 0,
+    }
 }
 
 fn entry_for(copy: &CopyToStore<'_>, size_bytes: u64) -> CacheEntry {
@@ -318,14 +434,18 @@ fn entry_for(copy: &CopyToStore<'_>, size_bytes: u64) -> CacheEntry {
     }
 }
 
+/// A picture is keyed by its own address, so an open tab protects the document it holds, not the
+/// pictures in it; a picture is fetched again cheaply, so it gives way first.
 fn unlist_copies_over_the_limit(
     index: &mut CacheIndex,
-    new_key: Option<&str>,
+    new_copy: Option<&CopyName>,
     limit: CacheLimit,
     open_tab_keys: &HashSet<String>,
 ) -> Vec<CopyName> {
-    let is_kept =
-        |name: &CopyName| new_key == Some(name.key.as_str()) || open_tab_keys.contains(&name.key);
+    let is_kept = |name: &CopyName| {
+        new_copy == Some(name)
+            || (name.kind == CopyKind::Document && open_tab_keys.contains(&name.key))
+    };
     let removed = copies_to_remove(index.entries(), limit, is_kept);
     for name in &removed {
         index.remove(name);
@@ -338,6 +458,14 @@ fn remove_copy_files(folder: &Path, names: &[CopyName]) {
     for name in names {
         let _ = remove_copy(folder, name);
     }
+}
+
+/// The kinds a window may show, which is what the fetch allows in; a drawing never becomes a copy.
+fn is_a_picture_we_show(bytes: &[u8]) -> bool {
+    matches!(
+        ImageKind::of(bytes),
+        Some(ImageKind::Png | ImageKind::Jpeg | ImageKind::Gif | ImageKind::WebP)
+    )
 }
 
 fn forget_copy(
@@ -439,6 +567,29 @@ mod tests {
             .filter(|name| cache.open(&address(name)).is_ok())
             .map(|name| (*name).to_owned())
             .collect()
+    }
+
+    const BADGE: &str = "https://example.org/img/badge.png";
+    const BADGE_BYTES: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
+
+    fn picture_file_name(key: &str) -> String {
+        copy_file_name(&CopyName::picture(key))
+    }
+
+    fn store_picture(cache: &RemoteCache, key: &str, bytes: &[u8]) -> StoreOutcome {
+        *cache.limit.lock().unwrap() = CacheLimit::from_megabytes(1000).unwrap();
+        cache
+            .store_picture(
+                &PictureToStore {
+                    key,
+                    final_address: key,
+                    bytes,
+                    fetched_at_ms: FETCHED_AT_MS,
+                    clear_count_at_fetch: cache.clear_count(),
+                },
+                &HashSet::new(),
+            )
+            .unwrap()
     }
 
     fn file_names_in(folder: &Path) -> Vec<String> {
@@ -1219,6 +1370,220 @@ Set-Cookie: a=b",
         assert_eq!(
             serde_json::to_string(&RemoteCacheError::NotSaved).unwrap(),
             r#"{"code":"notSaved"}"#
+        );
+    }
+
+    #[test]
+    fn write_and_read_back_gives_a_picture_its_bytes() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+
+        assert_eq!(
+            store_picture(&cache, BADGE, &BADGE_BYTES),
+            StoreOutcome::Stored
+        );
+
+        assert_eq!(cache.open_picture(BADGE).unwrap(), BADGE_BYTES.to_vec());
+    }
+
+    #[test]
+    fn a_picture_damaged_to_its_recorded_length_is_dropped_instead_of_read_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        store_picture(&cache, BADGE, &BADGE_BYTES);
+        let copy = folder
+            .path()
+            .join(copy_file_name(&CopyName::picture(BADGE)));
+        fs::write(&copy, [0u8; BADGE_BYTES.len()]).unwrap();
+
+        assert_eq!(cache.open_picture(BADGE), Err(RemoteCacheError::NotStored));
+
+        assert!(!copy.exists(), "the damaged copy is removed");
+        assert_eq!(
+            cache.open_picture(BADGE),
+            Err(RemoteCacheError::NotStored),
+            "and it is not recorded either"
+        );
+    }
+
+    #[test]
+    fn a_drawing_in_the_cache_is_never_read_back_as_a_picture() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        let drawing = b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>";
+        store_picture(&cache, BADGE, drawing);
+
+        assert_eq!(cache.open_picture(BADGE), Err(RemoteCacheError::NotStored));
+    }
+
+    #[test]
+    fn a_picture_and_a_document_of_one_address_keep_two_copies() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        let document = fetched(BADGE, b"# not really a picture");
+
+        store(&cache, BADGE, &document);
+        store_picture(&cache, BADGE, &BADGE_BYTES);
+
+        assert_eq!(cache.open_picture(BADGE).unwrap(), BADGE_BYTES.to_vec());
+        assert_eq!(
+            cache.open(BADGE).unwrap().decoded.text,
+            "# not really a picture"
+        );
+        assert!(file_names_in(folder.path()).contains(&document_file_name(BADGE)));
+        assert!(file_names_in(folder.path()).contains(&picture_file_name(BADGE)));
+    }
+
+    #[test]
+    fn a_picture_is_held_to_the_picture_size_cap_not_the_document_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        let over_the_picture_cap = vec![b'a'; usize::try_from(MAX_REMOTE_IMAGE_BYTES).unwrap() + 1];
+
+        assert_eq!(
+            store_picture(&cache, BADGE, &over_the_picture_cap),
+            StoreOutcome::NotStored
+        );
+
+        assert_eq!(
+            cache.open_picture(BADGE),
+            Err(RemoteCacheError::NotStored),
+            "a picture over its own cap is not kept, though a document of that size would be"
+        );
+    }
+
+    #[test]
+    fn keeps_a_picture_of_exactly_the_picture_size_cap() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        let mut at_the_cap = BADGE_BYTES.to_vec();
+        at_the_cap.resize(usize::try_from(MAX_REMOTE_IMAGE_BYTES).unwrap(), b'a');
+
+        assert_eq!(
+            store_picture(&cache, BADGE, &at_the_cap),
+            StoreOutcome::Stored
+        );
+
+        assert_eq!(cache.open_picture(BADGE).unwrap().len(), at_the_cap.len());
+    }
+
+    #[test]
+    fn a_picture_never_claims_the_image_consent_of_a_document() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+
+        store_picture(&cache, BADGE, &BADGE_BYTES);
+
+        let (index, _) = load_index(folder.path()).unwrap();
+        let entry = index.get(&CopyName::picture(BADGE)).unwrap();
+        assert!(!entry.images_allowed);
+        assert_eq!(entry.encoding, "");
+        assert_eq!(entry.etag, None);
+        assert_eq!(entry.last_modified, None);
+    }
+
+    #[test]
+    fn stores_and_opens_only_web_keys_for_pictures_too() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+
+        for key in [
+            r"C:\Users\tester\Documents\MDX Notes\badge.png",
+            "http://example.org/img/badge.png",
+            "https://example.org/img/badge.png#top",
+        ] {
+            assert_eq!(
+                cache.store_picture(
+                    &PictureToStore {
+                        key,
+                        final_address: key,
+                        bytes: &BADGE_BYTES,
+                        fetched_at_ms: FETCHED_AT_MS,
+                        clear_count_at_fetch: cache.clear_count(),
+                    },
+                    &HashSet::new(),
+                ),
+                Err(RemoteCacheError::InvalidRequest),
+                "{key}"
+            );
+            assert_eq!(
+                cache.open_picture(key),
+                Err(RemoteCacheError::InvalidRequest),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_pictures_final_address_the_address_rules_do_not_accept() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+
+        let stored = cache.store_picture(
+            &PictureToStore {
+                key: BADGE,
+                final_address: "http://example.org/img/badge.png",
+                bytes: &BADGE_BYTES,
+                fetched_at_ms: FETCHED_AT_MS,
+                clear_count_at_fetch: cache.clear_count(),
+            },
+            &HashSet::new(),
+        );
+
+        assert_eq!(stored, Err(RemoteCacheError::InvalidRequest));
+    }
+
+    #[test]
+    fn a_picture_fetched_across_a_clear_is_never_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        let clear_count_at_fetch = cache.clear_count();
+        cache.clear().unwrap();
+
+        let stored = cache.store_picture(
+            &PictureToStore {
+                key: BADGE,
+                final_address: BADGE,
+                bytes: &BADGE_BYTES,
+                fetched_at_ms: FETCHED_AT_MS,
+                clear_count_at_fetch,
+            },
+            &HashSet::new(),
+        );
+
+        assert_eq!(stored, Ok(StoreOutcome::ClearedDuringFetch));
+        assert_eq!(cache.open_picture(BADGE), Err(RemoteCacheError::NotStored));
+    }
+
+    #[test]
+    fn clearing_the_offline_copies_takes_the_pictures_too() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache_folder = folder.path().join("remote");
+        let cache = RemoteCache::new(&cache_folder);
+        store_picture(&cache, BADGE, &BADGE_BYTES);
+
+        assert_eq!(cache.clear().unwrap(), 1);
+
+        assert_eq!(cache.open_picture(BADGE), Err(RemoteCacheError::NotStored));
+        assert!(!cache_folder.exists());
+    }
+
+    #[test]
+    fn a_picture_whose_file_is_gone_is_forgotten_and_reported_as_not_stored() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = RemoteCache::new(folder.path());
+        store_picture(&cache, BADGE, &BADGE_BYTES);
+        fs::remove_file(folder.path().join(picture_file_name(BADGE))).unwrap();
+
+        assert_eq!(cache.open_picture(BADGE), Err(RemoteCacheError::NotStored));
+
+        assert_eq!(
+            load_index(folder.path())
+                .unwrap()
+                .0
+                .get(&CopyName::picture(BADGE)),
+            None,
+            "the entry goes with the copy, so the next request fetches again"
         );
     }
 }

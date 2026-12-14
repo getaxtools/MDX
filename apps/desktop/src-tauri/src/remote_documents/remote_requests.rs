@@ -6,6 +6,7 @@ use super::app_fetcher::AppFetcher;
 use super::document_fetch::{DocumentRequest, FetchOutcome, fetch_document};
 use super::remote_error::RemoteError;
 use super::remote_fetcher::RemoteFetcher;
+use super::remote_images::{FetchedImage, fetch_image};
 use super::request_cancellation::{CancelSignal, until_cancelled};
 use crate::organisation_policies::PolicySnapshot;
 
@@ -65,6 +66,26 @@ impl<F: RemoteFetcher> RemoteRequests<F> {
         until_cancelled(
             &running.signal,
             fetch_document(&self.fetcher, &self.policy, request),
+        )
+        .await
+        .ok_or(RemoteError::Cancelled)?
+    }
+
+    /// Fetches one picture for a web document, under the same running-request limit as a document,
+    /// so a page full of pictures cannot crowd out the window's other requests.
+    pub async fn fetch_image(
+        &self,
+        window: &str,
+        request_id: &str,
+        address: &str,
+    ) -> Result<FetchedImage, RemoteError> {
+        if self.is_turned_off {
+            return Err(RemoteError::TurnedOffByOrganisation);
+        }
+        let running = self.start(window, request_id)?;
+        until_cancelled(
+            &running.signal,
+            fetch_image(&self.fetcher, &self.policy, address),
         )
         .await
         .ok_or(RemoteError::Cancelled)?
@@ -172,6 +193,57 @@ mod tests {
             requests.cancel(window, request_id);
             (stalled.join().unwrap(), observed)
         })
+    }
+
+    fn fetch_picture(
+        requests: &RemoteRequests<FixtureFetcher>,
+        path: &str,
+    ) -> Result<FetchedImage, RemoteError> {
+        tauri::async_runtime::block_on(requests.fetch_image(
+            "main",
+            "i1",
+            &format!("https://fixtures.mdx.test/images{path}"),
+        ))
+    }
+
+    #[test]
+    fn fetches_a_picture_for_a_window_and_frees_its_id_afterwards() {
+        let requests = requests();
+
+        let image = fetch_picture(&requests, "/diagram.png").expect("diagram");
+
+        assert_eq!(
+            image.final_address,
+            "https://fixtures.mdx.test/images/diagram.png"
+        );
+        assert!(requests.running_list().is_empty());
+    }
+
+    #[test]
+    fn refuses_a_picture_when_the_organisation_turned_web_documents_off() {
+        let policies = PolicySnapshot {
+            is_url_open_turned_off: true,
+            ..PolicySnapshot::default()
+        };
+        let requests = requests_under(&policies);
+
+        let refused = fetch_picture(&requests, "/diagram.png");
+
+        assert_eq!(refused, Err(RemoteError::TurnedOffByOrganisation));
+        assert!(requests.fetcher().requests().is_empty());
+    }
+
+    #[test]
+    fn a_picture_counts_against_the_windows_running_request_limit() {
+        let requests = requests();
+        let held: Vec<_> = (0..MAX_RUNNING_REQUESTS_PER_WINDOW)
+            .map(|number| requests.start("main", &format!("r{number}")).unwrap())
+            .collect();
+
+        let refused = fetch_picture(&requests, "/diagram.png");
+
+        assert_eq!(refused, Err(RemoteError::Busy));
+        drop(held);
     }
 
     #[test]

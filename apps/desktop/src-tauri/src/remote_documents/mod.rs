@@ -13,13 +13,6 @@ mod redirect_steps;
 mod remote_cache;
 mod remote_error;
 mod remote_fetcher;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the protocol serves web pictures once consent is asked for"
-    )
-)]
 mod remote_images;
 mod remote_requests;
 mod request_cancellation;
@@ -38,7 +31,9 @@ pub use document_fetch::{DocumentRequest, FetchOutcome, is_sendable_validator};
 #[cfg(test)]
 pub use fixture_fetcher::FixtureFetcher;
 pub use open_web_tabs::{MAX_OPEN_WEB_TABS, OpenWebTabs};
-pub use remote_cache::{CacheSize, CopyToStore, RemoteCache, RemoteCacheError, StoredCopy};
+pub use remote_cache::{
+    CacheSize, CopyToStore, PictureToStore, RemoteCache, RemoteCacheError, StoredCopy,
+};
 pub use remote_error::RemoteError;
 #[cfg(test)]
 pub use remote_fetcher::{BoxFuture, ExchangeRequest, ExchangeResponse, TransportFailure};

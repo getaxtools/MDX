@@ -40,7 +40,9 @@ mod webview_arguments;
 
 use std::sync::Arc;
 
+use commands::remote_documents::OfflineCopies;
 use documents::DocumentAccessList;
+use remote_documents::RemoteRequests;
 use storage::WorkspaceDatabase;
 use tauri::{AppHandle, Builder, Manager, RunEvent, Wry};
 
@@ -109,9 +111,34 @@ fn with_image_protocol(builder: Builder<Wry>) -> Builder<Wry> {
     builder.register_asynchronous_uri_scheme_protocol(
         document_images::IMAGE_PROTOCOL,
         |context, request, responder| {
-            let access = Arc::clone(&context.app_handle().state::<Arc<DocumentAccessList>>());
+            let Some(picture) = document_images::image_request_in(&request) else {
+                responder.respond(document_images::refused_picture());
+                return;
+            };
+            let app = context.app_handle().clone();
+            let window = context.webview_label().to_owned();
+            if document_images::web_key_of(&picture.document).is_some() {
+                let offline = app.state::<OfflineCopies>();
+                let access = document_images::WebImageAccess {
+                    cache: Arc::clone(&offline.cache),
+                    requests: Arc::clone(&app.state::<Arc<RemoteRequests>>()),
+                    are_remote_images_blocked: offline.are_remote_images_blocked,
+                };
+                tauri::async_runtime::spawn(async move {
+                    let answer = document_images::serve_web_image(
+                        &picture.document,
+                        &picture.source,
+                        &window,
+                        &access,
+                    )
+                    .await;
+                    responder.respond(answer);
+                });
+                return;
+            }
+            let access = Arc::clone(&app.state::<Arc<DocumentAccessList>>());
             tauri::async_runtime::spawn_blocking(move || {
-                responder.respond(document_images::serve_image(&request, &access));
+                responder.respond(document_images::serve_image(&picture, &access));
             });
         },
     )

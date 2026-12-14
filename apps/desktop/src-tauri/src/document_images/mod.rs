@@ -10,6 +10,10 @@ use crate::documents::{
     passes_through_a_notes_app_folder,
 };
 
+mod web_image;
+
+pub use web_image::{WebImageAccess, serve_web_image, web_key_of};
+
 pub const IMAGE_PROTOCOL: &str = "mdx-image";
 /// The largest picture the preview shows; pictures added to a document keep to it too.
 pub const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
@@ -25,15 +29,27 @@ const IMAGE_CONTENT_TYPES: [(&str, &str); 9] = [
     ("svg", "image/svg+xml"),
 ];
 
-/// Serves an image referenced by an open document, such as `![](images/diagram.png)`.
-pub fn serve_image(
-    request: &Request<Vec<u8>>,
-    access: &Arc<DocumentAccessList>,
-) -> Response<Vec<u8>> {
-    let Some((document, source)) = image_request_of(request.uri().query().unwrap_or_default())
-    else {
-        return empty_response(StatusCode::BAD_REQUEST);
-    };
+/// What a picture request names: the document that refers to it and the reference itself.
+pub struct ImageRequest {
+    pub document: String,
+    pub source: String,
+}
+
+/// The answer to a request the protocol cannot read at all.
+pub fn refused_picture() -> Response<Vec<u8>> {
+    empty_response(StatusCode::BAD_REQUEST)
+}
+
+/// Reads a picture request; a request that names neither a document nor a source is not one.
+pub fn image_request_in(request: &Request<Vec<u8>>) -> Option<ImageRequest> {
+    let (document, source) = image_request_of(request.uri().query().unwrap_or_default())?;
+    Some(ImageRequest { document, source })
+}
+
+/// Serves an image referenced by an open document on this machine, such as
+/// `![](images/diagram.png)`. A web document's pictures go through `serve_web_image` instead.
+pub fn serve_image(picture: &ImageRequest, access: &Arc<DocumentAccessList>) -> Response<Vec<u8>> {
+    let (document, source) = (&picture.document, &picture.source);
     if access.check_before_io(Path::new(&document)).is_err() {
         return empty_response(StatusCode::FORBIDDEN);
     }
@@ -43,7 +59,7 @@ pub fn serve_image(
     if !access.is_allowed(&location) {
         return empty_response(StatusCode::FORBIDDEN);
     }
-    let Some(image_path) = image_path_for(&location.path(), &source) else {
+    let Some(image_path) = image_path_for(&location.path(), source) else {
         return empty_response(StatusCode::BAD_REQUEST);
     };
     match image_outside_notes_app_folders(&image_path) {
@@ -150,15 +166,17 @@ mod tests {
 
     const PNG_BYTES: [u8; 4] = [137, 80, 78, 71];
 
-    fn request_for(document: &Path, source: &str) -> Request<Vec<u8>> {
+    /// Goes through the protocol's own reading of the query, so the tests cover that too.
+    fn request_for(document: &Path, source: &str) -> ImageRequest {
         let query = form_urlencoded::Serializer::new(String::new())
             .append_pair("document", &document.to_string_lossy())
             .append_pair("source", source)
             .finish();
-        Request::builder()
+        let request = Request::builder()
             .uri(format!("http://mdx-image.localhost/?{query}"))
             .body(Vec::new())
-            .unwrap()
+            .unwrap();
+        image_request_in(&request).expect("a document and a source")
     }
 
     fn folder_with_document() -> (tempfile::TempDir, PathBuf, Arc<DocumentAccessList>) {

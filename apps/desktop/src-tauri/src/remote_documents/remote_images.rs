@@ -18,6 +18,8 @@ pub const MAX_IMAGE_FETCH_TIME: Duration = Duration::from_secs(15);
 /// A picture fetched from the web, ready to be served to the document window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchedImage {
+    /// The address after redirects, so a kept copy records where the bytes came from.
+    pub final_address: String,
     pub bytes: Vec<u8>,
     /// Taken from the bytes, so the window is told what the picture really is.
     pub kind: ImageKind,
@@ -36,9 +38,12 @@ pub async fn fetch_image(
         address: address.to_owned(),
         validators: Validators::default(),
     };
-    match fetch_within(&web, &request, MAX_IMAGE_FETCH_TIME, |_, response| {
-        Box::pin(read_image(response))
-    })
+    match fetch_within(
+        &web,
+        &request,
+        MAX_IMAGE_FETCH_TIME,
+        |exchange, response| Box::pin(read_image(exchange.address.url(), response)),
+    )
     .await?
     {
         Outcome::Fetched(image) => Ok(image),
@@ -47,7 +52,10 @@ pub async fn fetch_image(
     }
 }
 
-async fn read_image(response: ExchangeResponse) -> Result<FetchedImage, RemoteError> {
+async fn read_image(
+    final_address: String,
+    response: ExchangeResponse,
+) -> Result<FetchedImage, RemoteError> {
     let ExchangeResponse {
         headers, mut body, ..
     } = response;
@@ -58,7 +66,11 @@ async fn read_image(response: ExchangeResponse) -> Result<FetchedImage, RemoteEr
     if kind.media_type() != declared {
         return Err(RemoteError::NotAnImage);
     }
-    Ok(FetchedImage { bytes, kind })
+    Ok(FetchedImage {
+        final_address,
+        bytes,
+        kind,
+    })
 }
 
 /// The media type the server named, when it is one the bytes themselves can be checked against.
@@ -108,6 +120,13 @@ mod tests {
 
         assert_eq!(image.kind, ImageKind::Png);
         assert!(image.bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+    }
+
+    #[test]
+    fn a_fetched_picture_records_the_address_it_came_from() {
+        let image = fetch("/diagram.png").expect("diagram");
+
+        assert_eq!(image.final_address, format!("{IMAGES}/diagram.png"));
     }
 
     #[test]

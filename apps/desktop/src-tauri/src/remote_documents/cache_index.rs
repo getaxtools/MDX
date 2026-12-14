@@ -66,13 +66,6 @@ impl CopyName {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "pictures are stored once the protocol serves a web image"
-        )
-    )]
     pub fn picture(key: &str) -> Self {
         Self {
             kind: CopyKind::Picture,
@@ -146,10 +139,7 @@ impl CacheIndex {
 
     #[cfg_attr(
         not(test),
-        expect(
-            dead_code,
-            reason = "image consent is asked for once web images are shown"
-        )
+        expect(dead_code, reason = "the window records consent in its own command")
     )]
     pub fn allow_images(&mut self, key: &str) -> bool {
         let Some(entry) = self.entries.get_mut(&CopyName::document(key)) else {
