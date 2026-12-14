@@ -210,6 +210,25 @@ describe('SettingsDialog', () => {
     );
   });
 
+  it('asks about each web document\u2019s pictures unless Always load is chosen', async () => {
+    const { onCommand } = renderSettings();
+    const privacy = within(screen.getByRole('region', { name: 'Privacy' }));
+    const choice = privacy.getByRole('combobox', { name: 'Remote images' });
+
+    expect((choice as HTMLSelectElement).value).toBe('ask');
+    await userEvent.selectOptions(choice, 'always');
+
+    expect(onCommand).toHaveBeenCalledWith({ kind: 'setRemoteImages', remoteImages: 'always' });
+  });
+
+  it('finds Remote images by searching', async () => {
+    renderSettings();
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Remote images');
+
+    expect(screen.getByRole('region', { name: 'Privacy' })).toBeTruthy();
+  });
+
   it('finds Clear All Data by searching', async () => {
     renderSettings();
 

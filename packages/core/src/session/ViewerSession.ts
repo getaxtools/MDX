@@ -408,12 +408,28 @@ export class ViewerSession {
       readmes.length > 0
         ? await this.shownOrFetchedReadme(readmes, requestId)
         : await this.shownOrFetchedWebDocument(address, requestId);
+    await this.allowImagesWhenAlwaysLoad(document.location.canonicalKey);
     this.replaceState({
       ...this.state,
       tabStrip: this.state.tabStrip.openOrFocus(document.location),
       recentFiles: this.state.recentFiles.add(document.location, this.dependencies.now()),
     });
     return document;
+  }
+
+  /**
+   * The kept copy is the only record the picture requests are checked against, so Always load writes the
+   * same answer the reader's own agreement writes. A copy that cannot hold it leaves the document asking.
+   */
+  private async allowImagesWhenAlwaysLoad(canonicalKey: string): Promise<void> {
+    if (this.state.viewSettings.remoteImages !== 'always') return;
+    const shown = this.webDocuments.status(canonicalKey);
+    if (shown?.state !== 'shown' || shown.imagesAllowed) return;
+    try {
+      await this.webDocuments.allowImages(canonicalKey);
+    } catch {
+      // A document whose answer could not be kept keeps its pictures out, which is the safe side.
+    }
   }
 
   private async shownOrFetchedWebDocument(address: string, requestId: string): Promise<OpenedDocument> {

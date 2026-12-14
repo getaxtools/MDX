@@ -20,6 +20,8 @@ export type WheelDock = 'bottomInlineEnd' | 'bottomInlineStart';
 export type CtrlWheelAction = 'moveBetweenFiles' | 'zoom';
 /** How long an unlocked protected section waits without input before it locks: whole minutes, or never. */
 export type ProtectedIdleLockMinutes = number | 'never';
+/** Whether each web document is asked about before its pictures load, or every one of them loads. */
+export type RemoteImagesSetting = 'ask' | 'always';
 
 export interface ViewSettings {
   readonly theme: ThemePreference;
@@ -67,6 +69,7 @@ export interface ViewSettings {
   readonly protectedIdleLockMinutes: ProtectedIdleLockMinutes;
   /** While protected content is on screen, screenshots, recordings and screen sharing leave the window out. */
   readonly isProtectedContentHiddenFromCapture: boolean;
+  readonly remoteImages: RemoteImagesSetting;
   /** How much the offline copies of web documents may take; at 0 only the copies of open tabs stay. */
   readonly webDocumentCacheLimitMegabytes: number;
 }
@@ -115,6 +118,7 @@ export const AUTOMATIC_INJECTION_CHECKS: readonly AutomaticInjectionCheck[] = [
 export const KIND_SWITCHERS: readonly KindSwitcher[] = ['wheel', 'bar', 'both'];
 export const WHEEL_DOCKS: readonly WheelDock[] = ['bottomInlineEnd', 'bottomInlineStart'];
 export const CTRL_WHEEL_ACTIONS: readonly CtrlWheelAction[] = ['moveBetweenFiles', 'zoom'];
+export const REMOTE_IMAGES_SETTINGS: readonly RemoteImagesSetting[] = ['ask', 'always'];
 export const DEFAULT_PANEL_WIDTHS_PX: Readonly<Record<ResizablePanel, number>> = {
   explorer: 260,
 };
@@ -168,6 +172,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   ctrlWheelAction: 'moveBetweenFiles',
   protectedIdleLockMinutes: DEFAULT_PROTECTED_IDLE_LOCK_MINUTES,
   isProtectedContentHiddenFromCapture: true,
+  remoteImages: 'ask',
   webDocumentCacheLimitMegabytes: DEFAULT_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES,
 };
 
@@ -314,6 +319,7 @@ type FeatureSettings = KindSwitcherSettings &
     | 'ctrlWheelAction'
     | 'protectedIdleLockMinutes'
     | 'isProtectedContentHiddenFromCapture'
+    | 'remoteImages'
     | 'webDocumentCacheLimitMegabytes'
   >;
 
@@ -327,6 +333,7 @@ function parseFeatureSettings(saved: Record<string, unknown>): FeatureSettings {
     ...parseCtrlWheelSetting(saved),
     protectedIdleLockMinutes: parseProtectedIdleLockMinutes(saved.protectedIdleLockMinutes),
     isProtectedContentHiddenFromCapture: saved.isProtectedContentHiddenFromCapture !== false,
+    remoteImages: oneOf(REMOTE_IMAGES_SETTINGS, saved.remoteImages, DEFAULT_VIEW_SETTINGS.remoteImages),
     webDocumentCacheLimitMegabytes: isWebDocumentCacheLimitMegabytes(saved.webDocumentCacheLimitMegabytes)
       ? saved.webDocumentCacheLimitMegabytes
       : DEFAULT_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES,
@@ -423,6 +430,10 @@ function parseProtectedIdleLockMinutes(saved: unknown): ProtectedIdleLockMinutes
 }
 
 /** Whole megabytes from 0 to 1000. */
+export function isRemoteImagesSetting(value: unknown): value is RemoteImagesSetting {
+  return REMOTE_IMAGES_SETTINGS.some((setting) => setting === value);
+}
+
 export function isWebDocumentCacheLimitMegabytes(value: unknown): value is number {
   return (
     typeof value === 'number' &&

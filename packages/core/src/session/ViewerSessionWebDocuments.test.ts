@@ -262,6 +262,42 @@ describe('ViewerSession web documents', () => {
     expect(session.webDocumentStatus(README_KEY)).toMatchObject({ imagesAllowed: false });
   });
 
+  it('loads the pictures of a web document without a prompt under always load', async () => {
+    const { session, remoteDocuments } = createSession();
+    session.updateViewSettings((viewSettings) => ({ ...viewSettings, remoteImages: 'always' }));
+
+    await session.openWebDocument(README_KEY, 'open-readme');
+
+    expect(session.webDocumentStatus(README_KEY)).toMatchObject({ imagesAllowed: true });
+    expect(remoteDocuments.copies.get(README_KEY)?.imagesAllowed).toBe(true);
+  });
+
+  it('still holds back pictures under always load when the answer cannot be kept', async () => {
+    const { session, remoteDocuments } = createSession();
+    session.updateViewSettings((viewSettings) => ({ ...viewSettings, remoteImages: 'always' }));
+    remoteDocuments.allowImages = () => Promise.reject(new RemoteCacheError('notStored'));
+
+    await session.openWebDocument(README_KEY, 'open-readme');
+
+    expect(session.webDocumentStatus(README_KEY)).toMatchObject({ imagesAllowed: false });
+  });
+
+  it('keeps one answer under always load however often the same document is opened', async () => {
+    const { session, remoteDocuments } = createSession();
+    session.updateViewSettings((viewSettings) => ({ ...viewSettings, remoteImages: 'always' }));
+    const kept: string[] = [];
+    const keepAnswer = remoteDocuments.allowImages.bind(remoteDocuments);
+    remoteDocuments.allowImages = (canonicalKey) => {
+      kept.push(canonicalKey);
+      return keepAnswer(canonicalKey);
+    };
+
+    await session.openWebDocument(README_KEY, 'open-readme');
+    await session.openWebDocument(README_KEY, 'open-readme-again');
+
+    expect(kept).toEqual([README_KEY]);
+  });
+
   it('remembers with the offline copy that a web document may show its pictures', async () => {
     const { session, appState, remoteDocuments } = createSession();
     await session.openWebDocument(README_KEY, 'open-readme');

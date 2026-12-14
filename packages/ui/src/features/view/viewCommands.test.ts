@@ -42,6 +42,7 @@ describe('view commands', () => {
       ctrlWheelAction: 'moveBetweenFiles',
       protectedIdleLockMinutes: 10,
       isProtectedContentHiddenFromCapture: true,
+      remoteImages: 'ask',
       webDocumentCacheLimitMegabytes: 100,
     });
     expect(applyViewCommand(withoutSidebar, { kind: 'resetZoom' }).zoomPercent).toBe(100);
@@ -187,6 +188,15 @@ describe('view commands', () => {
     );
 
     expect(kept).toEqual([100, 100, 100, 100]);
+  });
+
+  it('chooses whether each web document is asked about before its pictures load', () => {
+    const chosen = (['always', 'ask'] as const).map(
+      (remoteImages) =>
+        applyViewCommand(DEFAULT_VIEW_SETTINGS, { kind: 'setRemoteImages', remoteImages }).remoteImages,
+    );
+
+    expect(chosen).toEqual(['always', 'ask']);
   });
 
   it('turns keeping protected content out of screen capture off and on again', () => {

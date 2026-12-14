@@ -58,6 +58,7 @@ describe('view settings', () => {
       ctrlWheelAction: 'moveBetweenFiles',
       protectedIdleLockMinutes: 10,
       isProtectedContentHiddenFromCapture: true,
+      remoteImages: 'ask',
       webDocumentCacheLimitMegabytes: 100,
     });
   });
@@ -129,6 +130,7 @@ describe('view settings', () => {
       ctrlWheelAction: 'zoom',
       protectedIdleLockMinutes: 45,
       isProtectedContentHiddenFromCapture: false,
+      remoteImages: 'always',
       webDocumentCacheLimitMegabytes: 250,
     };
 
@@ -444,6 +446,13 @@ describe('view settings', () => {
     expect(parseViewSettings({ automaticInjectionCheck: 'always' }).automaticInjectionCheck).toBe(
       'agentContext',
     );
+  });
+
+  it('reads Remote images, asking for each document unless Always load was chosen', () => {
+    expect(parseViewSettings({ remoteImages: 'always' }).remoteImages).toBe('always');
+    expect(parseViewSettings({ remoteImages: 'ask' }).remoteImages).toBe('ask');
+    expect(parseViewSettings({ remoteImages: 'sometimes' }).remoteImages).toBe('ask');
+    expect(parseViewSettings({}).remoteImages).toBe('ask');
   });
 
   it('remembers the prompt injection panel as the side bar view', () => {

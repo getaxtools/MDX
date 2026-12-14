@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     WORKSPACE_OVERRIDE_FIELDS,
+    isRemoteImagesSetting,
     isWebDocumentCacheLimitMegabytes,
     MAX_WEB_DOCUMENT_CACHE_LIMIT_MEGABYTES,
     type ViewSettings,
@@ -117,6 +118,8 @@
         translator.translate('settings.section.privacy'),
         privacyDescription,
         translator.translate('privacy.clearAllData'),
+        translator.translate('settings.remoteImages'),
+        translator.translate('settings.remoteImages.description'),
         ...(webDocumentCache
           ? [
               translator.translate('settings.webDocumentCache.limit'),
@@ -160,6 +163,11 @@
     if (isWebDocumentCacheLimitMegabytes(megabytes))
       onCommand({ kind: 'setWebDocumentCacheLimit', megabytes });
     else event.currentTarget.value = String(settings.webDocumentCacheLimitMegabytes);
+  }
+
+  function chooseRemoteImages(event: Event & { currentTarget: HTMLSelectElement }) {
+    const remoteImages = event.currentTarget.value;
+    if (isRemoteImagesSetting(remoteImages)) onCommand({ kind: 'setRemoteImages', remoteImages });
   }
 
   function choose(setting: ChoiceSetting, event: Event & { currentTarget: HTMLSelectElement }) {
@@ -337,6 +345,21 @@
         >
           {translator.translate('privacy.clearAllData')}
         </button>
+      </div>
+      <div class="setting">
+        <label for="setting-remoteImages">{translator.translate('settings.remoteImages')}</label>
+        <select
+          id="setting-remoteImages"
+          aria-describedby="setting-remoteImages-description"
+          value={settings.remoteImages}
+          onchange={chooseRemoteImages}
+        >
+          <option value="ask">{translator.translate('settings.remoteImages.ask')}</option>
+          <option value="always">{translator.translate('settings.remoteImages.always')}</option>
+        </select>
+        <p id="setting-remoteImages-description" class="description">
+          {translator.translate('settings.remoteImages.description')}
+        </p>
       </div>
       {#if webDocumentCache}
         <div class="setting">

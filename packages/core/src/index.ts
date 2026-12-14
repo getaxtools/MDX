@@ -96,6 +96,8 @@ export {
   ZOOM_LEVELS_PERCENT,
   WHEEL_DOCKS,
   CTRL_WHEEL_ACTIONS,
+  REMOTE_IMAGES_SETTINGS,
+  isRemoteImagesSetting,
   DEFAULT_PROTECTED_IDLE_LOCK_MINUTES,
   MAX_PROTECTED_IDLE_LOCK_MINUTES,
   MIN_PROTECTED_IDLE_LOCK_MINUTES,
@@ -134,6 +136,7 @@ export {
   type ViewSettings,
   type WheelDock,
   type CtrlWheelAction,
+  type RemoteImagesSetting,
   type ProtectedIdleLockMinutes,
 } from './view/ViewSettings';
 export {

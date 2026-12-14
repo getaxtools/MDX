@@ -19,6 +19,7 @@ import {
   type LanguagePreference,
   type ProtectedIdleLockMinutes,
   type ReadingWidth,
+  type RemoteImagesSetting,
   type ResizablePanel,
   type SidebarView,
   type ThemePreference,
@@ -55,6 +56,7 @@ export type ViewCommand =
   | { readonly kind: 'setCtrlWheelAction'; readonly ctrlWheelAction: CtrlWheelAction }
   | { readonly kind: 'setProtectedIdleLockMinutes'; readonly minutes: ProtectedIdleLockMinutes }
   | { readonly kind: 'setWebDocumentCacheLimit'; readonly megabytes: number }
+  | { readonly kind: 'setRemoteImages'; readonly remoteImages: RemoteImagesSetting }
   | { readonly kind: 'toggleWheelOpenedAtPointer' }
   | { readonly kind: 'toggleWheelButtonInStatusBar' }
   | { readonly kind: 'toggleSlashMenuInRichText' }
@@ -144,6 +146,7 @@ const VIEW_COMMAND_HANDLERS: ViewCommandHandlers = {
     isProtectedContentHiddenFromCapture: !settings.isProtectedContentHiddenFromCapture,
   }),
   setAutomaticInjectionCheck: (settings, { check }) => ({ ...settings, automaticInjectionCheck: check }),
+  setRemoteImages: (settings, { remoteImages }) => ({ ...settings, remoteImages }),
   toggleHiddenCharacters: (settings) => ({
     ...settings,
     isShowingHiddenCharacters: !settings.isShowingHiddenCharacters,
