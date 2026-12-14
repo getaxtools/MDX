@@ -57,8 +57,9 @@ async function viewerOfWebTab() {
   await first.save();
   const links = new InMemoryDocumentLinks();
   const imageUrl = vi.fn((documentPath: string, source: string) => `image://${documentPath}/${source}`);
+  const session = newSession();
   const controller = new ViewerController({
-    session: newSession(),
+    session,
     requests: new InMemoryDocumentRequests([]),
     renderer: createMarkdownRenderer({ window }),
     translator: createTranslator(),
@@ -68,7 +69,15 @@ async function viewerOfWebTab() {
   let latest: ViewerSnapshot | undefined;
   controller.subscribe((snapshot) => (latest = snapshot));
   await controller.start();
-  return { controller, links, documentFiles, imageUrl, html: () => latest?.activeDocument?.html ?? '' };
+  return {
+    controller,
+    links,
+    documentFiles,
+    imageUrl,
+    remoteDocuments,
+    snapshot: () => latest,
+    html: () => latest?.activeDocument?.html ?? '',
+  };
 }
 
 /** A viewer restarted after the guide was opened, kept in recent files and favourites, and its tab closed. */
@@ -199,10 +208,59 @@ describe('ViewerController web documents', () => {
   it('a relative image in a web document resolves to nothing local', async () => {
     const { html, imageUrl } = await viewerOfWebTab();
 
-    await vi.waitFor(() => expect(html()).toContain('Guide'));
+    await vi.waitFor(() => expect(html()).toContain('<img'));
 
     expect(imageUrl).not.toHaveBeenCalled();
     expect(html()).not.toContain('image://');
+    expect(html()).not.toContain('images/diagram.png');
+  });
+
+  it('counts a held-back relative picture, so the reader is offered the choice', async () => {
+    const { html, snapshot } = await viewerOfWebTab();
+
+    await vi.waitFor(() => expect(html()).toContain('<img'));
+
+    expect(snapshot()?.activeDocument?.blockedImageCount).toBe(1);
+  });
+
+  it('stops counting held-back pictures once the reader allows them', async () => {
+    const { controller, html, snapshot } = await viewerOfWebTab();
+    await vi.waitFor(() => expect(html()).toContain('<img'));
+
+    await controller.execute({ kind: 'allowWebDocumentImages', canonicalKey: GUIDE_KEY });
+
+    await vi.waitFor(() => expect(snapshot()?.activeDocument?.blockedImageCount).toBe(0));
+  });
+
+  it('a web document loads its pictures once the reader allows them', async () => {
+    const { controller, html, imageUrl } = await viewerOfWebTab();
+    await vi.waitFor(() => expect(html()).toContain('Guide'));
+
+    await controller.execute({ kind: 'allowWebDocumentImages', canonicalKey: GUIDE_KEY });
+
+    await vi.waitFor(() => expect(html()).toContain('image://'));
+    expect(imageUrl).toHaveBeenCalledWith(GUIDE_KEY, 'https://docs.example.org/images/diagram.png');
+  });
+
+  it('allowing pictures is remembered with the offline copy', async () => {
+    const { controller, remoteDocuments, html } = await viewerOfWebTab();
+    await vi.waitFor(() => expect(html()).toContain('Guide'));
+
+    await controller.execute({ kind: 'allowWebDocumentImages', canonicalKey: GUIDE_KEY });
+
+    expect(remoteDocuments.copies.get(GUIDE_KEY)?.imagesAllowed).toBe(true);
+  });
+
+  it('says so when the organisation blocks the pictures of a web document', async () => {
+    const { controller, remoteDocuments, html, imageUrl, snapshot } = await viewerOfWebTab();
+    await vi.waitFor(() => expect(html()).toContain('Guide'));
+    remoteDocuments.areImagesBlockedByOrganisation = true;
+
+    await controller.execute({ kind: 'allowWebDocumentImages', canonicalKey: GUIDE_KEY });
+
+    expect(snapshot()?.notice).toBeDefined();
+    expect(imageUrl).not.toHaveBeenCalled();
+    expect(remoteDocuments.copies.get(GUIDE_KEY)?.imagesAllowed).toBe(false);
   });
 
   it('a relative link in a web document opens nothing local', async () => {

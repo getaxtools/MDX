@@ -13,7 +13,12 @@ import {
 
 /** What a web tab shows: its document with the time it was fetched, or why its offline copy is missing. */
 export type WebDocumentStatus =
-  | { readonly state: 'shown'; readonly fetchedAtMs: number; readonly finalAddress: string }
+  | {
+      readonly state: 'shown';
+      readonly fetchedAtMs: number;
+      readonly finalAddress: string;
+      readonly imagesAllowed: boolean;
+    }
   | { readonly state: 'missingCopy'; readonly failure: RemoteCacheFailure };
 
 export interface WebDocumentFetch {
@@ -45,6 +50,7 @@ interface ShownWebDocument {
   readonly fetchedAtMs: number;
   readonly finalAddress: string;
   readonly validators: RemoteValidators;
+  readonly imagesAllowed: boolean;
 }
 
 function validatorsOf({ etag, lastModified }: RemoteValidators): RemoteValidators {
@@ -125,7 +131,14 @@ export class OpenWebDocuments {
 
   status(canonicalKey: string): WebDocumentStatus | undefined {
     const shown = this.shown.get(canonicalKey);
-    if (shown) return { state: 'shown', fetchedAtMs: shown.fetchedAtMs, finalAddress: shown.finalAddress };
+    if (shown) {
+      return {
+        state: 'shown',
+        fetchedAtMs: shown.fetchedAtMs,
+        finalAddress: shown.finalAddress,
+        imagesAllowed: shown.imagesAllowed,
+      };
+    }
     const failure = this.missingCopies.get(canonicalKey);
     return failure ? { state: 'missingCopy', failure } : undefined;
   }
@@ -159,10 +172,27 @@ export class OpenWebDocuments {
     const shown = this.shown.get(request.location.canonicalKey);
     const answer = await this.ask(request, shown?.validators ?? {});
     if (answer.outcome === 'fetched') {
-      return { outcome: 'changed', document: this.showFetched(request.location, answer) };
+      return {
+        outcome: 'changed',
+        document: this.showFetched(request.location, answer, shown?.imagesAllowed ?? false),
+      };
     }
     if (!shown) throw new RemoteDocumentError('invalidResponse');
     return { outcome: 'notModified', fetchedAtMs: shown.fetchedAtMs };
+  }
+
+  /**
+   * Records that the reader allowed this document's pictures, so the next render may ask for them.
+   * The kept copy holds the answer, so a document with no copy is refused rather than shown as
+   * allowing pictures it cannot prove the reader agreed to.
+   */
+  async allowImages(canonicalKey: string): Promise<void> {
+    const shown = this.shown.get(canonicalKey);
+    if (!this.remoteDocuments || !shown) throw new RemoteCacheError('notStored');
+    await this.remoteDocuments.allowImages(canonicalKey);
+    if (this.shown.get(canonicalKey) === shown) {
+      this.shown.set(canonicalKey, { ...shown, imagesAllowed: true });
+    }
   }
 
   /**
@@ -237,9 +267,13 @@ export class OpenWebDocuments {
     }
   }
 
-  private showFetched(location: DocumentLocation, fetched: FetchedText): OpenedDocument {
+  private showFetched(
+    location: DocumentLocation,
+    fetched: FetchedText,
+    imagesAllowed = false,
+  ): OpenedDocument {
     const document = openedDocumentOf(location, fetched);
-    this.show(document, fetched);
+    this.show(document, fetched, imagesAllowed);
     return document;
   }
 
@@ -262,7 +296,7 @@ export class OpenWebDocuments {
     const outcome = await this.cachedCopyOf(location);
     if (generation !== this.generation || revision !== this.revisionOf(canonicalKey)) return;
     if ('failure' in outcome) this.missingCopy(outcome.canonicalKey, outcome.failure);
-    else this.show(outcome.document, outcome.copy);
+    else this.show(outcome.document, outcome.copy, outcome.copy.imagesAllowed);
   }
 
   private async cachedCopyOf(location: DocumentLocation): Promise<CachedCopyOutcome> {
@@ -277,7 +311,7 @@ export class OpenWebDocuments {
     }
   }
 
-  private show(document: OpenedDocument, fetched: FetchedText): void {
+  private show(document: OpenedDocument, fetched: FetchedText, imagesAllowed: boolean): void {
     const { canonicalKey } = document.location;
     this.forget(canonicalKey);
     this.shown.set(canonicalKey, {
@@ -285,6 +319,7 @@ export class OpenWebDocuments {
       fetchedAtMs: fetched.fetchedAtMs,
       finalAddress: fetched.finalAddress,
       validators: validatorsOf(fetched),
+      imagesAllowed,
     });
   }
 

@@ -8,6 +8,7 @@ export type WebDocumentCommand =
   | { readonly kind: 'refreshWebDocument'; readonly canonicalKey: string }
   | { readonly kind: 'fetchWebDocumentAgain'; readonly canonicalKey: string }
   | { readonly kind: 'saveWebDocumentCopy'; readonly canonicalKey: string }
+  | { readonly kind: 'allowWebDocumentImages'; readonly canonicalKey: string }
   | { readonly kind: 'openSavedCopy'; readonly path: string };
 
 /** The commands the status bar offers for the active web tab. */

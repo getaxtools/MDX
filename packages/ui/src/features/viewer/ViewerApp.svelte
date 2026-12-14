@@ -201,6 +201,9 @@
     (shownWorkspace?.kindId ?? DEFAULT_WORKSPACE_KIND_ID) as WorkspaceKindId,
   );
   const activeKey = $derived(activeTab?.location.canonicalKey);
+  const activeWebKey = $derived(
+    activeTab && isRemoteLocation(activeTab.location) ? activeTab.location.canonicalKey : undefined,
+  );
   const shownDashboard = $derived(shownDashboardOf(snapshot?.specProjects, activeTab?.location));
   const shownChangePage = $derived(shownChangePageOf(snapshot?.specProjects, activeTab?.location));
   const shownFeaturePage = $derived(shownFeaturePageOf(snapshot?.specProjects, activeTab?.location));
@@ -1093,6 +1096,9 @@
         statusMessage={snapshot.notesMoveStatus}
         isProtectedSectionUnlocked={snapshot.protectedNotes?.state === 'unlocked'}
         isWebTurnedOffByOrganization={snapshot.areWebDocumentsTurnedOff ?? false}
+        onLoadRemoteImages={activeWebKey
+          ? () => void controller.execute({ kind: 'allowWebDocumentImages', canonicalKey: activeWebKey })
+          : undefined}
         onLockProtectedNotes={() => void controller.execute({ kind: 'lockProtectedNotes' })}
         onShowWordGoal={() => void controller.execute({ kind: 'showWordGoal' })}
         injectionCheck={snapshot.injectionCheck}

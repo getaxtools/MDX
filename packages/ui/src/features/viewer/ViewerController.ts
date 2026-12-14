@@ -29,6 +29,7 @@ import {
   NO_JUMP_LIST_REMOVALS,
   type SpecSearchFilter,
   canonicalWebKey,
+  resolveWebImage,
   resolveWebLink,
 } from '@mdx/core';
 import type { EmbedResolver, WikiLinkSuggester } from '@mdx/editor';
@@ -497,6 +498,7 @@ export class ViewerController {
   private renderedNoteList: object | undefined;
   private renderedSpecRendering: object | undefined;
   private renderedProtectedPictures: object | undefined;
+  private hasRenderedWebImages = false;
   private specDocumentRenderings: SpecDocumentRenderings | undefined;
   private renderedText: string | undefined;
   private hasRenderedSourceLines = false;
@@ -1597,15 +1599,34 @@ export class ViewerController {
     return this.dependencies.renderer.render(markdown, {
       resolveResourceUrl: this.resourceResolverFor(document.location),
       ...this.notesRenderingFor(document.location),
+      ...this.remoteImagesPart(document.location),
     }).html;
   }
 
-  private resourceResolverFor(location: DocumentLocation): ResourceUrlResolver {
+  private resourceResolverFor(location: DocumentLocation, onHeldBack?: () => void): ResourceUrlResolver {
     if (isProtectedNoteLocation(location)) {
       return (source) => this.protectedNotesActions?.pictureUrls.urlOf(location, source);
     }
     const { resources } = this.dependencies;
+    if (isRemoteLocation(location)) {
+      return (source) => this.webPictureUrl(location.canonicalKey, source, onHeldBack);
+    }
     return (source) => (hasFile(location) ? resources?.imageUrl(location.displayPath, source) : undefined);
+  }
+
+  /**
+   * A web picture is asked for by its full address, which the desktop checks again before fetching.
+   * Consent is checked here as well: a relative reference becomes a web address only at this point,
+   * so the renderer's own gate, which reads the source text, cannot see that it is remote.
+   */
+  private webPictureUrl(canonicalKey: string, source: string, onHeldBack?: () => void): string | undefined {
+    const address = resolveWebImage(canonicalKey, source);
+    if (address === undefined) return undefined;
+    if (!this.areWebImagesAllowed(canonicalKey)) {
+      onHeldBack?.();
+      return undefined;
+    }
+    return this.dependencies.resources?.imageUrl(canonicalKey, address);
   }
 
   hasUnsavedDocuments(): boolean {
@@ -1892,6 +1913,7 @@ export class ViewerController {
     refreshWebDocument: ({ canonicalKey }) => this.webDocumentActions.refresh(canonicalKey),
     fetchWebDocumentAgain: ({ canonicalKey }) => this.webDocumentActions.fetchAgain(canonicalKey),
     saveWebDocumentCopy: ({ canonicalKey }) => this.webDocumentActions.saveCopy(canonicalKey),
+    allowWebDocumentImages: ({ canonicalKey }) => this.webDocumentActions.allowImages(canonicalKey),
     openSavedCopy: ({ path }) => this.openDocument(path),
     revealInFileManager: ({ path }) => this.revealInFileManager(path),
     toggleFullScreen: () => this.dependencies.desktopShell?.toggleFullScreen(),
@@ -2711,10 +2733,20 @@ export class ViewerController {
     const noteList = this.notesActions?.noteListVersion();
     const specRendering = this.specRenderingVersion();
     const protectedPictures = this.protectedNotesActions?.pictureUrls.version();
-    const next = { document, text, shouldMarkSourceLines, noteList, specRendering, protectedPictures };
+    const hasWebImages = this.areWebImagesAllowedFor(document);
+    const next = {
+      document,
+      text,
+      shouldMarkSourceLines,
+      noteList,
+      specRendering,
+      protectedPictures,
+      hasWebImages,
+    };
     if (!this.isRenderUpToDate(next)) {
       this.renderedSpecRendering = specRendering;
       this.renderedProtectedPictures = protectedPictures;
+      this.hasRenderedWebImages = hasWebImages;
       this.renderedNoteList = noteList;
       this.renderedDocument = document;
       this.renderedText = text;
@@ -2745,6 +2777,7 @@ export class ViewerController {
     readonly noteList: object | undefined;
     readonly specRendering: object | undefined;
     readonly protectedPictures: object | undefined;
+    readonly hasWebImages: boolean;
   }): boolean {
     return (
       next.document === this.renderedDocument &&
@@ -2752,7 +2785,8 @@ export class ViewerController {
       next.shouldMarkSourceLines === this.hasRenderedSourceLines &&
       next.noteList === this.renderedNoteList &&
       next.specRendering === this.renderedSpecRendering &&
-      next.protectedPictures === this.renderedProtectedPictures
+      next.protectedPictures === this.renderedProtectedPictures &&
+      next.hasWebImages === this.hasRenderedWebImages
     );
   }
   /** While the document is edited without a preview beside it, its last rendered text is enough. */
@@ -2807,11 +2841,13 @@ export class ViewerController {
     shouldMarkSourceLines: boolean,
   ): RenderedActiveDocument {
     const isUntitled = isUntitledLocation(document.location);
+    let heldBackPictures = 0;
     const { html, sections, outline, blockedImageCount, frontMatter } = this.renderedContent(text, {
-      resolveResourceUrl: this.resourceResolverFor(document.location),
+      resolveResourceUrl: this.resourceResolverFor(document.location, () => (heldBackPictures += 1)),
       includeSourceLines: shouldMarkSourceLines,
       ...this.notesRenderingFor(document.location),
       ...this.specRenderingFor(document.location),
+      ...this.remoteImagesPart(document.location),
     });
     return {
       canonicalKey: document.location.canonicalKey,
@@ -2833,9 +2869,24 @@ export class ViewerController {
       ...this.picturesVersionPart(document.location),
       ...this.fetchTimePart(document.location),
       get blockedImageCount() {
-        return blockedImageCount();
+        const counted = blockedImageCount();
+        return counted + heldBackPictures;
       },
     };
+  }
+
+  /** A web document's pictures are left out until its reader has allowed them. */
+  private remoteImagesPart({ canonicalKey }: DocumentLocation): { loadRemoteImages?: true } {
+    return this.areWebImagesAllowed(canonicalKey) ? { loadRemoteImages: true } : {};
+  }
+
+  private areWebImagesAllowedFor(document: OpenedDocument | undefined): boolean {
+    return document !== undefined && this.areWebImagesAllowed(document.location.canonicalKey);
+  }
+
+  private areWebImagesAllowed(canonicalKey: string): boolean {
+    const status = this.dependencies.session.webDocumentStatus(canonicalKey);
+    return status?.state === 'shown' && status.imagesAllowed;
   }
 
   private fetchTimePart({ canonicalKey }: DocumentLocation): { fetchedAtMs?: number } {

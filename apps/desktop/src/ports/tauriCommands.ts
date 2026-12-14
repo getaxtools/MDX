@@ -259,6 +259,7 @@ export const tauriCommands = {
   setRemoteCacheLimit: (megabytes: number) => invoke<number>('set_remote_cache_limit', { megabytes }),
   saveRemoteDocumentCopy: (documentKey: string, fetchedAtMs: number) =>
     invoke<string | null>('save_remote_document_copy', { documentKey, fetchedAtMs }),
+  allowRemoteImages: (documentKey: string) => invoke<null>('allow_remote_images', { documentKey }),
 };
 
 export const OPEN_DOCUMENTS_EVENT = 'open-documents';

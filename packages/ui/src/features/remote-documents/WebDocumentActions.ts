@@ -61,6 +61,15 @@ export class WebDocumentActions {
     }
   }
 
+  /** Lets this document's pictures load from now on; the answer is kept with its offline copy. */
+  async allowImages(canonicalKey: string): Promise<void> {
+    try {
+      await this.dependencies.session.allowWebDocumentImages(canonicalKey);
+    } catch (error) {
+      this.showFailure(error, hasNoCopyOfShownVersion(error) ? this.fetchAgainActions(canonicalKey) : []);
+    }
+  }
+
   /** An edit attempt leaves the web tab read-only and offers a copy that can be edited. */
   offerCopy(canonicalKey: string): void {
     this.callbacks.showNotice('webDocument.readOnlyEditAttempt', undefined, [

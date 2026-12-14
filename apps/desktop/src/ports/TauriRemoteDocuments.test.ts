@@ -65,6 +65,7 @@ function backendWithOneDocument() {
       if (args.documentKey !== ADDRESS) return refuse('notStored');
       return args.fetchedAtMs === FETCHED_AT_MS ? SAVED_COPY : refuse('otherVersionStored');
     },
+    allow_remote_images: (args) => (args.documentKey === ADDRESS ? null : refuse('notStored')),
   });
   return new TauriRemoteDocuments();
 }
@@ -77,12 +78,28 @@ function fakeWithOneDocument() {
   return remote;
 }
 
+/** The same document, on a machine whose organisation blocks web pictures. */
+function blockedBackend() {
+  const port = backendWithOneDocument();
+  mockCommands({
+    allow_remote_images: () => refuse('invalidRequest'),
+    open_cached_remote_document: () => ({ ...COPY, etag: null, lastModified: null }),
+  });
+  return port;
+}
+
+function blockedFake() {
+  const remote = fakeWithOneDocument();
+  remote.areImagesBlockedByOrganisation = true;
+  return remote;
+}
+
 afterEach(() => clearMocks());
 
-describe.each<[string, () => RemoteDocumentsPort]>([
-  ['InMemoryRemoteDocuments', fakeWithOneDocument],
-  ['TauriRemoteDocuments', backendWithOneDocument],
-])('%s as a RemoteDocumentsPort', (_name, createPort) => {
+describe.each<[string, () => RemoteDocumentsPort, () => RemoteDocumentsPort]>([
+  ['InMemoryRemoteDocuments', fakeWithOneDocument, blockedFake],
+  ['TauriRemoteDocuments', backendWithOneDocument, blockedBackend],
+])('%s as a RemoteDocumentsPort', (_name, createPort, createBlockedPort) => {
   it('answers a fetched document, leaving out the validators the server did not give', async () => {
     const answer = await createPort().fetch({ requestId: 'r1', address: ADDRESS, openTabKeys: OPEN_TABS });
 
@@ -117,6 +134,21 @@ describe.each<[string, () => RemoteDocumentsPort]>([
     const saving = createPort().saveCopy(ADDRESS, FETCHED_AT_MS + 1);
 
     await expect(saving).rejects.toEqual(new RemoteCacheError('otherVersionStored'));
+  });
+
+  it('lets a stored document show its pictures and reports a document without a copy as not stored', async () => {
+    const port = createPort();
+
+    await expect(port.allowImages(ADDRESS)).resolves.toBeUndefined();
+    await expect(port.allowImages(MISSING)).rejects.toEqual(new RemoteCacheError('notStored'));
+  });
+
+  it('keeps no answer about pictures when the organisation blocks them', async () => {
+    const blocked = createBlockedPort();
+
+    await expect(blocked.allowImages(ADDRESS)).rejects.toEqual(new RemoteCacheError('invalidRequest'));
+
+    await expect(blocked.openCachedCopy(ADDRESS)).resolves.toStrictEqual(COPY);
   });
 
   it('measures and clears the offline copies', async () => {

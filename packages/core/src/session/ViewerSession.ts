@@ -495,6 +495,17 @@ export class ViewerSession {
     return this.webDocuments.saveCopy(canonicalKey);
   }
 
+  /**
+   * Records that the reader allowed the pictures of an open web tab, and tells the view to render
+   * again so they load. Any other tab is left alone: consent belongs to the document on screen.
+   */
+  async allowWebDocumentImages(canonicalKey: string): Promise<void> {
+    const tab = this.tabOf(canonicalKey);
+    if (!tab || !isRemoteLocation(tab.location)) return;
+    await this.webDocuments.allowImages(canonicalKey);
+    this.replaceState({ ...this.state });
+  }
+
   /** What an open web tab shows, or undefined for any other tab. */
   webDocumentStatus(canonicalKey: string): WebDocumentStatus | undefined {
     return this.webDocuments.status(canonicalKey);

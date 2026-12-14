@@ -27,6 +27,8 @@ export class InMemoryRemoteDocuments implements RemoteDocumentsPort {
   readonly savedCopies: { readonly documentKey: string; readonly path: string; readonly text: string }[] = [];
   /** Set as the organisation's policy would: every fetch is refused, offline copies still open. */
   isTurnedOffByOrganisation = false;
+  /** The separate policy that blocks web pictures: consent is refused, documents still open. */
+  areImagesBlockedByOrganisation = false;
   private readonly running = new Map<string, (isCancelled: boolean) => void>();
 
   async fetch(request: RemoteDocumentRequest): Promise<RemoteDocumentAnswer> {
@@ -85,6 +87,14 @@ export class InMemoryRemoteDocuments implements RemoteDocumentsPort {
 
   areTurnedOffByOrganisation(): Promise<boolean> {
     return Promise.resolve(this.isTurnedOffByOrganisation);
+  }
+
+  allowImages(documentKey: string): Promise<void> {
+    if (this.areImagesBlockedByOrganisation) return Promise.reject(new RemoteCacheError('invalidRequest'));
+    const copy = this.copies.get(documentKey);
+    if (!copy) return Promise.reject(new RemoteCacheError('notStored'));
+    this.copies.set(documentKey, { ...copy, imagesAllowed: true });
+    return Promise.resolve();
   }
 
   private keepCopy(documentKey: string, document: RemoteDocumentText & { fetchedAtMs: number }): void {

@@ -254,6 +254,27 @@ describe('ViewerSession web documents', () => {
     expect(remoteDocuments.requests).toHaveLength(1);
   });
 
+  it('holds back the pictures of a freshly opened web document', async () => {
+    const { session } = createSession();
+
+    await session.openWebDocument(README_KEY, 'open-readme');
+
+    expect(session.webDocumentStatus(README_KEY)).toMatchObject({ imagesAllowed: false });
+  });
+
+  it('remembers with the offline copy that a web document may show its pictures', async () => {
+    const { session, appState, remoteDocuments } = createSession();
+    await session.openWebDocument(README_KEY, 'open-readme');
+
+    await session.allowWebDocumentImages(README_KEY);
+    await session.save();
+
+    expect(session.webDocumentStatus(README_KEY)).toMatchObject({ imagesAllowed: true });
+    const restarted = createSession({ appState, remoteDocuments });
+    await restarted.session.restore();
+    expect(restarted.session.webDocumentStatus(README_KEY)).toMatchObject({ imagesAllowed: true });
+  });
+
   it('opens a web document read-only in a tab named by its address, with its fetch time', async () => {
     const { session, remoteDocuments } = createSession();
 
@@ -269,6 +290,7 @@ describe('ViewerSession web documents', () => {
       state: 'shown',
       fetchedAtMs: FETCHED_AT_MS,
       finalAddress: README_KEY,
+      imagesAllowed: false,
     });
     expect(remoteDocuments.requests).toEqual([
       { requestId: 'open-page', address: README_KEY, openTabKeys: [] },
@@ -462,6 +484,18 @@ describe('ViewerSession web documents', () => {
     expect(await session.loadActiveDocument()).toMatchObject({ text: '# Guide v2' });
     expect(session.webDocumentStatus(GUIDE_KEY)).toMatchObject({ fetchedAtMs: 9_000 });
     expect(session.currentState().tabStrip.tabs()[0]?.scrollRatio).toBe(0.5);
+  });
+
+  it("keeps the reader's answer about pictures when a refresh brings a changed document", async () => {
+    const { session, remoteDocuments } = createSession();
+    await session.openWebDocument(GUIDE_KEY, 'open-guide');
+    await session.allowWebDocumentImages(GUIDE_KEY);
+    remoteDocuments.answers.set(GUIDE_KEY, { ...fetched('# Guide v2', GUIDE_KEY), fetchedAtMs: 9_000 });
+
+    await session.refreshWebDocument(GUIDE_KEY, 'refresh-guide');
+
+    expect(session.webDocumentStatus(GUIDE_KEY)).toMatchObject({ imagesAllowed: true });
+    expect(remoteDocuments.copies.get(GUIDE_KEY)?.imagesAllowed).toBe(true);
   });
 
   it('refreshes a web tab whose offline copy is missing with a plain fetch', async () => {

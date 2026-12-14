@@ -465,4 +465,5 @@ export {
   type WebAddressRefusal,
   type WebAddressResult,
 } from './remote-documents/parseWebAddress';
+export { resolveWebImage } from './remote-documents/resolveWebImage';
 export { resolveWebLink, type WebLinkRefusal, type WebLinkTarget } from './remote-documents/resolveWebLink';

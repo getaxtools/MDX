@@ -37,6 +37,10 @@ export class TauriRemoteDocuments implements RemoteDocumentsPort {
     return (await caching(tauriCommands.saveRemoteDocumentCopy(documentKey, fetchedAtMs))) ?? undefined;
   }
 
+  async allowImages(documentKey: string): Promise<void> {
+    await caching(tauriCommands.allowRemoteImages(documentKey));
+  }
+
   async areTurnedOffByOrganisation(): Promise<boolean> {
     try {
       return (await tauriCommands.areWebDocumentsTurnedOff()) !== false;

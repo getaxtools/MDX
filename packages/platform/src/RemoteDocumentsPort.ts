@@ -123,4 +123,10 @@ export interface RemoteDocumentsPort {
   saveCopy(documentKey: string, fetchedAtMs: number): Promise<string | undefined>;
   /** True when the organisation turned web documents off, or when that cannot be read; never rejects. */
   areTurnedOffByOrganisation(): Promise<boolean>;
+  /**
+   * Records that the reader allowed the pictures in this document, so they may be fetched. Rejects
+   * with a `RemoteCacheError`, which is `invalidRequest` when the organisation blocks web pictures,
+   * since a blocked machine must not keep an answer that would take effect once the policy is lifted.
+   */
+  allowImages(documentKey: string): Promise<void>;
 }

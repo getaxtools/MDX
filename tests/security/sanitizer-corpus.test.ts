@@ -169,4 +169,35 @@ describe('sanitizer corpus', () => {
       );
     });
   });
+
+  // The hold-back test reads the source text, so a reference that only becomes remote once it is
+  // resolved against a web address slips past it. Refusing it is the resolver's job, kept by
+  // resolveWebImage's own tests and by the consent check the viewer puts in front of it.
+  describe('a relative picture reference', () => {
+    const relative = '![Diagram](images/diagram.png)';
+
+    it('is neither held back nor counted, because its text is not remote', () => {
+      const rendering = renderer.render(relative);
+      const container = document.createElement('div');
+      container.innerHTML = rendering.html;
+
+      expect(rendering.blockedImageCount).toBe(0);
+      expect(container.querySelectorAll('img[data-mdx-blocked-src]')).toHaveLength(0);
+    });
+
+    it('is handed to the resolver even while remote pictures are held back', () => {
+      const asked: string[] = [];
+      const asking = createMarkdownRenderer({
+        window,
+        resolveResourceUrl: (source) => {
+          asked.push(source);
+          return undefined;
+        },
+      });
+
+      asking.render(relative, { loadRemoteImages: false });
+
+      expect(asked).toEqual(['images/diagram.png']);
+    });
+  });
 });
