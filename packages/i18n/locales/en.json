@@ -1612,6 +1612,7 @@
   "windows.workspaceNotFound": "That workspace no longer exists.",
   "viewer.panel.loadFailed": "MDX could not open that panel. Restart MDX to open it.",
   "viewer.specViewer.loadFailed": "MDX could not load the Spec viewer. Restart MDX to show its projects.",
+  "viewer.notes.loadFailed": "MDX could not load the notes features. Restart MDX to use your notes.",
   "workspaces.delete.shownInAnotherWindow": "{name} is open in another window, so it was not deleted. Close it there first; that window is now in front.",
   "windows.workspaceDeletedElsewhere": "The workspace this window showed was deleted in another window, so it shows the workspace used before.",
   "editor.richText.embed": "Embedded note {target}",

@@ -61,6 +61,19 @@ const CODE_OF_KINDS_AND_FEATURES: Readonly<Record<string, readonly string[]>> = 
     'packages/ui/src/features/spec-viewer/SpecProjectsSection.svelte',
   ],
   promptInjectionCheck: ['packages/ui/src/features/prompt-injection/checkInjectionText.ts'],
+  notes: [
+    'packages/ui/src/features/notes/notesCode.ts',
+    'packages/ui/src/features/notes/NotesActions.ts',
+    'packages/ui/src/features/notes/NotesIndexActions.ts',
+    'packages/ui/src/features/notes/NoteTemplateActions.ts',
+    'packages/ui/src/features/notes/NoteTransferActions.ts',
+    'packages/ui/src/features/notes/NoteTrashActions.ts',
+    'packages/ui/src/features/notes-location/NotesLocationActions.ts',
+    'packages/ui/src/features/notes-location/NotesMoveActions.ts',
+    'packages/ui/src/features/protected-notes/ProtectedNotesActions.ts',
+    'packages/ui/src/features/protected-notes/ProtectedCopy.ts',
+    'packages/ui/src/features/protected-notes/ProtectedNoteSearch.ts',
+  ],
 };
 const MODULE_EXTENSIONS = ['', '.ts', '.svelte', '.js', '/index.ts'];
 /** `import x from 'y'`, `export { x } from 'y'` and `import 'y'`, leaving out type-only imports. */

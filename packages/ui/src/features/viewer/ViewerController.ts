@@ -132,16 +132,16 @@ import {
   type WorkspaceFileCommand,
 } from '../workspaces/workspaceCommands';
 import { WorkspaceFileActions, type PendingWorkspaceFile } from '../workspaces/WorkspaceFileActions';
-import { NotesLocationActions } from '../notes-location/NotesLocationActions';
+import type { NotesLocationActions } from '../notes-location/NotesLocationActions';
 import { isNotesLocationCommand } from '../notes-location/notesLocationCommands';
-import { NotesMoveActions, type NotesMoveDialog } from '../notes-location/NotesMoveActions';
+import type { NotesMoveActions, NotesMoveDialog } from '../notes-location/NotesMoveActions';
 import { isNotesMoveCommand, type NotesMoveCommand } from '../notes-location/notesMoveCommands';
-import { notesMoveStatusText } from '../notes-location/notesMoveText';
 import type { MoveNotice } from '../notes-location/moveProblemNotice';
-import { NotesActions, type NotesActionsDependencies, type NotesView } from '../notes/NotesActions';
+import type { NotesActions, NotesActionsDependencies, NotesView } from '../notes/NotesActions';
+import type * as NotesCode from '../notes/notesCode';
 import { isNotesCommand, type NotesCommand } from '../notes/notesCommands';
 import type { NoteTransferDialog } from '../notes/NoteTransferActions';
-import { NotesIndexActions, type NoteBacklinks } from '../notes/NotesIndexActions';
+import type { NotesIndexActions, NoteBacklinks } from '../notes/NotesIndexActions';
 import type {
   SpecViewerActions,
   SpecWatchRequests,
@@ -180,14 +180,20 @@ import {
 import { commandForMenuItem, type ViewerCommand } from './viewerCommands';
 import { NO_PROTECTED_DOCUMENTS, type ProtectedDocuments } from '../editing/editorSpellCheck';
 import { OwedLeftoverWarnings, type NoticeText } from '../protected-notes/OwedLeftoverWarnings';
-import { ProtectedNotesActions, type ProtectedNotesView } from '../protected-notes/ProtectedNotesActions';
+import type { ProtectedNotesActions, ProtectedNotesView } from '../protected-notes/ProtectedNotesActions';
 import { BROWSER_OBJECT_URLS, type PictureObjectUrls } from '../protected-notes/ProtectedPictureUrls';
 import { isProtectedContentShown } from '../protected-notes/protectedContentShown';
-import { ProtectedCopy } from '../protected-notes/ProtectedCopy';
+import type { ProtectedCopy } from '../protected-notes/ProtectedCopy';
 import {
   isProtectedNotesCommand,
   type ProtectedNotesCommand,
 } from '../protected-notes/protectedNotesCommands';
+
+export type NotesCodeLoader = () => Promise<typeof NotesCode>;
+
+function loadNotesCode(): Promise<typeof NotesCode> {
+  return import('../notes/notesCode');
+}
 
 export const STATE_SAVE_DELAY_MS = 500;
 const MOVE_NOTICE_ACTION_LABELS: Readonly<Record<NotesMoveCommand['kind'], MessageKey>> = {
@@ -269,6 +275,7 @@ export interface ViewerControllerDependencies {
   readonly startInjectionCheckWorker?: InjectionCheckWorkerStarter;
   /** Loads the prompt injection check code on the first check; tests pass one that is slow or fails. */
   readonly loadInjectionCheck?: InjectionCheckLoader;
+  readonly loadNotesCode?: NotesCodeLoader;
   /** Runs work once the shown document has been drawn; the next animation frame unless a test sets it. */
   readonly afterPaint?: (run: () => void) => void;
   /** Which documents belong to a protected section; none until protected notes supply the rule. */
@@ -501,12 +508,12 @@ export class ViewerController {
   private kindsPage: KindsPagePlace | undefined;
   private readonly workspaceActions: WorkspaceActions;
   private readonly workspaceFileActions: WorkspaceFileActions | undefined;
-  private readonly notesLocationActions: NotesLocationActions | undefined;
-  private readonly notesMoveActions: NotesMoveActions | undefined;
-  private readonly notesActions: NotesActions | undefined;
-  private readonly notesIndexActions: NotesIndexActions | undefined;
-  private readonly protectedNotesActions: ProtectedNotesActions | undefined;
-  private readonly protectedCopy: ProtectedCopy | undefined;
+  private notesLocationActions: NotesLocationActions | undefined;
+  private notesMoveActions: NotesMoveActions | undefined;
+  private notesActions: NotesActions | undefined;
+  private notesIndexActions: NotesIndexActions | undefined;
+  private protectedNotesActions: ProtectedNotesActions | undefined;
+  private protectedCopy: ProtectedCopy | undefined;
   /** Built only while the Spec viewer kind is on. */
   private specViewerActions: SpecViewerActions | undefined;
   private stopSpecViewerListening: (() => void) | undefined;
@@ -608,12 +615,6 @@ export class ViewerController {
     this.workspaceActions = this.createWorkspaceActions();
     this.appWindowActions = this.createAppWindowActions();
     this.workspaceFileActions = this.createWorkspaceFileActions();
-    this.notesLocationActions = this.createNotesLocationActions();
-    this.notesMoveActions = this.createNotesMoveActions();
-    this.notesActions = this.createNotesActions();
-    this.notesIndexActions = this.createNotesIndexActions();
-    this.protectedNotesActions = this.createProtectedNotesActions();
-    this.protectedCopy = this.createProtectedCopy();
     this.injectionChecks = this.createInjectionCheckActions();
   }
 
@@ -814,10 +815,10 @@ export class ViewerController {
     return renderings.prepare(document.location, view);
   }
 
-  private createNotesActions(): NotesActions | undefined {
+  private createNotesActions(code: typeof NotesCode): NotesActions | undefined {
     const { session, noteFiles } = this.dependencies;
     if (!noteFiles) return undefined;
-    return new NotesActions({
+    return new code.NotesActions({
       session,
       noteFiles,
       ...(this.dependencies.notesIndex ? { notesIndex: this.dependencies.notesIndex } : {}),
@@ -853,10 +854,10 @@ export class ViewerController {
     });
   }
 
-  private createProtectedNotesActions(): ProtectedNotesActions | undefined {
+  private createProtectedNotesActions(code: typeof NotesCode): ProtectedNotesActions | undefined {
     const { session, protectedNotes } = this.dependencies;
     if (!protectedNotes) return undefined;
-    return new ProtectedNotesActions({
+    return new code.ProtectedNotesActions({
       session,
       protectedNotes,
       whenWindowReported: () => this.appWindowActions?.whenReported() ?? Promise.resolve(),
@@ -912,10 +913,10 @@ export class ViewerController {
     return true;
   }
 
-  private createProtectedCopy(): ProtectedCopy | undefined {
+  private createProtectedCopy(code: typeof NotesCode): ProtectedCopy | undefined {
     const { session, protectedNotes } = this.dependencies;
     if (!protectedNotes) return undefined;
-    return new ProtectedCopy({
+    return new code.ProtectedCopy({
       activeLocation: () => session.currentState().tabStrip.activeTab()?.location,
       shownSection: () => {
         const shown = session.shownWorkspace();
@@ -969,10 +970,10 @@ export class ViewerController {
     return this.notesActions?.listFolder(folderPath) ?? Promise.resolve({ folders: [], documents: [] });
   }
 
-  private createNotesLocationActions(): NotesLocationActions | undefined {
+  private createNotesLocationActions(code: typeof NotesCode): NotesLocationActions | undefined {
     const { session, notesLocations } = this.dependencies;
     if (!notesLocations) return undefined;
-    return new NotesLocationActions({
+    return new code.NotesLocationActions({
       session,
       notesLocations,
       pickFolder: () => this.pickNotesFolder(),
@@ -984,10 +985,10 @@ export class ViewerController {
     });
   }
 
-  private createNotesMoveActions(): NotesMoveActions | undefined {
+  private createNotesMoveActions(code: typeof NotesCode): NotesMoveActions | undefined {
     const { session, notesMoves, translator } = this.dependencies;
     if (!notesMoves) return undefined;
-    return new NotesMoveActions({
+    return new code.NotesMoveActions({
       session,
       notesMoves,
       locale: translator.locale,
@@ -1039,10 +1040,10 @@ export class ViewerController {
     return true;
   }
 
-  private createNotesIndexActions(): NotesIndexActions | undefined {
+  private createNotesIndexActions(code: typeof NotesCode): NotesIndexActions | undefined {
     const { notesIndex } = this.dependencies;
     if (!notesIndex) return undefined;
-    return new NotesIndexActions({
+    return new code.NotesIndexActions({
       notesIndex,
       onChange: () => this.publish(this.composeSnapshot(this.snapshot.notice)),
       onNotesChanged: () => {
@@ -1312,10 +1313,11 @@ export class ViewerController {
     const { session, requests, appWindows } = this.dependencies;
     this.areWebDocumentsTurnedOff = await session.areWebDocumentsTurnedOff();
     const restoreOutcome = await session.restore(await appWindows?.startupWorkspaceId());
+    const hasNotesCode = await this.startNotesCode();
     whenRestored?.();
     this.navigation.recordActiveDocument();
     this.publish(this.composeSnapshot(undefined));
-    this.reportRestoreOutcome(restoreOutcome);
+    this.reportStartNotice(restoreOutcome, hasNotesCode);
     this.stopActions.push(session.subscribe(() => this.handleSessionChange()));
     this.stopActions.push(requests.onDocumentsRequested((paths) => void this.openDocuments(paths)));
     this.stopActions.push(
@@ -1345,6 +1347,15 @@ export class ViewerController {
     if (this.appWindowActions) this.stopActions.push(await this.appWindowActions.start());
     if (this.protectedNotesActions) this.stopActions.push(this.protectedNotesActions.start());
     await this.protectedNotesActions?.refreshIfChanged();
+  }
+
+  /**
+   * The one notice a start may leave on screen. A warning about the reader's own saved state matters
+   * more than the notes features being off, so it keeps the place when both happened.
+   */
+  private reportStartNotice(restoreOutcome: RestoreOutcome, hasNotesCode: boolean): void {
+    this.reportRestoreOutcome(restoreOutcome);
+    if (!hasNotesCode && !this.shownNotice) this.showNotice('viewer.notes.loadFailed');
   }
 
   private reportRestoreOutcome({
@@ -2987,6 +2998,26 @@ export class ViewerController {
     };
   }
 
+  private notesCode: typeof NotesCode | undefined;
+
+  /**
+   * Builds the notes and protected-notes actions, which are loaded apart from the start chunk.
+   * Reports whether the code arrived, so the window still opens when it did not.
+   */
+  private async startNotesCode(): Promise<boolean> {
+    const { loadNotesCode: load = loadNotesCode } = this.dependencies;
+    const code = await load().catch(() => undefined);
+    if (!code) return false;
+    this.notesCode = code;
+    this.notesLocationActions = this.createNotesLocationActions(code);
+    this.notesMoveActions = this.createNotesMoveActions(code);
+    this.notesActions = this.createNotesActions(code);
+    this.notesIndexActions = this.createNotesIndexActions(code);
+    this.protectedNotesActions = this.createProtectedNotesActions(code);
+    this.protectedCopy = this.createProtectedCopy(code);
+    return true;
+  }
+
   private notesMovePart(): Pick<
     ViewerSnapshot,
     'notesMoveDialog' | 'notesMoveStatus' | 'isActiveDocumentReadOnly'
@@ -2998,7 +3029,9 @@ export class ViewerController {
     const activeKey = this.dependencies.session.currentState().tabStrip.activeTab()?.location.canonicalKey;
     return {
       ...(dialog ? { notesMoveDialog: dialog } : {}),
-      ...(status ? { notesMoveStatus: notesMoveStatusText(status, this.dependencies.translator) } : {}),
+      ...(status && this.notesCode
+        ? { notesMoveStatus: this.notesCode.notesMoveStatusText(status, this.dependencies.translator) }
+        : {}),
       ...(activeKey !== undefined && this.isInMovingNotes(activeKey)
         ? { isActiveDocumentReadOnly: true }
         : {}),
