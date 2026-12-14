@@ -73,6 +73,14 @@ const CODE_OF_KINDS_AND_FEATURES: Readonly<Record<string, readonly string[]>> = 
     'packages/ui/src/features/protected-notes/ProtectedNotesActions.ts',
     'packages/ui/src/features/protected-notes/ProtectedCopy.ts',
     'packages/ui/src/features/protected-notes/ProtectedNoteSearch.ts',
+    'packages/ui/src/features/notes-location/notesMoveText.ts',
+    'packages/ui/src/features/notes/NoteBacklinks.svelte',
+    'packages/ui/src/features/notes/NotesSection.svelte',
+    'packages/ui/src/features/notes/NoteTagsSection.svelte',
+    'packages/ui/src/features/notes/NoteTreeLevel.svelte',
+    'packages/ui/src/features/notes-location/NotesLocationMissing.svelte',
+    'packages/ui/src/features/notes-location/NotesMoveDialog.svelte',
+    'packages/ui/src/features/protected-notes/ProtectedNotesSection.svelte',
   ],
 };
 const MODULE_EXTENSIONS = ['', '.ts', '.svelte', '.js', '/index.ts'];

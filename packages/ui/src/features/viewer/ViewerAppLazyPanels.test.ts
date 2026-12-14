@@ -6,9 +6,11 @@ import {
   InMemoryDocumentFiles,
   InMemoryDocumentLinks,
   InMemoryDocumentRequests,
+  InMemoryFolders,
   InMemoryNoteFiles,
   InMemoryNotesIndex,
   InMemoryNotesLocations,
+  InMemoryNotesMoves,
   InMemoryNoteTransfer,
   InMemorySpecProjects,
   InMemoryWorkspaceFiles,
@@ -36,6 +38,17 @@ vi.mock('./viewerPanels', async (importOriginal) => {
       noteImport: failingModule(),
       noteLinkUpdates: failingModule(),
       kindSettings: failingModule(),
+    },
+  };
+});
+
+vi.mock('../notes/notesViews', async (importOriginal) => {
+  const { notesViews } = await importOriginal<typeof import('../notes/notesViews')>();
+  const { LazyModule } = await import('../lazy-panels/LazyModule');
+  return {
+    notesViews: {
+      ...notesViews,
+      moveDialog: new LazyModule<never>(() => Promise.reject(new Error('chunk missing'))),
     },
   };
 });
@@ -96,6 +109,7 @@ async function renderViewerInJournal() {
   const noteFiles = new InMemoryNoteFiles({ texts });
   const notesIndex = new InMemoryNotesIndex();
   const noteTransfer = new InMemoryNoteTransfer();
+  const folders = new InMemoryFolders();
   let nextId = 0;
   const session = new ViewerSession({
     documentFiles: new InMemoryDocumentFiles(texts),
@@ -111,6 +125,8 @@ async function renderViewerInJournal() {
     renderer: createMarkdownRenderer({ window }),
     translator,
     notesLocations: new InMemoryNotesLocations(),
+    notesMoves: new InMemoryNotesMoves(),
+    folders,
     noteFiles,
     notesIndex,
     noteTransfer,
@@ -140,7 +156,7 @@ async function renderViewerInJournal() {
       isWatched: true,
     });
   const snapshot = renderApp(controller);
-  return { controller, noteFiles, notesIndex, noteTransfer, snapshot };
+  return { controller, folders, noteFiles, notesIndex, noteTransfer, snapshot };
 }
 
 async function renderViewerInSpecWorkspace() {
@@ -318,5 +334,17 @@ describe('ViewerApp panels whose code cannot load', () => {
     expect(snapshot()?.openDialog).toBeUndefined();
     expect(snapshot()?.notes?.linkUpdates).toBeUndefined();
     expect(noteFiles.textOf('E:\\Journal\\Inbox.md')).toBe(INBOX_TEXT);
+  });
+
+  it('pauses a notes move whose dialog cannot load, and still offers to resume it', async () => {
+    const { controller, folders, snapshot } = await renderViewerInJournal();
+    folders.pickedFolder = 'E:\\Archive';
+
+    await controller.execute({ kind: 'changeNotesLocation' });
+
+    const paused = translator.translate('notesLocation.move.paused');
+    expect(await screen.findByText(paused)).toBeTruthy();
+    expect(snapshot()?.notesMoveDialog).toBeUndefined();
+    expect(snapshot()?.noticeActions?.map((action) => action.label)).toEqual(['Resume', 'Cancel Move']);
   });
 });

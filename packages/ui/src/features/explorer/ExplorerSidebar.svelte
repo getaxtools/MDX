@@ -5,10 +5,8 @@
   import FavouritesSection from '../favourites/FavouritesSection.svelte';
   import RecentFilesSection from '../recent-files/RecentFilesSection.svelte';
   import type { ViewerCommand } from '../viewer/viewerCommands';
-  import NotesSection from '../notes/NotesSection.svelte';
-  import NoteTagsSection from '../notes/NoteTagsSection.svelte';
+  import { notesViews } from '../notes/notesViews';
   import type { NotesView } from '../notes/NotesActions';
-  import ProtectedNotesSection from '../protected-notes/ProtectedNotesSection.svelte';
   import type { ProtectedNotesView } from '../protected-notes/ProtectedNotesActions';
   import LazyView from '../lazy-panels/LazyView.svelte';
   import { specViewerViews } from '../spec-viewer/specViewerViews';
@@ -152,23 +150,27 @@
   {@render divider('favourites')}
   <div class="section-slot" style:height={heightOf('folders')} bind:this={sectionSlots.folders}>
     {#if notes}
-      <NotesSection
-        locationPath={notes.locationPath}
-        revision={notes.revision}
-        isDeletionConfirmed={isNoteDeletionConfirmed}
-        {translator}
-        isExpanded={isExpanded('folders')}
-        onToggleExpanded={() => toggle('folders')}
-        {folderRevisions}
-        {activeDocumentKey}
-        onListFolder={onListNoteFolder}
-        {onShowFolder}
-        {onOpenDocument}
-        onCommand={onNotesCommand}
-        canMoveIntoProtected={protectedNotes?.state === 'unlocked' &&
-          protectedNotes.folderWarning === undefined}
-        memory={noteTreeMemory}
-      />
+      <LazyView module={notesViews.noteTreeSection} onFailed={onSectionLoadFailed}>
+        {#snippet children(NotesSection)}
+          <NotesSection
+            locationPath={notes.locationPath}
+            revision={notes.revision}
+            isDeletionConfirmed={isNoteDeletionConfirmed}
+            {translator}
+            isExpanded={isExpanded('folders')}
+            onToggleExpanded={() => toggle('folders')}
+            {folderRevisions}
+            {activeDocumentKey}
+            onListFolder={onListNoteFolder}
+            {onShowFolder}
+            {onOpenDocument}
+            onCommand={onNotesCommand}
+            canMoveIntoProtected={protectedNotes?.state === 'unlocked' &&
+              protectedNotes.folderWarning === undefined}
+            memory={noteTreeMemory}
+          />
+        {/snippet}
+      </LazyView>
     {:else if specProjects}
       <LazyView module={specViewerViews.projectsSection} onFailed={onSectionLoadFailed}>
         {#snippet children(SpecProjectsSection)}
@@ -216,26 +218,34 @@
   {@render divider('folders')}
   {#if notes && protectedNotes}
     <div class="section-slot">
-      <ProtectedNotesSection
-        view={protectedNotes}
-        {translator}
-        isExpanded={isExpanded('protectedNotes')}
-        onToggleExpanded={() => toggle('protectedNotes')}
-        {activeDocumentKey}
-        onCommand={(command: ViewerCommand) => void onNotesCommand(command)}
-      />
+      <LazyView module={notesViews.protectedSection} onFailed={onSectionLoadFailed}>
+        {#snippet children(ProtectedNotesSection)}
+          <ProtectedNotesSection
+            view={protectedNotes}
+            {translator}
+            isExpanded={isExpanded('protectedNotes')}
+            onToggleExpanded={() => toggle('protectedNotes')}
+            {activeDocumentKey}
+            onCommand={(command: ViewerCommand) => void onNotesCommand(command)}
+          />
+        {/snippet}
+      </LazyView>
     </div>
     <div class="section-divider" aria-hidden="true"></div>
   {/if}
   {#if notes}
     <div class="section-slot">
-      <NoteTagsSection
-        tags={notes.tags}
-        {translator}
-        isExpanded={isExpanded('tags')}
-        onToggleExpanded={() => toggle('tags')}
-        onCommand={(command: ViewerCommand) => void onNotesCommand(command)}
-      />
+      <LazyView module={notesViews.tagsSection} onFailed={onSectionLoadFailed}>
+        {#snippet children(NoteTagsSection)}
+          <NoteTagsSection
+            tags={notes.tags}
+            {translator}
+            isExpanded={isExpanded('tags')}
+            onToggleExpanded={() => toggle('tags')}
+            onCommand={(command: ViewerCommand) => void onNotesCommand(command)}
+          />
+        {/snippet}
+      </LazyView>
     </div>
     <div class="section-divider" aria-hidden="true"></div>
   {/if}

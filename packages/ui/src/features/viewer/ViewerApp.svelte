@@ -84,10 +84,8 @@
   import WorkspaceKindsPage from '../workspaces/WorkspaceKindsPage.svelte';
   import WorkspaceButton from '../workspaces/WorkspaceButton.svelte';
   import { isWorkspaceKindCommand } from '../control-wheel/workspaceKindCommands';
-  import NotesLocationMissing from '../notes-location/NotesLocationMissing.svelte';
-  import NotesMoveDialog from '../notes-location/NotesMoveDialog.svelte';
   import ProtectedSetUpDialog from '../protected-notes/ProtectedSetUpDialog.svelte';
-  import NoteBacklinks from '../notes/NoteBacklinks.svelte';
+  import { notesViews } from '../notes/notesViews';
   import { workspaceNameOf } from '../workspaces/workspaceCommands';
   import { recentWorkspaceLinks } from '../workspaces/recentWorkspaceLinks';
   import { SessionWordCounts } from '../word-goals/SessionWordCounts';
@@ -497,6 +495,11 @@
     void controller.execute(closing).then(() => controller.showNotice('viewer.panel.loadFailed'));
   }
 
+  /** For a dialog whose closing says more than the load failure does, and keeps the reader's next steps. */
+  function closeDialogThatFailedToLoadKeepingNotice(closing: ViewerCommand) {
+    void controller.execute(closing);
+  }
+
   function closeWorkspaceDialogThatFailedToLoad() {
     if (snapshot?.openDialog === 'openWorkspaceFile')
       closeDialogThatFailedToLoadWith({ kind: 'cancelOpenWorkspaceFile' });
@@ -583,12 +586,18 @@
 
 {#snippet backlinksFooter()}
   {#if snapshot?.noteBacklinks && snapshot.activeDocument}
-    <NoteBacklinks
-      backlinks={snapshot.noteBacklinks.backlinks}
-      noteName={noteNameOf(snapshot.activeDocument.fileName)}
-      {translator}
-      onCommand={(command: ViewerCommand) => void controller.execute(command)}
-    />
+    {@const backlinks = snapshot.noteBacklinks.backlinks}
+    {@const backlinkNoteName = noteNameOf(snapshot.activeDocument.fileName)}
+    <LazyView module={notesViews.backlinks} onFailed={reportViewThatFailedToLoad}>
+      {#snippet children(NoteBacklinks)}
+        <NoteBacklinks
+          {backlinks}
+          noteName={backlinkNoteName}
+          {translator}
+          onCommand={(command: ViewerCommand) => void controller.execute(command)}
+        />
+      {/snippet}
+    </LazyView>
   {/if}
 {/snippet}
 
@@ -840,11 +849,16 @@
               onClose={() => void closeKindsPage()}
             />
           {:else if snapshot.missingNotesLocation !== undefined}
-            <NotesLocationMissing
-              path={snapshot.missingNotesLocation}
-              {translator}
-              onCommand={(command: ViewerCommand) => void controller.execute(command)}
-            />
+            {@const missingLocationPath = snapshot.missingNotesLocation}
+            <LazyView module={notesViews.locationMissing} onFailed={reportViewThatFailedToLoad}>
+              {#snippet children(NotesLocationMissing)}
+                <NotesLocationMissing
+                  path={missingLocationPath}
+                  {translator}
+                  onCommand={(command: ViewerCommand) => void controller.execute(command)}
+                />
+              {/snippet}
+            </LazyView>
           {:else if !activeTab || !isReadingDocuments}
             <StartPage
               recentFiles={shownEntries(snapshot.viewer.recentFiles.entries())}
@@ -1437,11 +1451,21 @@
     />
   {/if}
   {#if snapshot.notesMoveDialog}
-    <NotesMoveDialog
-      dialog={snapshot.notesMoveDialog}
-      {translator}
-      onCommand={(command: ViewerCommand) => void controller.execute(command)}
-    />
+    {@const moveDialog = snapshot.notesMoveDialog}
+    <LazyView
+      module={notesViews.moveDialog}
+      isModal
+      shouldHoldKeys
+      onFailed={() => closeDialogThatFailedToLoadKeepingNotice({ kind: 'postponeNotesMove' })}
+    >
+      {#snippet children(NotesMoveDialog)}
+        <NotesMoveDialog
+          dialog={moveDialog}
+          {translator}
+          onCommand={(command: ViewerCommand) => void controller.execute(command)}
+        />
+      {/snippet}
+    </LazyView>
   {/if}
   {#if snapshot.openDialog === 'protectedPrintWarning'}
     <ConfirmDialog
