@@ -13,7 +13,7 @@ import {
   type ViewerSession,
 } from '@mdx/core';
 import type { EditorTextRange } from '@mdx/editor';
-import { isUntitledLocation, type OpenedDocument } from '@mdx/platform';
+import { isRemoteLocation, isUntitledLocation, type OpenedDocument } from '@mdx/platform';
 import { isCheckedForCharactersOnly } from './charactersOnlyCheck';
 import { findingEnd } from './findingEnd';
 import type { InjectionChecker } from './InjectionChecker';
@@ -91,12 +91,18 @@ function rangeOf(text: string, finding: InjectionFinding): EditorTextRange {
   return { from: { line: finding.line, column: finding.column }, to: findingEnd(text, finding) };
 }
 
+function originOf(opened: OpenedDocument): DocumentOrigin {
+  if (isUntitledLocation(opened.location)) return 'untitled';
+  return isRemoteLocation(opened.location) ? 'remote' : 'local';
+}
+
 function shownDocumentOf(opened: OpenedDocument, text: string, isAgentContext: boolean): ShownDocument {
-  const isUntitled = isUntitledLocation(opened.location);
+  const origin = originOf(opened);
+  const isUntitled = origin === 'untitled';
   return {
     documentKey: opened.location.canonicalKey,
     opened,
-    origin: isUntitled ? 'untitled' : 'local',
+    origin,
     ...(isUntitled ? {} : { location: opened.location.displayPath }),
     isAgentContext: !isUntitled && isAgentContext,
     text,

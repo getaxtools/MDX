@@ -119,7 +119,7 @@ async function viewerWithClosedWebEntry({ isFavourite = false } = {}) {
 }
 
 /** A viewer showing one web document, with every web document its links lead to available. */
-async function viewerWithOpenGuide({ guideKey = GUIDE_KEY } = {}) {
+async function viewerWithOpenGuide({ guideKey = GUIDE_KEY, guideText = '' } = {}) {
   const remoteDocuments = new InMemoryRemoteDocuments();
   for (const key of [
     guideKey,
@@ -129,6 +129,7 @@ async function viewerWithOpenGuide({ guideKey = GUIDE_KEY } = {}) {
   ]) {
     remoteDocuments.answers.set(key, fetchedAnswer(key, '# Linked\n\n## Install\n'));
   }
+  if (guideText) remoteDocuments.answers.set(guideKey, fetchedAnswer(guideKey, guideText));
   const documentFiles = new InMemoryDocumentFiles({});
   const session = new ViewerSession({
     documentFiles,
@@ -137,18 +138,23 @@ async function viewerWithOpenGuide({ guideKey = GUIDE_KEY } = {}) {
     remoteDocuments,
   });
   const links = new InMemoryDocumentLinks();
+  const paintedChecks: (() => void)[] = [];
   const controller = new ViewerController({
     session,
     requests: new InMemoryDocumentRequests([]),
     renderer: createMarkdownRenderer({ window }),
     translator: createTranslator(),
     links,
+    afterPaint: (run) => paintedChecks.push(run),
   });
   let latest: ViewerSnapshot | undefined;
   controller.subscribe((snapshot) => (latest = snapshot));
   await controller.start();
   await controller.execute({ kind: 'openWebAddress', address: guideKey });
-  return { controller, session, remoteDocuments, links, documentFiles, snapshot: () => latest };
+  const paint = () => {
+    for (const run of paintedChecks.splice(0)) run();
+  };
+  return { controller, session, remoteDocuments, links, documentFiles, paint, snapshot: () => latest };
 }
 
 function onlyEntryOf<Entry>(entries: readonly Entry[]): Entry {
@@ -203,6 +209,42 @@ describe('ViewerController web documents', () => {
 
     expect(events[0]).toBe('restored at 500 MB');
     expect(events).toContain('startup documents');
+  });
+
+  it('fetched copy checked: checks a fetched web document once it is shown, without asking again', async () => {
+    const { remoteDocuments, snapshot, paint } = await viewerWithOpenGuide({
+      guideText: '# Guide\n\nHello\u{E0068}\u{E0069}',
+    });
+    const requestsWhenShown = remoteDocuments.requests.length;
+
+    paint();
+
+    await vi.waitFor(() => expect(snapshot()?.injectionCheck?.status).toBe('checked'));
+    expect(snapshot()?.injectionCheck?.result?.findings.length).toBeGreaterThan(0);
+    expect(remoteDocuments.requests).toHaveLength(requestsWhenShown);
+  });
+
+  it('checks a fetched web document whose address holds an escape that is not text', async () => {
+    const { snapshot, paint } = await viewerWithOpenGuide({
+      guideKey: 'https://docs.test/%FF/guide.md',
+      guideText: '# Guide\n\nHello\u{E0068}\u{E0069}',
+    });
+
+    paint();
+
+    await vi.waitFor(() => expect(snapshot()?.injectionCheck?.status).toBe('checked'));
+    expect(snapshot()?.injectionCheck?.result?.findings.length).toBeGreaterThan(0);
+  });
+
+  it('leaves a fetched web document unchecked while the automatic check is off', async () => {
+    const { controller, snapshot, paint } = await viewerWithOpenGuide({
+      guideText: '# Guide\n\nHello\u{E0068}\u{E0069}',
+    });
+    await controller.execute({ kind: 'setAutomaticInjectionCheck', check: 'off' });
+
+    paint();
+
+    expect(snapshot()?.injectionCheck).toBeUndefined();
   });
 
   it('a relative image in a web document resolves to nothing local', async () => {
