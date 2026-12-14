@@ -9,12 +9,13 @@ use sha2::{Digest, Sha256};
 use crate::documents::encoding_for_label;
 
 use super::document_fetch::is_sendable_validator;
+use super::remote_images::MAX_REMOTE_IMAGE_BYTES;
 use super::response_limits::MAX_DOCUMENT_BYTES;
 use super::web_key::{is_canonical_web_key, is_web_address};
 
 /// Raised whenever the index's fields change; an index of another version is set aside and the
 /// cache starts empty.
-pub const CACHE_INDEX_VERSION: u32 = 1;
+pub const CACHE_INDEX_VERSION: u32 = 2;
 const INDEX_FILE_NAME: &str = "index.json";
 /// The last index this version could not use, kept for a look by hand until the cache is cleared.
 const SET_ASIDE_INDEX_FILE_NAME: &str = "index.corrupt.json";
@@ -24,21 +25,89 @@ const PENDING_SUFFIX: &str = ".pending";
 const PENDING_INDEX_FILE_NAME: &str = "index.json.pending";
 const SHA256_HEX_LENGTH: usize = 64;
 
+/// What a stored copy is of. A document and a picture may share an address, so the kind is part of
+/// what names a copy, and each kind is held to its own size limit and fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CopyKind {
+    Document,
+    Picture,
+}
+
+impl CopyKind {
+    pub fn size_limit(self) -> u64 {
+        match self {
+            Self::Document => MAX_DOCUMENT_BYTES,
+            Self::Picture => MAX_REMOTE_IMAGE_BYTES,
+        }
+    }
+
+    /// Part of the copy's file name, so a document and a picture of one address keep two files.
+    fn file_name_prefix(self) -> &'static str {
+        match self {
+            Self::Document => "d",
+            Self::Picture => "p",
+        }
+    }
+}
+
+/// Names one stored copy: a picture and the document at the same address are two copies.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CopyName {
+    pub kind: CopyKind,
+    pub key: String,
+}
+
+impl CopyName {
+    pub fn document(key: &str) -> Self {
+        Self {
+            kind: CopyKind::Document,
+            key: key.to_owned(),
+        }
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "pictures are stored once the protocol serves a web image"
+        )
+    )]
+    pub fn picture(key: &str) -> Self {
+        Self {
+            kind: CopyKind::Picture,
+            key: key.to_owned(),
+        }
+    }
+}
+
 /// What the cache knows of one stored copy; the copy itself is in the file named for its key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CacheEntry {
+    pub kind: CopyKind,
     pub key: String,
     pub final_address: String,
-    /// The encoding the copy was decoded with, so it reads back as the same text.
+    /// The encoding the copy was decoded with, so it reads back as the same text. A picture is
+    /// bytes, not text, and carries the empty label.
     pub encoding: String,
     pub etag: Option<String>,
     pub last_modified: Option<String>,
     pub fetched_at_ms: u64,
     pub size_bytes: u64,
+    /// Only a document's reader is asked about pictures; a picture never answers for another copy.
     pub images_allowed: bool,
     /// Higher is more recent; the least recently used copy has the lowest.
     pub last_use: u64,
+}
+
+impl CacheEntry {
+    pub fn name(&self) -> CopyName {
+        CopyName {
+            kind: self.kind,
+            key: self.key.clone(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -50,27 +119,27 @@ struct IndexFile {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CacheIndex {
-    entries: BTreeMap<String, CacheEntry>,
+    entries: BTreeMap<CopyName, CacheEntry>,
 }
 
 impl CacheIndex {
-    pub fn get(&self, key: &str) -> Option<&CacheEntry> {
-        self.entries.get(key)
+    pub fn get(&self, name: &CopyName) -> Option<&CacheEntry> {
+        self.entries.get(name)
     }
 
-    /// Adds or replaces the entry of its key as the most recently used.
+    /// Adds or replaces the entry of its name as the most recently used.
     pub fn insert(&mut self, mut entry: CacheEntry) {
         entry.last_use = self.next_use();
-        self.entries.insert(entry.key.clone(), entry);
+        self.entries.insert(entry.name(), entry);
     }
 
-    pub fn remove(&mut self, key: &str) -> Option<CacheEntry> {
-        self.entries.remove(key)
+    pub fn remove(&mut self, name: &CopyName) -> Option<CacheEntry> {
+        self.entries.remove(name)
     }
 
-    pub fn mark_used(&mut self, key: &str) {
+    pub fn mark_used(&mut self, name: &CopyName) {
         let next_use = self.next_use();
-        if let Some(entry) = self.entries.get_mut(key) {
+        if let Some(entry) = self.entries.get_mut(name) {
             entry.last_use = next_use;
         }
     }
@@ -83,7 +152,7 @@ impl CacheIndex {
         )
     )]
     pub fn allow_images(&mut self, key: &str) -> bool {
-        let Some(entry) = self.entries.get_mut(key) else {
+        let Some(entry) = self.entries.get_mut(&CopyName::document(key)) else {
             return false;
         };
         entry.images_allowed = true;
@@ -153,29 +222,35 @@ pub fn save_index(folder: &Path, index: &CacheIndex) -> io::Result<()> {
 }
 
 /// Named for a hash of the key, never for anything the server sent, so no address can name a path.
-pub fn copy_file_name(key: &str) -> String {
-    format!("{:x}{COPY_FILE_EXTENSION}", Sha256::digest(key.as_bytes()))
+/// The kind leads the name, so a document and a picture of one address keep two files.
+pub fn copy_file_name(name: &CopyName) -> String {
+    format!(
+        "{}{:x}{COPY_FILE_EXTENSION}",
+        name.kind.file_name_prefix(),
+        Sha256::digest(name.key.as_bytes())
+    )
 }
 
-pub fn write_copy(folder: &Path, key: &str, bytes: &[u8]) -> io::Result<()> {
-    replace_file_atomically(&folder.join(copy_file_name(key)), bytes)
+pub fn write_copy(folder: &Path, name: &CopyName, bytes: &[u8]) -> io::Result<()> {
+    replace_file_atomically(&folder.join(copy_file_name(name)), bytes)
 }
 
 /// The copy's bytes, or `None` when the file is gone or its length is not the one recorded.
 pub fn read_copy(folder: &Path, entry: &CacheEntry) -> io::Result<Option<Vec<u8>>> {
-    let file = match File::open(folder.join(copy_file_name(&entry.key))) {
+    let file = match File::open(folder.join(copy_file_name(&entry.name()))) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
     let mut bytes = Vec::new();
-    file.take(MAX_DOCUMENT_BYTES + 1).read_to_end(&mut bytes)?;
+    file.take(entry.kind.size_limit() + 1)
+        .read_to_end(&mut bytes)?;
     let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     Ok((length == entry.size_bytes).then_some(bytes))
 }
 
-pub fn remove_copy(folder: &Path, key: &str) -> io::Result<()> {
-    remove_if_present(&folder.join(copy_file_name(key)))
+pub fn remove_copy(folder: &Path, name: &CopyName) -> io::Result<()> {
+    remove_if_present(&folder.join(copy_file_name(name)))
 }
 
 /// Removes every file the cache made, and nothing else in the folder; every removal is tried.
@@ -209,19 +284,28 @@ fn parse_index(bytes: &[u8]) -> Option<CacheIndex> {
         return None;
     }
     let count = file.entries.len();
-    let entries: BTreeMap<String, CacheEntry> = file
+    let entries: BTreeMap<CopyName, CacheEntry> = file
         .entries
         .into_iter()
-        .map(|entry| (entry.key.clone(), entry))
+        .map(|entry| (entry.name(), entry))
         .collect();
     (entries.len() == count).then_some(CacheIndex { entries })
 }
 
 pub fn is_valid_entry(entry: &CacheEntry) -> bool {
+    let holds_only_what_its_kind_may_hold = match entry.kind {
+        CopyKind::Document => encoding_for_label(&entry.encoding).is_some(),
+        CopyKind::Picture => {
+            entry.encoding.is_empty()
+                && !entry.images_allowed
+                && entry.etag.is_none()
+                && entry.last_modified.is_none()
+        }
+    };
     is_canonical_web_key(&entry.key)
         && is_web_address(&entry.final_address)
-        && encoding_for_label(&entry.encoding).is_some()
-        && entry.size_bytes <= MAX_DOCUMENT_BYTES
+        && holds_only_what_its_kind_may_hold
+        && entry.size_bytes <= entry.kind.size_limit()
         && entry.etag.as_deref().is_none_or(is_sendable_validator)
         && entry
             .last_modified
@@ -239,7 +323,7 @@ fn remove_unlisted_copies(folder: &Path, index: &CacheIndex) -> io::Result<usize
     };
     let listed: HashSet<String> = index
         .entries()
-        .map(|entry| copy_file_name(&entry.key))
+        .map(|entry| copy_file_name(&entry.name()))
         .collect();
     let (mut removed_copies, mut first_failure) = (0, Ok(()));
     for item in listing.flatten() {
@@ -260,7 +344,19 @@ fn remove_unlisted_copies(folder: &Path, index: &CacheIndex) -> io::Result<usize
     first_failure.map(|()| removed_copies)
 }
 
+/// A name the cache wrote, of this version or of the one before pictures, whose copies carried no
+/// kind. Both shapes count, so an upgrade sweeps away the copies the earlier version left behind.
 fn is_copy_file_name(name: &str) -> bool {
+    let without_kind = [CopyKind::Document, CopyKind::Picture]
+        .into_iter()
+        .find_map(|kind| name.strip_prefix(kind.file_name_prefix()));
+    [without_kind, Some(name)]
+        .into_iter()
+        .flatten()
+        .any(is_copy_file_name_without_kind)
+}
+
+fn is_copy_file_name_without_kind(name: &str) -> bool {
     name.strip_suffix(COPY_FILE_EXTENSION).is_some_and(|hash| {
         hash.len() == SHA256_HEX_LENGTH
             && hash
@@ -310,15 +406,31 @@ mod tests {
 
     /// SHA-256 of the index each version writes for `sample_index`. A changed field under the same
     /// version would read an older index wrongly.
-    const INDEX_HASHES_BY_VERSION: &[(u32, &str)] = &[(
-        1,
-        "b3b9c8d078ee519c6487f9d719df520532da56460e13f7f3445112a12565b15d",
-    )];
+    const INDEX_HASHES_BY_VERSION: &[(u32, &str)] = &[
+        (
+            1,
+            "b3b9c8d078ee519c6487f9d719df520532da56460e13f7f3445112a12565b15d",
+        ),
+        (
+            2,
+            "c0c4cfca969e3927e02489d81f0594096cf36aca15940d80d657908d55ccb716",
+        ),
+    ];
 
+    /// Version 1 held documents only, so it has no kind and the cache starts empty on an upgrade.
     const VERSION_1_INDEX: &str = r#"{"version":1,"entries":[{"key":"https://example.org/docs/guide.md","finalAddress":"https://example.org/docs/guide.md","encoding":"windows-1252","etag":"\"guide-v1\"","lastModified":"Tue, 01 Dec 2026 10:00:00 GMT","fetchedAtMs":1796119200000,"sizeBytes":7,"imagesAllowed":true,"lastUse":4}]}"#;
+
+    /// The copy file name version 1 wrote for `VERSION_1_INDEX`'s only key: a bare hash, no kind.
+    const LEGACY_COPY_HASH: &str =
+        "a309e4a690d1d16d72801aedd5f628ced5cd2d3f1b88625ae75b1cdf9c9fc036";
+
+    const VERSION_2_INDEX: &str = r#"{"version":2,"entries":[{"kind":"document","key":"https://example.org/docs/guide.md","finalAddress":"https://example.org/docs/guide.md","encoding":"windows-1252","etag":"\"guide-v1\"","lastModified":"Tue, 01 Dec 2026 10:00:00 GMT","fetchedAtMs":1796119200000,"sizeBytes":7,"imagesAllowed":true,"lastUse":4}]}"#;
+
+    const VERSION_2_PICTURE_INDEX: &str = r#"{"version":2,"entries":[{"kind":"picture","key":"https://example.org/docs/shot.png","finalAddress":"https://example.org/docs/shot.png","encoding":"","etag":null,"lastModified":null,"fetchedAtMs":1796119200000,"sizeBytes":7,"imagesAllowed":false,"lastUse":4}]}"#;
 
     fn entry(key: &str, size_bytes: u64) -> CacheEntry {
         CacheEntry {
+            kind: CopyKind::Document,
             key: key.to_owned(),
             final_address: key.to_owned(),
             encoding: "UTF-8".to_owned(),
@@ -363,14 +475,21 @@ mod tests {
             "https://example.org/..%2F..%2Fwindows/win.ini",
             "https://example.org/con.md?name=nul:stream",
         ] {
-            let name = copy_file_name(key);
+            let name = copy_file_name(&CopyName::document(key));
 
             assert!(is_copy_file_name(&name), "{name}");
-            assert_eq!(name.len(), SHA256_HEX_LENGTH + COPY_FILE_EXTENSION.len());
+            assert_eq!(
+                name.len(),
+                "d".len() + SHA256_HEX_LENGTH + COPY_FILE_EXTENSION.len()
+            );
         }
         assert_ne!(
-            copy_file_name("https://example.org/a.md"),
-            copy_file_name("https://example.org/A.md")
+            copy_file_name(&CopyName::document("https://example.org/a.md")),
+            copy_file_name(&CopyName::document("https://example.org/A.md"))
+        );
+        assert_ne!(
+            copy_file_name(&CopyName::document("https://example.org/a.md")),
+            copy_file_name(&CopyName::picture("https://example.org/a.md"))
         );
     }
 
@@ -417,9 +536,9 @@ mod tests {
     }
 
     #[test]
-    fn reads_an_index_written_by_version_1() {
+    fn reads_an_index_written_by_the_current_version() {
         let folder = tempfile::tempdir().unwrap();
-        write_index_text(folder.path(), VERSION_1_INDEX);
+        write_index_text(folder.path(), VERSION_2_INDEX);
 
         let (index, opening) = load_index(folder.path()).unwrap();
 
@@ -449,19 +568,19 @@ mod tests {
             Some(index_hash.as_str()),
             "raise the index version and record its hash instead of changing a format in use"
         );
-        let mut version_1 = sample_index();
-        version_1
+        let mut version_2 = sample_index();
+        version_2
             .entries
             .values_mut()
             .for_each(|entry| entry.last_use = 4);
-        assert_eq!(parse_index(VERSION_1_INDEX.as_bytes()), Some(version_1));
+        assert_eq!(parse_index(VERSION_2_INDEX.as_bytes()), Some(version_2));
     }
 
     #[test]
     fn corrupt_index_moved_aside_and_rebuilt() {
         let folder = tempfile::tempdir().unwrap();
-        let listed = "https://example.org/a.md";
-        write_copy(folder.path(), listed, b"# A\n").unwrap();
+        let listed = CopyName::document("https://example.org/a.md");
+        write_copy(folder.path(), &listed, b"# A\n").unwrap();
         write_index_text(folder.path(), "{\"version\":1,\"entries\":[{\"key\":");
 
         let (index, opening) = load_index(folder.path()).unwrap();
@@ -480,23 +599,33 @@ mod tests {
     #[test]
     fn sets_aside_an_index_of_another_version_or_with_an_invalid_entry() {
         let invalid_entries = [
-            r#"{"version":2,"entries":[]}"#.to_owned(),
+            r#"{"version":3,"entries":[]}"#.to_owned(),
             r#"{"version":0,"entries":[]}"#.to_owned(),
-            r#"{"version":1,"entries":[],"extra":true}"#.to_owned(),
+            r#"{"version":2,"entries":[],"extra":true}"#.to_owned(),
             r#"[]"#.to_owned(),
-            VERSION_1_INDEX.replace(
+            VERSION_1_INDEX.to_owned(),
+            VERSION_2_INDEX.replace("\"kind\":\"document\"", "\"kind\":\"folder\""),
+            VERSION_2_PICTURE_INDEX.replace("\"encoding\":\"\"", "\"encoding\":\"UTF-8\""),
+            VERSION_2_PICTURE_INDEX.replace("\"imagesAllowed\":false", "\"imagesAllowed\":true"),
+            VERSION_2_PICTURE_INDEX.replace("\"sizeBytes\":7", "\"sizeBytes\":10485761"),
+            VERSION_2_PICTURE_INDEX.replace("\"etag\":null", "\"etag\":\"\\\"v1\\\"\""),
+            VERSION_2_PICTURE_INDEX.replace(
+                "\"lastModified\":null",
+                "\"lastModified\":\"Tue, 01 Dec 2026 10:00:00 GMT\"",
+            ),
+            VERSION_2_INDEX.replace(
                 "\"key\":\"https://example.org/docs/guide.md\"",
                 "\"key\":\"C:\\\\Users\\\\tester\\\\secret.md\"",
             ),
-            VERSION_1_INDEX.replace(
+            VERSION_2_INDEX.replace(
                 "\"finalAddress\":\"https://example.org/docs/guide.md\"",
                 "\"finalAddress\":\"http://example.org/docs/guide.md\"",
             ),
-            VERSION_1_INDEX.replace("windows-1252", "no-such-encoding"),
-            VERSION_1_INDEX.replace("\"sizeBytes\":7", "\"sizeBytes\":20971521"),
-            VERSION_1_INDEX.replace("\\\"guide-v1\\\"", "a\\r\\nX: y"),
-            VERSION_1_INDEX.replace("Tue, 01", "Tue,\\u0000 01"),
-            VERSION_1_INDEX.replace("\"lastUse\":4", "\"lastUse\":4,\"path\":\"C:/x\""),
+            VERSION_2_INDEX.replace("windows-1252", "no-such-encoding"),
+            VERSION_2_INDEX.replace("\"sizeBytes\":7", "\"sizeBytes\":20971521"),
+            VERSION_2_INDEX.replace("\\\"guide-v1\\\"", "a\\r\\nX: y"),
+            VERSION_2_INDEX.replace("Tue, 01", "Tue,\\u0000 01"),
+            VERSION_2_INDEX.replace("\"lastUse\":4", "\"lastUse\":4,\"path\":\"C:/x\""),
         ];
         for text in invalid_entries {
             let folder = tempfile::tempdir().unwrap();
@@ -513,14 +642,97 @@ mod tests {
     }
 
     #[test]
+    fn an_index_of_the_version_before_pictures_is_set_aside_and_the_cache_starts_empty() {
+        let folder = tempfile::tempdir().unwrap();
+        write_index_text(folder.path(), VERSION_1_INDEX);
+
+        let (index, opening) = load_index(folder.path()).unwrap();
+
+        assert_eq!((opening, index.copy_count()), (IndexOpening::SetAside, 0));
+        assert_eq!(index.total_bytes(), 0);
+    }
+
+    #[test]
+    fn an_upgrade_removes_the_copies_the_version_before_pictures_left_behind() {
+        let folder = tempfile::tempdir().unwrap();
+        write_index_text(folder.path(), VERSION_1_INDEX);
+        let left_behind = format!("{LEGACY_COPY_HASH}{COPY_FILE_EXTENSION}");
+        fs::write(folder.path().join(&left_behind), b"a page the reader saw").unwrap();
+        fs::write(folder.path().join("notes.md"), b"not the cache's").unwrap();
+
+        load_index(folder.path()).unwrap();
+
+        assert_eq!(
+            file_names_in(folder.path()),
+            [SET_ASIDE_INDEX_FILE_NAME, "notes.md"]
+        );
+    }
+
+    #[test]
+    fn clearing_the_cache_removes_a_copy_of_the_version_before_pictures() {
+        let folder = tempfile::tempdir().unwrap();
+        let left_behind = format!("{LEGACY_COPY_HASH}{COPY_FILE_EXTENSION}");
+        fs::write(folder.path().join(&left_behind), b"a page the reader saw").unwrap();
+
+        let removed = remove_cache_files(folder.path()).unwrap();
+
+        assert_eq!((removed, file_names_in(folder.path())), (1, vec![]));
+    }
+
+    #[test]
+    fn a_picture_entry_carries_no_text_fields_or_validators_and_its_own_size_limit() {
+        let picture = |size_bytes| CacheEntry {
+            kind: CopyKind::Picture,
+            encoding: String::new(),
+            etag: None,
+            ..entry("https://example.org/shot.png", size_bytes)
+        };
+
+        assert!(is_valid_entry(&picture(MAX_REMOTE_IMAGE_BYTES)));
+        assert!(!is_valid_entry(&picture(MAX_REMOTE_IMAGE_BYTES + 1)));
+        assert!(!is_valid_entry(&CacheEntry {
+            encoding: "UTF-8".to_owned(),
+            ..picture(7)
+        }));
+        assert!(!is_valid_entry(&CacheEntry {
+            images_allowed: true,
+            ..picture(7)
+        }));
+        assert!(!is_valid_entry(&CacheEntry {
+            etag: Some("\"v1\"".to_owned()),
+            ..picture(7)
+        }));
+        assert!(!is_valid_entry(&CacheEntry {
+            last_modified: Some("Tue, 01 Dec 2026 10:00:00 GMT".to_owned()),
+            ..picture(7)
+        }));
+    }
+
+    #[test]
+    fn a_document_and_a_picture_at_one_address_keep_two_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let address = "https://example.org/thing";
+        let document = CopyName::document(address);
+        let picture = CopyName::picture(address);
+
+        write_copy(folder.path(), &document, b"# A\n").unwrap();
+        write_copy(folder.path(), &picture, b"PNG").unwrap();
+
+        assert_ne!(copy_file_name(&document), copy_file_name(&picture));
+        let mut expected = vec![copy_file_name(&document), copy_file_name(&picture)];
+        expected.sort();
+        assert_eq!(file_names_in(folder.path()), expected);
+    }
+
+    #[test]
     fn sets_aside_an_index_with_the_same_key_twice() {
         let folder = tempfile::tempdir().unwrap();
-        let entry_text = VERSION_1_INDEX
-            .trim_start_matches(r#"{"version":1,"entries":["#)
+        let entry_text = VERSION_2_INDEX
+            .trim_start_matches(r#"{"version":2,"entries":["#)
             .trim_end_matches("]}");
         write_index_text(
             folder.path(),
-            &format!(r#"{{"version":1,"entries":[{entry_text},{entry_text}]}}"#),
+            &format!(r#"{{"version":2,"entries":[{entry_text},{entry_text}]}}"#),
         );
 
         let (_, opening) = load_index(folder.path()).unwrap();
@@ -534,7 +746,7 @@ mod tests {
         let padding = " ".repeat(usize::try_from(MAX_INDEX_BYTES).unwrap());
         write_index_text(
             folder.path(),
-            &format!(r#"{{"version":1,"entries":[]{padding}}}"#),
+            &format!(r#"{{"version":2,"entries":[]{padding}}}"#),
         );
 
         let (_, opening) = load_index(folder.path()).unwrap();
@@ -547,11 +759,17 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut index = CacheIndex::default();
         index.insert(entry("https://example.org/kept.md", 4));
-        write_copy(folder.path(), "https://example.org/kept.md", b"kept").unwrap();
-        write_copy(folder.path(), "https://example.org/orphan.md", b"lost").unwrap();
+        let kept = CopyName::document("https://example.org/kept.md");
+        write_copy(folder.path(), &kept, b"kept").unwrap();
+        write_copy(
+            folder.path(),
+            &CopyName::document("https://example.org/orphan.md"),
+            b"lost",
+        )
+        .unwrap();
         let unfinished = format!(
             "{}{PENDING_SUFFIX}",
-            copy_file_name("https://example.org/x.md")
+            copy_file_name(&CopyName::document("https://example.org/x.md"))
         );
         fs::write(folder.path().join(&unfinished), b"half").unwrap();
         fs::write(folder.path().join("notes.md"), b"not the cache's").unwrap();
@@ -564,7 +782,7 @@ mod tests {
         let mut expected = vec![
             "ABC.copy".to_owned(),
             INDEX_FILE_NAME.to_owned(),
-            copy_file_name("https://example.org/kept.md"),
+            copy_file_name(&kept),
             "notes.md".to_owned(),
         ];
         expected.sort();
@@ -577,13 +795,13 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
 
         let folder = tempfile::tempdir().unwrap();
-        let orphan = "https://example.org/orphan.md";
-        write_copy(folder.path(), orphan, b"lost").unwrap();
+        let orphan = CopyName::document("https://example.org/orphan.md");
+        write_copy(folder.path(), &orphan, b"lost").unwrap();
         save_index(folder.path(), &sample_index()).unwrap();
         let held_open = fs::OpenOptions::new()
             .read(true)
             .share_mode(0)
-            .open(folder.path().join(copy_file_name(orphan)))
+            .open(folder.path().join(copy_file_name(&orphan)))
             .unwrap();
 
         let loaded = load_index(folder.path()).unwrap();
@@ -598,7 +816,7 @@ mod tests {
     fn reads_a_copy_back_only_when_its_length_is_the_one_recorded() {
         let folder = tempfile::tempdir().unwrap();
         let key = "https://example.org/a.md";
-        write_copy(folder.path(), key, b"# A\n").unwrap();
+        write_copy(folder.path(), &CopyName::document(key), b"# A\n").unwrap();
 
         assert_eq!(
             read_copy(folder.path(), &entry(key, 4)).unwrap(),
@@ -615,14 +833,14 @@ mod tests {
     #[test]
     fn a_written_copy_leaves_no_unfinished_file_behind() {
         let folder = tempfile::tempdir().unwrap();
-        let key = "https://example.org/a.md";
+        let key = CopyName::document("https://example.org/a.md");
 
-        write_copy(folder.path(), key, b"first").unwrap();
-        write_copy(folder.path(), key, b"second").unwrap();
+        write_copy(folder.path(), &key, b"first").unwrap();
+        write_copy(folder.path(), &key, b"second").unwrap();
 
-        assert_eq!(file_names_in(folder.path()), [copy_file_name(key)]);
+        assert_eq!(file_names_in(folder.path()), [copy_file_name(&key)]);
         assert_eq!(
-            fs::read(folder.path().join(copy_file_name(key))).unwrap(),
+            fs::read(folder.path().join(copy_file_name(&key))).unwrap(),
             b"second"
         );
     }
@@ -632,7 +850,12 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut index = CacheIndex::default();
         index.insert(entry("https://example.org/a.md", 1));
-        write_copy(folder.path(), "https://example.org/a.md", b"a").unwrap();
+        write_copy(
+            folder.path(),
+            &CopyName::document("https://example.org/a.md"),
+            b"a",
+        )
+        .unwrap();
         save_index(folder.path(), &index).unwrap();
         fs::write(folder.path().join(SET_ASIDE_INDEX_FILE_NAME), b"{").unwrap();
         fs::write(folder.path().join("notes.md"), b"not the cache's").unwrap();
@@ -649,9 +872,9 @@ mod tests {
         index.insert(entry("https://example.org/a.md", 1));
         index.insert(entry("https://example.org/b.md", 1));
 
-        index.mark_used("https://example.org/a.md");
+        index.mark_used(&CopyName::document("https://example.org/a.md"));
 
-        let last_use = |key: &str| index.get(key).unwrap().last_use;
+        let last_use = |key: &str| index.get(&CopyName::document(key)).unwrap().last_use;
         assert!(last_use("https://example.org/a.md") > last_use("https://example.org/b.md"));
         assert_eq!(index.total_bytes(), 2);
     }

@@ -1,4 +1,4 @@
-use super::cache_index::CacheEntry;
+use super::cache_index::{CacheEntry, CopyName};
 
 const BYTES_PER_MEGABYTE: u64 = 1024 * 1024;
 pub const DEFAULT_CACHE_LIMIT_MEGABYTES: u32 = 100;
@@ -53,14 +53,14 @@ impl Default for CacheLimit {
 pub fn copies_to_remove<'a>(
     entries: impl Iterator<Item = &'a CacheEntry>,
     limit: CacheLimit,
-    is_kept: impl Fn(&str) -> bool,
-) -> Vec<String> {
+    is_kept: impl Fn(&CopyName) -> bool,
+) -> Vec<CopyName> {
     let entries: Vec<&CacheEntry> = entries.collect();
     let mut total_bytes: u64 = entries.iter().map(|entry| entry.size_bytes).sum();
     let mut count = entries.len();
     let mut candidates: Vec<&CacheEntry> = entries
         .into_iter()
-        .filter(|entry| !is_kept(&entry.key))
+        .filter(|entry| !is_kept(&entry.name()))
         .collect();
     candidates.sort_by_key(|entry| entry.last_use);
     let mut removed = Vec::new();
@@ -70,14 +70,14 @@ pub fn copies_to_remove<'a>(
         }
         total_bytes = total_bytes.saturating_sub(entry.size_bytes);
         count -= 1;
-        removed.push(entry.key.clone());
+        removed.push(entry.name());
     }
     removed
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::cache_index::{CacheIndex, IndexOpening, load_index, save_index};
+    use super::super::cache_index::{CacheIndex, CopyKind, IndexOpening, load_index, save_index};
     use super::super::document_fetch::MAX_VALIDATOR_LENGTH;
     use super::super::response_limits::MAX_DOCUMENT_BYTES;
     use super::super::web_address::MAX_ADDRESS_LENGTH;
@@ -87,6 +87,7 @@ mod tests {
 
     fn entry(name: &str, size_bytes: u64, last_use: u64) -> CacheEntry {
         CacheEntry {
+            kind: CopyKind::Document,
             key: format!("https://example.org/{name}.md"),
             final_address: format!("https://example.org/{name}.md"),
             encoding: "UTF-8".to_owned(),
@@ -103,10 +104,10 @@ mod tests {
         CacheLimit::from_megabytes(megabytes).unwrap()
     }
 
-    fn keys(names: &[&str]) -> Vec<String> {
+    fn keys(names: &[&str]) -> Vec<CopyName> {
         names
             .iter()
-            .map(|name| format!("https://example.org/{name}.md"))
+            .map(|name| CopyName::document(&format!("https://example.org/{name}.md")))
             .collect()
     }
 
@@ -161,9 +162,7 @@ mod tests {
         ];
         let open_key = keys(&["open"]);
 
-        let removed = copies_to_remove(entries.iter(), limit(90), |key| {
-            open_key.contains(&key.to_owned())
-        });
+        let removed = copies_to_remove(entries.iter(), limit(90), |name| open_key.contains(name));
 
         assert_eq!(removed, keys(&["closed"]));
     }
@@ -172,7 +171,9 @@ mod tests {
     fn open_tabs_may_leave_the_cache_over_its_limit() {
         let entries = [entry("open", 60 * MEGABYTE, 1), entry("closed", 1, 2)];
 
-        let removed = copies_to_remove(entries.iter(), limit(50), |key| key.ends_with("open.md"));
+        let removed = copies_to_remove(entries.iter(), limit(50), |name| {
+            name.key.ends_with("open.md")
+        });
 
         assert_eq!(removed, keys(&["closed"]));
     }
@@ -181,7 +182,9 @@ mod tests {
     fn limit_0_removes_every_copy_that_is_not_kept() {
         let entries = [entry("a", 1, 1), entry("b", 0, 2), entry("open", 10, 3)];
 
-        let removed = copies_to_remove(entries.iter(), limit(0), |key| key.ends_with("open.md"));
+        let removed = copies_to_remove(entries.iter(), limit(0), |name| {
+            name.key.ends_with("open.md")
+        });
 
         assert_eq!(removed, keys(&["a", "b"]));
     }
@@ -190,7 +193,9 @@ mod tests {
     fn limit_0_removes_empty_copies_too() {
         let entries = [entry("a", 0, 1), entry("b", 0, 2), entry("open", 0, 3)];
 
-        let removed = copies_to_remove(entries.iter(), limit(0), |key| key.ends_with("open.md"));
+        let removed = copies_to_remove(entries.iter(), limit(0), |name| {
+            name.key.ends_with("open.md")
+        });
 
         assert_eq!(removed, keys(&["a", "b"]));
         assert!(limit(0).stores_nothing());
@@ -219,6 +224,7 @@ mod tests {
             format!("{start}{}", "\"".repeat(MAX_ADDRESS_LENGTH - start.len()))
         };
         CacheEntry {
+            kind: CopyKind::Document,
             key: address("key"),
             final_address: address("final"),
             encoding: "windows-1252".to_owned(),

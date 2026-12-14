@@ -11,8 +11,8 @@ use crate::documents::{DecodedText, decode_document_bytes_as, encoding_for_label
 
 use super::cache_eviction::{CacheLimit, copies_to_remove};
 use super::cache_index::{
-    CacheEntry, CacheIndex, is_valid_entry, load_index, read_copy, remove_cache_files, remove_copy,
-    save_index, write_copy,
+    CacheEntry, CacheIndex, CopyKind, CopyName, is_valid_entry, load_index, read_copy,
+    remove_cache_files, remove_copy, save_index, write_copy,
 };
 use super::document_fetch::FetchedDocument;
 use super::remote_fetcher::Validators;
@@ -130,13 +130,14 @@ impl RemoteCache {
             }
             let limit = self.limit();
             let fits = fits_in_the_cache(size_bytes, limit);
+            let name = CopyName::document(copy.key);
             let mut unlisted = Vec::new();
             if fits {
-                write_copy(folder, copy.key, &document.bytes)?;
-                entry.images_allowed = index.get(copy.key).is_some_and(|old| old.images_allowed);
+                write_copy(folder, &name, &document.bytes)?;
+                entry.images_allowed = index.get(&name).is_some_and(|old| old.images_allowed);
                 index.insert(entry);
-            } else if !open_tab_keys.contains(copy.key) && index.remove(copy.key).is_some() {
-                unlisted.push(copy.key.to_owned());
+            } else if !open_tab_keys.contains(copy.key) && index.remove(&name).is_some() {
+                unlisted.push(name.clone());
             }
             unlisted.extend(unlist_copies_over_the_limit(
                 index,
@@ -163,13 +164,17 @@ impl RemoteCache {
             return Err(RemoteCacheError::InvalidRequest);
         }
         self.with_index(|folder, index| {
-            let entry = index.get(key).cloned().ok_or(RemoteCacheError::NotStored)?;
+            let name = CopyName::document(key);
+            let entry = index
+                .get(&name)
+                .cloned()
+                .ok_or(RemoteCacheError::NotStored)?;
             let encoding = encoding_for_label(&entry.encoding);
             let (Some(bytes), Some(encoding)) = (read_copy(folder, &entry)?, encoding) else {
-                forget_copy(folder, index, key)?;
+                forget_copy(folder, index, &name)?;
                 return Err(RemoteCacheError::NotStored);
             };
-            index.mark_used(key);
+            index.mark_used(&name);
             // Not recording the use only makes this copy older for eviction; the copy still opens.
             let _ = save_index(folder, index);
             Ok(StoredCopy {
@@ -196,7 +201,9 @@ impl RemoteCache {
             return Err(RemoteCacheError::InvalidRequest);
         }
         self.with_index(|folder, index| {
-            let entry = index.get(key).ok_or(RemoteCacheError::NotStored)?;
+            let entry = index
+                .get(&CopyName::document(key))
+                .ok_or(RemoteCacheError::NotStored)?;
             if entry.fetched_at_ms != shown_fetched_at_ms {
                 return Err(RemoteCacheError::OtherVersionStored);
             }
@@ -298,6 +305,7 @@ fn fits_in_the_cache(size_bytes: u64, limit: CacheLimit) -> bool {
 fn entry_for(copy: &CopyToStore<'_>, size_bytes: u64) -> CacheEntry {
     let document = copy.document;
     CacheEntry {
+        kind: CopyKind::Document,
         key: copy.key.to_owned(),
         final_address: document.final_address.clone(),
         encoding: document.decoded.encoding.to_owned(),
@@ -315,26 +323,31 @@ fn unlist_copies_over_the_limit(
     new_key: Option<&str>,
     limit: CacheLimit,
     open_tab_keys: &HashSet<String>,
-) -> Vec<String> {
-    let is_kept = |key: &str| new_key == Some(key) || open_tab_keys.contains(key);
+) -> Vec<CopyName> {
+    let is_kept =
+        |name: &CopyName| new_key == Some(name.key.as_str()) || open_tab_keys.contains(&name.key);
     let removed = copies_to_remove(index.entries(), limit, is_kept);
-    for key in &removed {
-        index.remove(key);
+    for name in &removed {
+        index.remove(name);
     }
     removed
 }
 
 /// A file that cannot be removed now is unlisted already, so the next read of the cache removes it.
-fn remove_copy_files(folder: &Path, keys: &[String]) {
-    for key in keys {
-        let _ = remove_copy(folder, key);
+fn remove_copy_files(folder: &Path, names: &[CopyName]) {
+    for name in names {
+        let _ = remove_copy(folder, name);
     }
 }
 
-fn forget_copy(folder: &Path, index: &mut CacheIndex, key: &str) -> Result<(), RemoteCacheError> {
-    if index.remove(key).is_some() {
+fn forget_copy(
+    folder: &Path,
+    index: &mut CacheIndex,
+    name: &CopyName,
+) -> Result<(), RemoteCacheError> {
+    if index.remove(name).is_some() {
         save_index(folder, index)?;
-        remove_copy_files(folder, &[key.to_owned()]);
+        remove_copy_files(folder, std::slice::from_ref(name));
     }
     Ok(())
 }
@@ -344,6 +357,11 @@ mod tests {
     use std::fs;
 
     use super::super::cache_index::{copy_file_name, load_index};
+
+    /// The cache holds pictures too, and every test here stores documents.
+    fn document_file_name(key: &str) -> String {
+        copy_file_name(&CopyName::document(key))
+    }
     use super::*;
     use crate::documents::decode_document_bytes;
 
@@ -477,7 +495,7 @@ mod tests {
 
             assert_eq!(copy.decoded, document.decoded, "{key}");
             assert_eq!(
-                fs::read(folder.path().join(copy_file_name(key))).unwrap(),
+                fs::read(folder.path().join(document_file_name(key))).unwrap(),
                 document.bytes
             );
         }
@@ -495,7 +513,7 @@ mod tests {
         assert_eq!(file_names_in(&portable.path().join("Cache")), ["remote"]);
         assert_eq!(
             file_names_in(&cache_folder),
-            [copy_file_name(GUIDE), "index.json".to_owned()]
+            [document_file_name(GUIDE), "index.json".to_owned()]
         );
         assert!(RemoteCache::new(&cache_folder).open(GUIDE).is_ok());
     }
@@ -599,8 +617,8 @@ mod tests {
         let damaged = "https://example.org/damaged.md";
         store(&cache, GUIDE, &fetched(GUIDE, b"# Guide\n"));
         store(&cache, damaged, &fetched(damaged, b"# Damaged\n"));
-        fs::remove_file(folder.path().join(copy_file_name(GUIDE))).unwrap();
-        fs::write(folder.path().join(copy_file_name(damaged)), b"# Dam").unwrap();
+        fs::remove_file(folder.path().join(document_file_name(GUIDE))).unwrap();
+        fs::write(folder.path().join(document_file_name(damaged)), b"# Dam").unwrap();
 
         let missing = cache.open(GUIDE);
         let shortened = cache.open(damaged);
@@ -724,7 +742,7 @@ mod tests {
         assert!(
             !folder
                 .path()
-                .join(copy_file_name(&address("second")))
+                .join(document_file_name(&address("second")))
                 .exists()
         );
         assert_eq!(cache.size().unwrap().bytes, 9 * MEGABYTE as u64);
@@ -904,7 +922,7 @@ mod tests {
             ["open", "recent"]
         );
         assert_eq!(cache.size().unwrap().copies, 2);
-        assert!(!file_names_in(folder.path()).contains(&copy_file_name(&address("old"))));
+        assert!(!file_names_in(folder.path()).contains(&document_file_name(&address("old"))));
     }
 
     #[test]
@@ -977,7 +995,7 @@ mod tests {
         cache.open(GUIDE).unwrap();
 
         let (index, _) = load_index(folder.path()).unwrap();
-        let last_use = |key: &str| index.get(key).unwrap().last_use;
+        let last_use = |key: &str| index.get(&CopyName::document(key)).unwrap().last_use;
         assert!(last_use(GUIDE) > last_use(other));
     }
 
@@ -1036,7 +1054,7 @@ Set-Cookie: a=b",
 ",
             ),
         );
-        let held_open = hold_open(&folder.path().join(copy_file_name(GUIDE)));
+        let held_open = hold_open(&folder.path().join(document_file_name(GUIDE)));
         let cap = usize::try_from(MAX_DOCUMENT_BYTES).unwrap();
 
         let outcome = store(&cache, GUIDE, &fetched(GUIDE, &vec![b'a'; cap + 1]));
@@ -1073,14 +1091,14 @@ Set-Cookie: a=b",
 ",
             ),
         );
-        let held_open = hold_open(&cache_folder.join(copy_file_name(GUIDE)));
+        let held_open = hold_open(&cache_folder.join(document_file_name(GUIDE)));
 
         let cleared = cache.clear();
         let left_behind = file_names_in(&cache_folder);
         drop(held_open);
 
         assert_eq!(cleared, Err(RemoteCacheError::StorageUnavailable));
-        assert_eq!(left_behind, [copy_file_name(GUIDE)]);
+        assert_eq!(left_behind, [document_file_name(GUIDE)]);
         assert_eq!(cache.open(GUIDE), Err(RemoteCacheError::NotStored));
         assert_eq!(
             cache.size().unwrap(),
@@ -1162,7 +1180,7 @@ Set-Cookie: a=b",
         assert_eq!(
             file_names_in(folder.path()),
             [
-                copy_file_name(GUIDE),
+                document_file_name(GUIDE),
                 "index.corrupt.json".to_owned(),
                 "index.json".to_owned()
             ]
