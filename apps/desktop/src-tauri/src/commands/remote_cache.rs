@@ -82,6 +82,28 @@ async fn apply_cache_limit(
     in_background(move || cache.set_limit(limit, &open_tab_keys)).await
 }
 
+/// Records that the reader allowed web pictures in this document, so the picture protocol may
+/// fetch them. An organisation that blocks web pictures refuses the request outright, rather than
+/// recording an answer the protocol would then ignore.
+#[tauri::command]
+pub async fn allow_remote_images(
+    document_key: String,
+    offline: State<'_, OfflineCopies>,
+) -> Result<(), RemoteCacheError> {
+    record_images_allowed(&offline, document_key).await
+}
+
+async fn record_images_allowed(
+    offline: &OfflineCopies,
+    document_key: String,
+) -> Result<(), RemoteCacheError> {
+    if offline.are_remote_images_blocked {
+        return Err(RemoteCacheError::InvalidRequest);
+    }
+    let cache = Arc::clone(&offline.cache);
+    in_background(move || cache.allow_images(&document_key)).await
+}
+
 /// Asks where to keep a copy of a web document and writes the bytes as they were fetched; returns
 /// the saved path, or `None` on cancel. The window names only the document and the fetch time of the
 /// version it shows, never a path or bytes.
@@ -346,6 +368,13 @@ mod tests {
         tauri::async_runtime::block_on(open_for_window(offline, "main", GUIDE_KEY.to_owned()))
     }
 
+    fn allow_images_in(
+        offline: &OfflineCopies,
+        document_key: &str,
+    ) -> Result<(), RemoteCacheError> {
+        tauri::async_runtime::block_on(record_images_allowed(offline, document_key.to_owned()))
+    }
+
     #[test]
     fn policy_on_still_shows_a_tab_from_its_offline_copy_without_a_request() {
         let folder = tempfile::tempdir().unwrap();
@@ -396,6 +425,53 @@ mod tests {
         let shown = open_in_main(&offline).unwrap();
 
         assert!(shown.images_allowed);
+    }
+
+    #[test]
+    fn allowing_web_pictures_lets_the_copy_load_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+        fetch_and_store(&offline.cache);
+
+        let answer = allow_images_in(&offline, GUIDE_KEY);
+
+        assert_eq!(answer, Ok(()));
+        assert_eq!(offline.cache.are_images_allowed(GUIDE_KEY), Ok(true));
+    }
+
+    #[test]
+    fn an_organisation_that_blocks_web_pictures_refuses_to_record_an_answer() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = OfflineCopies {
+            are_remote_images_blocked: true,
+            ..offline_in(&folder)
+        };
+        fetch_and_store(&offline.cache);
+
+        let answer = allow_images_in(&offline, GUIDE_KEY);
+
+        assert_eq!(answer, Err(RemoteCacheError::InvalidRequest));
+        assert_eq!(offline.cache.are_images_allowed(GUIDE_KEY), Ok(false));
+    }
+
+    #[test]
+    fn allowing_web_pictures_in_a_document_that_is_not_an_address_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+
+        let answer = allow_images_in(&offline, "not an address");
+
+        assert_eq!(answer, Err(RemoteCacheError::InvalidRequest));
+    }
+
+    #[test]
+    fn allowing_web_pictures_in_a_document_with_no_copy_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let offline = offline_in(&folder);
+
+        let answer = allow_images_in(&offline, GUIDE_KEY);
+
+        assert_eq!(answer, Err(RemoteCacheError::NotStored));
     }
 
     #[test]

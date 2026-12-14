@@ -314,10 +314,6 @@ impl RemoteCache {
     }
 
     /// Records that the user allowed web images in this document, kept with its copy.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the window records consent in its own command")
-    )]
     pub fn allow_images(&self, key: &str) -> Result<(), RemoteCacheError> {
         if !is_canonical_web_key(key) {
             return Err(RemoteCacheError::InvalidRequest);
@@ -1404,6 +1400,22 @@ Set-Cookie: a=b",
             Err(RemoteCacheError::NotStored),
             "and it is not recorded either"
         );
+    }
+
+    #[test]
+    fn every_kind_a_window_shows_reads_back_from_the_cache() {
+        let kinds: [(&str, &[u8]); 3] = [
+            ("https://example.org/img/a.jpg", b"\xFF\xD8\xFF"),
+            ("https://example.org/img/a.gif", b"GIF89a"),
+            ("https://example.org/img/a.webp", b"RIFF\0\0\0\0WEBP"),
+        ];
+        for (address, bytes) in kinds {
+            let folder = tempfile::tempdir().unwrap();
+            let cache = RemoteCache::new(folder.path());
+            store_picture(&cache, address, bytes);
+
+            assert_eq!(cache.open_picture(address), Ok(bytes.to_vec()), "{address}");
+        }
     }
 
     #[test]
