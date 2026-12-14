@@ -14,7 +14,7 @@
   } from '../file-paths/pathCommands';
   import ExplorerSectionHeader from '../explorer/ExplorerSectionHeader.svelte';
   import type { ProtectedNotesCommand } from '../protected-notes/protectedNotesCommands';
-  import type { NotesCommand } from './NotesActions';
+  import type { NotesCommand } from './notesCommands';
   import NoteTreeLevel from './NoteTreeLevel.svelte';
   import { NoteTreeMemory } from './NoteTreeMemory';
   import { noteTreeMenuItems, type NoteTreeMenuItemId } from './noteTreeContextMenu';

@@ -10,20 +10,9 @@ import {
 import type { MessageKey } from '@mdx/i18n';
 import type { DocumentLocation, NotesLocationPort } from '@mdx/platform';
 
-export type NotesLocationCommand =
-  | { readonly kind: 'retryNotesLocation' }
-  | { readonly kind: 'locateNotesLocation' }
-  | { readonly kind: 'chooseNotesLocation' };
+import type { NotesLocationCommand } from './notesLocationCommands';
 
-const NOTES_LOCATION_COMMAND_KINDS: ReadonlySet<string> = new Set([
-  'retryNotesLocation',
-  'locateNotesLocation',
-  'chooseNotesLocation',
-]);
-
-export function isNotesLocationCommand(command: { readonly kind: string }): command is NotesLocationCommand {
-  return NOTES_LOCATION_COMMAND_KINDS.has(command.kind);
-}
+export { isNotesLocationCommand, type NotesLocationCommand } from './notesLocationCommands';
 
 export interface NotesLocationActionsDependencies {
   readonly session: ViewerSession;

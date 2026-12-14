@@ -11,36 +11,9 @@ import {
 } from '@mdx/platform';
 import type { NoticeAction } from '../viewer/ViewerController';
 
-export type NoteTransferCommand =
-  | { readonly kind: 'importNotesFolder' }
-  | { readonly kind: 'cancelNotesImport' }
-  | { readonly kind: 'showNotesImportReport' }
-  /** Tells how a finished import went without its dialog, and keeps the report. */
-  | { readonly kind: 'announceNotesImport' }
-  /** `name` is what the dialog calls the exported notes, such as a note or folder name. */
-  | { readonly kind: 'showNotesExport'; readonly notes: ExportedNotes; readonly name: string }
-  | { readonly kind: 'chooseNotesExportFolder' }
-  | { readonly kind: 'setNotesExportRelativeLinks'; readonly isOn: boolean }
-  | { readonly kind: 'startNotesExport' }
-  | { readonly kind: 'replaceExportedNotes' }
-  | { readonly kind: 'closeNotesTransfer' }
-  | { readonly kind: 'exportNoteAsHtml'; readonly note: DocumentLocation }
-  | { readonly kind: 'printNote'; readonly note: DocumentLocation };
+import type { NoteTransferCommand } from './notesCommands';
 
-export const NOTE_TRANSFER_COMMAND_KINDS: readonly NoteTransferCommand['kind'][] = [
-  'importNotesFolder',
-  'cancelNotesImport',
-  'showNotesImportReport',
-  'announceNotesImport',
-  'showNotesExport',
-  'chooseNotesExportFolder',
-  'setNotesExportRelativeLinks',
-  'startNotesExport',
-  'replaceExportedNotes',
-  'closeNotesTransfer',
-  'exportNoteAsHtml',
-  'printNote',
-];
+export { NOTE_TRANSFER_COMMAND_KINDS, type NoteTransferCommand } from './notesCommands';
 
 /** An import while it runs, and its report once it is done. */
 export interface NoteImportView {

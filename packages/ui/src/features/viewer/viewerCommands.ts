@@ -15,9 +15,9 @@ import type { ShortcutOverrideCommand } from '../shortcuts/shortcutOverrideComma
 import type { SnippetCommand } from '../snippets/snippetCommands';
 import type { TabCommand } from '../tabs/tabCommands';
 import type { WorkspaceCommand } from '../workspaces/workspaceCommands';
-import type { NotesLocationCommand } from '../notes-location/NotesLocationActions';
-import type { NotesMoveCommand } from '../notes-location/NotesMoveActions';
-import type { NotesCommand } from '../notes/NotesActions';
+import type { NotesLocationCommand } from '../notes-location/notesLocationCommands';
+import type { NotesMoveCommand } from '../notes-location/notesMoveCommands';
+import type { NotesCommand } from '../notes/notesCommands';
 import type { NotesLinkCommand } from '../notes/NotesIndexActions';
 import type { PropertyCommand } from '../document-view/propertyCommands';
 import type { SpecViewerCommand } from '../spec-viewer/specViewerCommands';

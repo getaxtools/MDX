@@ -132,22 +132,14 @@ import {
   type WorkspaceFileCommand,
 } from '../workspaces/workspaceCommands';
 import { WorkspaceFileActions, type PendingWorkspaceFile } from '../workspaces/WorkspaceFileActions';
-import { NotesLocationActions, isNotesLocationCommand } from '../notes-location/NotesLocationActions';
-import {
-  NotesMoveActions,
-  isNotesMoveCommand,
-  type NotesMoveCommand,
-  type NotesMoveDialog,
-} from '../notes-location/NotesMoveActions';
+import { NotesLocationActions } from '../notes-location/NotesLocationActions';
+import { isNotesLocationCommand } from '../notes-location/notesLocationCommands';
+import { NotesMoveActions, type NotesMoveDialog } from '../notes-location/NotesMoveActions';
+import { isNotesMoveCommand, type NotesMoveCommand } from '../notes-location/notesMoveCommands';
 import { notesMoveStatusText } from '../notes-location/notesMoveText';
 import type { MoveNotice } from '../notes-location/moveProblemNotice';
-import {
-  NotesActions,
-  isNotesCommand,
-  type NotesActionsDependencies,
-  type NotesCommand,
-  type NotesView,
-} from '../notes/NotesActions';
+import { NotesActions, type NotesActionsDependencies, type NotesView } from '../notes/NotesActions';
+import { isNotesCommand, type NotesCommand } from '../notes/notesCommands';
 import type { NoteTransferDialog } from '../notes/NoteTransferActions';
 import { NotesIndexActions, type NoteBacklinks } from '../notes/NotesIndexActions';
 import type {

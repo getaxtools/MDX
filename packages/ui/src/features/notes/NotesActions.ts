@@ -25,54 +25,34 @@ import {
 } from '@mdx/platform';
 import type { NotesRendering } from '@mdx/renderer';
 import type { NoticeAction } from '../viewer/ViewerController';
+import { NoteLinkUpdateActions, type NoteLinkUpdatePreview } from './NoteLinkUpdateActions';
+import { noteEmbedResolver } from './noteEmbeds';
 import {
   NOTE_LINK_UPDATE_COMMAND_KINDS,
-  NoteLinkUpdateActions,
-  type NoteLinkUpdateCommand,
-  type NoteLinkUpdatePreview,
-} from './NoteLinkUpdateActions';
-import { noteEmbedResolver } from './noteEmbeds';
-import { NOTE_TRASH_COMMAND_KINDS, NoteTrashActions, type NoteTrashCommand } from './NoteTrashActions';
-import {
+  NOTE_TEMPLATE_COMMAND_KINDS,
   NOTE_TRANSFER_COMMAND_KINDS,
+  NOTE_TRASH_COMMAND_KINDS,
+  type NoteLinkUpdateCommand,
+  type NoteTemplateCommand,
+  type NoteTransferCommand,
+  type NoteTrashCommand,
+  type NotesCommand,
+} from './notesCommands';
+import { NoteTrashActions } from './NoteTrashActions';
+import {
   NoteTransferActions,
   type NoteExportView,
   type NoteImportView,
-  type NoteTransferCommand,
   type NoteTransferDialog,
 } from './NoteTransferActions';
-import {
-  NOTE_TEMPLATE_COMMAND_KINDS,
-  NoteTemplateActions,
-  type NoteTemplateCommand,
-} from './NoteTemplateActions';
+import { NoteTemplateActions } from './NoteTemplateActions';
 
-export type NotesCommand =
-  | { readonly kind: 'createNote'; readonly parent: string; readonly name: string }
-  | { readonly kind: 'renameNote'; readonly note: DocumentLocation; readonly name: string }
-  | { readonly kind: 'moveNote'; readonly note: DocumentLocation; readonly into: string }
-  | NoteTrashCommand
-  | NoteTemplateCommand
-  | NoteLinkUpdateCommand
-  | NoteTransferCommand;
+export { isNotesCommand, type NotesCommand } from './notesCommands';
 
-const NOTES_COMMAND_KINDS: ReadonlySet<string> = new Set([
-  'createNote',
-  'renameNote',
-  'moveNote',
-  ...NOTE_TRASH_COMMAND_KINDS,
-  ...NOTE_TEMPLATE_COMMAND_KINDS,
-  ...NOTE_LINK_UPDATE_COMMAND_KINDS,
-  ...NOTE_TRANSFER_COMMAND_KINDS,
-]);
 const TRANSFER_COMMAND_KINDS: ReadonlySet<string> = new Set(NOTE_TRANSFER_COMMAND_KINDS);
 const TEMPLATE_COMMAND_KINDS: ReadonlySet<string> = new Set(NOTE_TEMPLATE_COMMAND_KINDS);
 const TRASH_COMMAND_KINDS: ReadonlySet<string> = new Set(NOTE_TRASH_COMMAND_KINDS);
 const LINK_UPDATE_COMMAND_KINDS: ReadonlySet<string> = new Set(NOTE_LINK_UPDATE_COMMAND_KINDS);
-
-export function isNotesCommand(command: { readonly kind: string }): command is NotesCommand {
-  return NOTES_COMMAND_KINDS.has(command.kind);
-}
 
 function isTrashCommand(command: NotesCommand): command is NoteTrashCommand {
   return TRASH_COMMAND_KINDS.has(command.kind);

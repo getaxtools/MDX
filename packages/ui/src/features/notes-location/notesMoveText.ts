@@ -1,6 +1,7 @@
 import { formatFileSize } from '@mdx/core';
 import type { MessageKey, Translator } from '@mdx/i18n';
-import type { NotesMoveCommand, NotesMoveDialog, NotesMoveStatus } from './NotesMoveActions';
+import type { NotesMoveDialog, NotesMoveStatus } from './NotesMoveActions';
+import type { NotesMoveCommand } from './notesMoveCommands';
 
 interface DialogButton {
   readonly label: string;

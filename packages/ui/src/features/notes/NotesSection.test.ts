@@ -3,7 +3,7 @@ import { InMemoryNoteFiles } from '@mdx/platform';
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { NotesCommand } from './NotesActions';
+import type { NotesCommand } from './notesCommands';
 import NotesSection from './NotesSection.svelte';
 import { NoteTreeMemory } from './NoteTreeMemory';
 

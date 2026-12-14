@@ -11,18 +11,9 @@ import {
 import type { MessageKey, Translator } from '@mdx/i18n';
 import { DocumentOpenError, type NoteFilesPort } from '@mdx/platform';
 
-export type NoteTemplateCommand =
-  | { readonly kind: 'openTodaysNote' }
-  | { readonly kind: 'showNewNoteFromTemplate' }
-  | { readonly kind: 'createNoteFromTemplate'; readonly template: string; readonly name: string }
-  | { readonly kind: 'updateNotesSettings'; readonly settings: NotesSettings };
+import type { NoteTemplateCommand } from './notesCommands';
 
-export const NOTE_TEMPLATE_COMMAND_KINDS: readonly NoteTemplateCommand['kind'][] = [
-  'openTodaysNote',
-  'showNewNoteFromTemplate',
-  'createNoteFromTemplate',
-  'updateNotesSettings',
-];
+export { NOTE_TEMPLATE_COMMAND_KINDS, type NoteTemplateCommand } from './notesCommands';
 
 export interface NoteTemplateActionsDependencies {
   readonly session: ViewerSession;

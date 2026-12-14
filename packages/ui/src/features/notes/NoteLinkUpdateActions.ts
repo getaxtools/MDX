@@ -22,16 +22,9 @@ import {
 } from '@mdx/platform';
 import type { NoticeAction } from '../viewer/ViewerController';
 
-export type NoteLinkUpdateCommand =
-  | { readonly kind: 'applyNoteLinkUpdates'; readonly isAlwaysApplied: boolean }
-  | { readonly kind: 'skipNoteLinkUpdates' }
-  | { readonly kind: 'undoNoteLinkUpdates'; readonly updateNumber: number };
+import type { NoteLinkUpdateCommand } from './notesCommands';
 
-export const NOTE_LINK_UPDATE_COMMAND_KINDS: readonly NoteLinkUpdateCommand['kind'][] = [
-  'applyNoteLinkUpdates',
-  'skipNoteLinkUpdates',
-  'undoNoteLinkUpdates',
-];
+export { NOTE_LINK_UPDATE_COMMAND_KINDS, type NoteLinkUpdateCommand } from './notesCommands';
 
 /** The preview shows at most this many changed lines; every planned line still changes. */
 export const MAX_PREVIEW_LINES = 200;

@@ -8,18 +8,9 @@ import {
 } from '@mdx/platform';
 import type { NoticeAction } from '../viewer/ViewerController';
 
-export type NoteTrashCommand =
-  | { readonly kind: 'deleteNote'; readonly note: DocumentLocation }
-  | { readonly kind: 'showNoteTrash' }
-  | { readonly kind: 'restoreNote'; readonly entryId: string }
-  | { readonly kind: 'emptyNoteTrash' };
+import type { NoteTrashCommand } from './notesCommands';
 
-export const NOTE_TRASH_COMMAND_KINDS: readonly NoteTrashCommand['kind'][] = [
-  'deleteNote',
-  'showNoteTrash',
-  'restoreNote',
-  'emptyNoteTrash',
-];
+export { NOTE_TRASH_COMMAND_KINDS, type NoteTrashCommand } from './notesCommands';
 
 export interface NoteTrashActionsDependencies {
   readonly session: ViewerSession;
