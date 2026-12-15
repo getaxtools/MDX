@@ -10,6 +10,18 @@ export interface LifecycleOwner {
   stop(): void | Promise<void>;
 }
 
+export interface LifecyclesOptions {
+  /** How long `settled` waits for a stop that is still writing before letting its caller go anyway. */
+  readonly settleWithin?: number;
+  readonly onStartFailed?: (id: string, error: unknown) => void;
+}
+
+/** A caller waiting for the writing to go quiet, with the means to disarm its own deadline. */
+interface QuietWaiter {
+  readonly letGo: () => void;
+  disarm: () => void;
+}
+
 /**
  * Starts the owner of each kind or feature that is on, and stops the owner of each that is turned
  * off. Following a change cannot wait, because a session announces its changes to listeners that
@@ -26,11 +38,11 @@ export class Lifecycles {
   private readonly runningIds = new Set<string>();
   private readonly stoppingIds = new Set<string>();
   private readonly unfinished = new Map<string, Promise<void>>();
-  private readonly waitingForQuiet = new Set<() => void>();
+  private readonly waitingForQuiet = new Set<QuietWaiter>();
 
   constructor(
     private readonly owners: readonly LifecycleOwner[],
-    private readonly onStartFailed?: (id: string, error: unknown) => void,
+    private readonly options: LifecyclesOptions = {},
   ) {}
 
   follow(isTurnedOn: (id: string) => boolean): void {
@@ -49,10 +61,40 @@ export class Lifecycles {
    * caller is let go by the stop that leaves nothing writing, not by asking again, because between
    * two stops there is a moment with nothing to wait on and a caller asking then would be told that
    * the work it is waiting for is done.
+   *
+   * `settleWithin` is how long it waits before letting go anyway. It resolves rather than rejects,
+   * because its caller is closing a window and a rejection there would hold the window open by
+   * another route; the stop that overran is not cancelled, since nothing can cancel work already
+   * under way, so the window closes while it is still writing. That is the deliberate trade: a stop
+   * that never finishes would otherwise hold the window open with no way to close it.
    */
   async settled(): Promise<void> {
     if (!this.isWriting()) return;
-    await new Promise<void>((resolve) => this.waitingForQuiet.add(resolve));
+    await new Promise<void>((resolve) => this.waitingForQuiet.add(this.waiterFor(resolve)));
+  }
+
+  /**
+   * The deadline and the writing going quiet race, and whichever loses must not let the caller go a
+   * second time. Letting go is the one exit from both: it drops the waiter and clears its timer, so
+   * neither path can leave the other's bookkeeping behind.
+   */
+  private waiterFor(resolve: () => void): QuietWaiter {
+    const { settleWithin } = this.options;
+    let hasLetGo = false;
+    const waiter: QuietWaiter = {
+      letGo: () => {
+        if (hasLetGo) return;
+        hasLetGo = true;
+        this.waitingForQuiet.delete(waiter);
+        waiter.disarm();
+        resolve();
+      },
+      disarm: () => undefined,
+    };
+    if (settleWithin === undefined) return waiter;
+    const deadline = setTimeout(() => waiter.letGo(), settleWithin);
+    waiter.disarm = () => clearTimeout(deadline);
+    return waiter;
   }
 
   private isWriting(): boolean {
@@ -61,9 +103,7 @@ export class Lifecycles {
 
   private letGoOfWaitersIfQuiet(): void {
     if (this.isWriting()) return;
-    const waiting = [...this.waitingForQuiet];
-    this.waitingForQuiet.clear();
-    for (const resolve of waiting) resolve();
+    for (const waiter of [...this.waitingForQuiet]) waiter.letGo();
   }
 
   /** A kind whose stop is still writing starts again from that stop, not from here. */
@@ -109,7 +149,7 @@ export class Lifecycles {
     try {
       this.startAgainIfWanted(owner);
     } catch (error) {
-      this.onStartFailed?.(owner.id, error);
+      this.options.onStartFailed?.(owner.id, error);
     }
   }
 

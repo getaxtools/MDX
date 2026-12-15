@@ -214,6 +214,12 @@ export const MAX_RECENT_MENU_ENTRIES = 10;
 export const LIVE_PREVIEW_DELAY_MS = 150;
 /** How long typing pauses before the outline lists the headings of the edited text. */
 export const OUTLINE_REFRESH_DELAY_MS = 300;
+/**
+ * How long closing waits for a kind turned off to finish writing. A write of a note is far
+ * quicker; the wait is here for a stop that cannot finish at all, so that the window still
+ * closes rather than staying open with no way out.
+ */
+export const SETTLE_TURNED_OFF_KINDS_WITHIN_MS = 2000;
 const LARGE_DOCUMENT_LIVE_PREVIEW_DELAY_MS = 500;
 const LARGE_DOCUMENT_CHARACTERS = 256_000;
 const SCROLL_RATIO_PRECISION = 0.001;
@@ -579,14 +585,17 @@ export class ViewerController {
   private sourceRangeRequest: SourceRangeRequest | undefined;
   private revealedFindingKey: string | undefined;
   private readonly appWindowActions: AppWindowActions | undefined;
-  private readonly kindLifecycles = new Lifecycles([
-    new LazyLifecycleOwner({
-      id: 'specViewer',
-      loadCode: () => (this.dependencies.loadSpecViewerCode ?? loadSpecViewerCode)(),
-      startWith: (code) => this.startSpecViewer(code),
-      onLoadFailed: () => this.showNotice('viewer.specViewer.loadFailed'),
-    }),
-  ]);
+  private readonly kindLifecycles = new Lifecycles(
+    [
+      new LazyLifecycleOwner({
+        id: 'specViewer',
+        loadCode: () => (this.dependencies.loadSpecViewerCode ?? loadSpecViewerCode)(),
+        startWith: (code) => this.startSpecViewer(code),
+        onLoadFailed: () => this.showNotice('viewer.specViewer.loadFailed'),
+      }),
+    ],
+    { settleWithin: SETTLE_TURNED_OFF_KINDS_WITHIN_MS },
+  );
 
   constructor(private readonly dependencies: ViewerControllerDependencies) {
     this.snapshot = {

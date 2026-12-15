@@ -27,6 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   LIVE_PREVIEW_DELAY_MS,
   OUTLINE_REFRESH_DELAY_MS,
+  SETTLE_TURNED_OFF_KINDS_WITHIN_MS,
   STATE_SAVE_DELAY_MS,
   ViewerController,
   type ViewerSnapshot,
@@ -34,6 +35,18 @@ import {
 
 const GUIDE = 'C:\\Docs\\Guide.md';
 const NOTES = 'C:\\Docs\\Notes.md';
+
+interface CreateViewerOptions {
+  startupPaths?: string[];
+  appState?: InMemoryAppState;
+  menu?: InMemoryAppMenu;
+  watcher?: InMemoryDocumentWatcher;
+  links?: InMemoryDocumentLinks;
+  folders?: InMemoryFolders;
+  favouritesFile?: InMemoryFavouritesFile;
+  folderWatcher?: InMemoryFolderWatcher;
+  loadSpecViewerCode?: () => Promise<never>;
+}
 
 function createViewer({
   startupPaths = [] as string[],
@@ -44,7 +57,8 @@ function createViewer({
   folders = new InMemoryFolders({ 'C:\\Docs': { folders: ['C:\\Docs\\Specs'], documents: [GUIDE, NOTES] } }),
   favouritesFile = new InMemoryFavouritesFile(),
   folderWatcher = new InMemoryFolderWatcher(),
-} = {}) {
+  ...rest
+}: CreateViewerOptions = {}) {
   const desktopShell = new InMemoryDesktopShell();
   const documentExport = new InMemoryDocumentExport();
   const documentFiles = new InMemoryDocumentFiles({ [GUIDE]: '# Guide', [NOTES]: '# Notes' });
@@ -63,6 +77,7 @@ function createViewer({
     folderWatcher,
     desktopShell,
     documentExport,
+    ...rest,
   });
   let latest: ViewerSnapshot | undefined;
   controller.subscribe((snapshot) => (latest = snapshot));
@@ -1923,6 +1938,32 @@ describe('ViewerController', () => {
 
       expect(snapshot().viewer.workspaceKinds.enabledKindIds()).toEqual(['markdownViewer']);
       expect(snapshot().notice).toBe('At least one kind stays on.');
+    });
+
+    it('lets closing go on once the deadline passes though a kind has not finished stopping', async () => {
+      const viewer = createViewer({ loadSpecViewerCode: () => new Promise<never>(() => undefined) });
+      await viewer.controller.start();
+      viewer.session.updateWorkspaceKinds(() =>
+        WorkspaceKindsState.fromSaved(
+          { enabledKindIds: ['markdownViewer', 'specViewer'], activeKindId: 'markdownViewer' },
+          ALL_KINDS_BUILT,
+        ),
+      );
+      await viewer.controller.execute({
+        kind: 'setWorkspaceKindEnabled',
+        kindId: 'specViewer',
+        isEnabled: false,
+      });
+
+      let hasSettled = false;
+      const settling = viewer.controller.settleTurnedOffKinds().then(() => (hasSettled = true));
+      await vi.advanceTimersByTimeAsync(SETTLE_TURNED_OFF_KINDS_WITHIN_MS - 1);
+      const hasSettledEarly = hasSettled;
+      await vi.advanceTimersByTimeAsync(1);
+      await settling;
+
+      expect(hasSettledEarly).toBe(false);
+      expect(hasSettled).toBe(true);
     });
 
     it('turns a kind on without an announcement', async () => {

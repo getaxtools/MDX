@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Lifecycles, type LifecycleOwner } from './Lifecycles';
 
 function recordingOwner(id: string): LifecycleOwner & { readonly calls: string[] } {
@@ -321,8 +321,10 @@ describe('lifecycles of kinds and features', () => {
         }),
     };
     const failures: string[] = [];
-    const lifecycles = new Lifecycles([notes], (id, error) => {
-      failures.push(`${id}: ${String(error)}`);
+    const lifecycles = new Lifecycles([notes], {
+      onStartFailed: (id, error) => {
+        failures.push(`${id}: ${String(error)}`);
+      },
     });
     lifecycles.follow(() => true);
     lifecycles.follow(() => false);
@@ -352,5 +354,105 @@ describe('lifecycles of kinds and features', () => {
     lifecycles.follow(() => true);
 
     expect(calls).toEqual(['start']);
+  });
+});
+
+describe('a stop that overruns the deadline', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('settles once the deadline passes though a stop has not finished', async () => {
+    vi.useFakeTimers();
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes], { settleWithin: 2000 });
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    let hasSettled = false;
+    const settling = lifecycles.settled().then(() => (hasSettled = true));
+    await vi.advanceTimersByTimeAsync(1999);
+    const hasSettledEarly = hasSettled;
+    await vi.advanceTimersByTimeAsync(1);
+    await settling;
+
+    expect(hasSettledEarly).toBe(false);
+    expect(hasSettled).toBe(true);
+    expect(notes.calls).toEqual(['start', 'stop']);
+  });
+
+  it('settles at once when nothing is writing, without waiting for the deadline', async () => {
+    vi.useFakeTimers();
+    const notes = recordingOwner('notes');
+    const lifecycles = new Lifecycles([notes], { settleWithin: 2000 });
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    await expect(lifecycles.settled()).resolves.toBeUndefined();
+  });
+
+  it('settles on the stop finishing rather than waiting out the deadline', async () => {
+    vi.useFakeTimers();
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes], { settleWithin: 2000 });
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    let hasSettled = false;
+    const settling = lifecycles.settled().then(() => (hasSettled = true));
+    await vi.advanceTimersByTimeAsync(500);
+    notes.finishStop();
+    await settling;
+
+    expect(hasSettled).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed']);
+  });
+
+  it('leaves no timer behind when a caller is let go by the writing going quiet', async () => {
+    vi.useFakeTimers();
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes], { settleWithin: 2000 });
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    const settling = lifecycles.settled();
+    notes.finishStop();
+    await settling;
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('arms one deadline at a time however often a stop overruns', async () => {
+    vi.useFakeTimers();
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes], { settleWithin: 2000 });
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    for (let overrun = 0; overrun < 3; overrun += 1) {
+      const settling = lifecycles.settled();
+      await vi.advanceTimersByTimeAsync(2000);
+      await settling;
+
+      expect(vi.getTimerCount()).toBe(0);
+    }
+    const lastSettling = lifecycles.settled();
+    const armedBeforeQuiet = vi.getTimerCount();
+    notes.finishStop();
+    await lastSettling;
+
+    expect(armedBeforeQuiet).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed']);
+  });
+
+  it('waits for the writing with no deadline when none was given', async () => {
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    await expect(raceSettled(lifecycles)).resolves.toBe('pending');
   });
 });
