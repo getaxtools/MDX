@@ -32,6 +32,7 @@ import { TauriWorkspaceFiles } from './ports/TauriWorkspaceFiles';
 import { TauriWorkspaceStore } from './ports/TauriWorkspaceStore';
 import { WebViewPrinter } from './ports/WebViewPrinter';
 import { tauriCommands } from './ports/tauriCommands';
+import { closeWindowAfterSaving } from './closeWindowAfterSaving';
 import { followIdleLockTime } from './followIdleLockTime';
 import { followViewSetting } from './followViewSetting';
 import { loadThirdPartyLicenses } from './loadThirdPartyLicenses';
@@ -159,29 +160,11 @@ function createViewerSession(appState: TauriAppState, appInfo: AppInfo, windowId
 
 function saveOrAskBeforeClosing(controller: ViewerController): void {
   const appWindow = getCurrentWindow();
-  void appWindow.onCloseRequested(async (event) => {
-    if (controller.isCopyingNotes()) {
-      event.preventDefault();
-      if (!(await controller.confirmClosingDuringNotesMove())) return;
-      if (!(await controller.confirmClosingWindow())) return;
-      await controller.saveNow();
-      await controller.settleTurnedOffKinds();
-      await appWindow.destroy();
-      return;
-    }
-    if (!controller.hasUnsavedDocuments()) {
-      await controller.saveNow();
-      await controller.settleTurnedOffKinds();
-      return;
-    }
-    event.preventDefault();
-    if (!(await controller.confirmClosingWindow())) {
-      // Exit may have asked every window to close; this one stays, so later closes count again.
-      await tauriCommands.closeCancelled();
-      return;
-    }
-    await controller.saveNow();
-    await controller.settleTurnedOffKinds();
-    await appWindow.destroy();
-  });
+  void appWindow.onCloseRequested((event) =>
+    closeWindowAfterSaving(event, {
+      viewer: controller,
+      window: appWindow,
+      closeCancelled: () => tauriCommands.closeCancelled(),
+    }),
+  );
 }
