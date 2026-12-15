@@ -165,11 +165,13 @@ function saveOrAskBeforeClosing(controller: ViewerController): void {
       if (!(await controller.confirmClosingDuringNotesMove())) return;
       if (!(await controller.confirmClosingWindow())) return;
       await controller.saveNow();
+      await controller.settleTurnedOffKinds();
       await appWindow.destroy();
       return;
     }
     if (!controller.hasUnsavedDocuments()) {
       await controller.saveNow();
+      await controller.settleTurnedOffKinds();
       return;
     }
     event.preventDefault();
@@ -179,6 +181,7 @@ function saveOrAskBeforeClosing(controller: ViewerController): void {
       return;
     }
     await controller.saveNow();
+    await controller.settleTurnedOffKinds();
     await appWindow.destroy();
   });
 }

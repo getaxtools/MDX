@@ -7,8 +7,84 @@ function recordingOwner(id: string): LifecycleOwner & { readonly calls: string[]
     id,
     calls,
     start: () => calls.push('start'),
-    stop: () => calls.push('stop'),
+    stop: () => {
+      calls.push('stop');
+    },
   };
+}
+
+function flushingOwner(id: string): LifecycleOwner & {
+  readonly calls: string[];
+  finishStop: () => void;
+  failStop: (error: Error) => void;
+} {
+  const calls: string[] = [];
+  let finish: () => void = () => undefined;
+  let fail: (error: Error) => void = () => undefined;
+  return {
+    id,
+    calls,
+    start: () => calls.push('start'),
+    stop: () =>
+      new Promise<void>((resolve, reject) => {
+        calls.push('stop');
+        finish = () => {
+          calls.push('flushed');
+          resolve();
+        };
+        fail = reject;
+      }),
+    finishStop: () => finish(),
+    failStop: (error: Error) => fail(error),
+  };
+}
+
+/**
+ * An owner whose stops are each held on their own, so a test can tell one stop's writing from the
+ * next one's and finish them one at a time.
+ */
+function queueingOwner(id: string): LifecycleOwner & {
+  readonly calls: string[];
+  finishStop: (index: number) => void;
+} {
+  const calls: string[] = [];
+  const finishes: (() => void)[] = [];
+  return {
+    id,
+    calls,
+    start: () => calls.push('start'),
+    stop: () =>
+      new Promise<void>((resolve) => {
+        const index = finishes.length;
+        calls.push('stop');
+        finishes.push(() => {
+          calls.push(`flushed ${String(index)}`);
+          resolve();
+        });
+      }),
+    finishStop: (index: number) => {
+      const finish = finishes[index];
+      if (!finish) throw new Error(`no stop ${String(index)} to finish`);
+      finish();
+    },
+  };
+}
+
+/**
+ * Says whether the waiting is real: waiting for nothing takes a few turns of the microtask queue,
+ * while waiting for a stop that is still writing does not end until that stop finishes, so only a
+ * `settled` the owner is still holding up reports `pending`.
+ */
+async function raceSettled(lifecycles: Lifecycles): Promise<'settled' | 'pending'> {
+  let turnsLeft = 20;
+  const afterAFewTurns = async (): Promise<'pending'> => {
+    while (turnsLeft > 0) {
+      turnsLeft -= 1;
+      await Promise.resolve();
+    }
+    return 'pending';
+  };
+  return Promise.race([lifecycles.settled().then<'settled'>(() => 'settled'), afterAFewTurns()]);
 }
 
 describe('lifecycles of kinds and features', () => {
@@ -69,6 +145,196 @@ describe('lifecycles of kinds and features', () => {
     expect(specViewer.calls).toEqual(['start', 'stop']);
   });
 
+  it('waits for a stop that is still flushing before starting the owner again', async () => {
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+
+    lifecycles.follow(() => false);
+    lifecycles.follow(() => true);
+
+    expect(notes.calls).toEqual(['start', 'stop']);
+
+    notes.finishStop();
+    await lifecycles.settled();
+
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed', 'start']);
+  });
+
+  it('settles once every stop that is still flushing has finished', async () => {
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    expect(await raceSettled(lifecycles)).toBe('pending');
+
+    notes.finishStop();
+    await lifecycles.settled();
+
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed']);
+  });
+
+  it('settles at once when no stop is flushing', async () => {
+    const notes = recordingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+
+    lifecycles.follow(() => true);
+
+    expect(await raceSettled(lifecycles)).toBe('settled');
+    expect(notes.calls).toEqual(['start']);
+  });
+
+  it('starts the owner again after a stop that failed to flush', async () => {
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    notes.failStop(new Error('the note could not be saved'));
+    lifecycles.follow(() => true);
+    await lifecycles.settled();
+
+    expect(notes.calls).toEqual(['start', 'stop', 'start']);
+  });
+
+  it('stops every started owner when the window stops and waits for their flushes', async () => {
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+
+    lifecycles.stopAll();
+
+    expect(await raceSettled(lifecycles)).toBe('pending');
+
+    notes.finishStop();
+    await lifecycles.settled();
+
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed']);
+  });
+
+  it('does not stop a kind that is waiting on its own stop to start again', async () => {
+    const notes = queueingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+    lifecycles.follow(() => true);
+
+    lifecycles.follow(() => false);
+
+    notes.finishStop(0);
+    await lifecycles.settled();
+
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed 0']);
+  });
+
+  it('starts a kind once when it is turned off and on twice over while a stop is flushing', async () => {
+    const notes = queueingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+    lifecycles.follow(() => true);
+
+    notes.finishStop(0);
+    await lifecycles.settled();
+
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed 0', 'start']);
+  });
+
+  it('keeps waiting on the second stop of a kind that was turned off twice over', async () => {
+    const notes = queueingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+    lifecycles.follow(() => true);
+
+    notes.finishStop(0);
+    await Promise.resolve();
+    lifecycles.follow(() => false);
+
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed 0', 'start', 'stop']);
+    expect(await raceSettled(lifecycles)).toBe('pending');
+
+    notes.finishStop(1);
+    await lifecycles.settled();
+
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed 0', 'start', 'stop', 'flushed 1']);
+  });
+
+  it('starts a kind turned back on just as its stop finishes', async () => {
+    const notes = queueingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    notes.finishStop(0);
+    await Promise.resolve();
+    lifecycles.follow(() => true);
+    await lifecycles.settled();
+
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed 0', 'start']);
+  });
+
+  it('keeps a caller waiting for a second stop that starts while the first is unfinished', async () => {
+    const notes = queueingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+    lifecycles.follow(() => true);
+
+    let hasSettled = false;
+    const waiting = lifecycles.settled().then(() => {
+      hasSettled = true;
+    });
+    notes.finishStop(0);
+    await Promise.resolve();
+    lifecycles.follow(() => false);
+    await raceSettled(lifecycles);
+
+    expect(hasSettled).toBe(false);
+
+    notes.finishStop(1);
+    await waiting;
+
+    expect(notes.calls).toEqual(['start', 'stop', 'flushed 0', 'start', 'stop', 'flushed 1']);
+  });
+
+  it('reports a start that fails on the way back from a stop and still settles', async () => {
+    const calls: string[] = [];
+    let finishStop = (): void => {
+      throw new Error('stop was never started');
+    };
+    const notes: LifecycleOwner = {
+      id: 'notes',
+      start: () => {
+        calls.push('start');
+        if (calls.length > 1) throw new Error('cannot start again');
+      },
+      stop: () =>
+        new Promise<void>((resolve) => {
+          calls.push('stop');
+          finishStop = resolve;
+        }),
+    };
+    const failures: string[] = [];
+    const lifecycles = new Lifecycles([notes], (id, error) => {
+      failures.push(`${id}: ${String(error)}`);
+    });
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+    lifecycles.follow(() => true);
+
+    finishStop();
+    await lifecycles.settled();
+
+    expect(calls).toEqual(['start', 'stop', 'start']);
+    expect(failures).toEqual(['notes: Error: cannot start again']);
+  });
+
   it('does not start an owner twice when its start asks to follow again', () => {
     const calls: string[] = [];
     const notes: LifecycleOwner = {
@@ -77,7 +343,9 @@ describe('lifecycles of kinds and features', () => {
         calls.push('start');
         lifecycles.follow(() => true);
       },
-      stop: () => calls.push('stop'),
+      stop: () => {
+        calls.push('stop');
+      },
     };
     const lifecycles = new Lifecycles([notes]);
 

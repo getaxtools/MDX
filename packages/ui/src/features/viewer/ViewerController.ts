@@ -1380,6 +1380,11 @@ export class ViewerController {
     this.injectionChecks.stop();
   }
 
+  /** Waits for the work a kind turned off is still writing, so closing does not cut it short. */
+  async settleTurnedOffKinds(): Promise<void> {
+    await this.kindLifecycles.settled();
+  }
+
   async saveNow(): Promise<void> {
     clearTimeout(this.pendingSave);
     this.pendingSave = undefined;

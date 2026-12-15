@@ -18,7 +18,9 @@ function heldCode() {
       }),
     startWith: (code) => {
       calls.push(`start ${code}`);
-      return () => calls.push('stop');
+      return () => {
+        calls.push('stop');
+      };
     },
     onLoadFailed: (error) => failures.push(error),
   });
@@ -44,7 +46,7 @@ describe('an owner whose code loads on its first start', () => {
     const { owner, calls, imports } = heldCode();
     owner.start();
 
-    owner.stop();
+    void owner.stop();
     imports[0]?.finish();
     await settled();
 
@@ -55,7 +57,7 @@ describe('an owner whose code loads on its first start', () => {
     const { owner, calls, imports } = heldCode();
     owner.start();
 
-    owner.stop();
+    void owner.stop();
     owner.start();
     imports[0]?.finish();
     await settled();
@@ -70,7 +72,7 @@ describe('an owner whose code loads on its first start', () => {
     imports[0]?.finish();
     await settled();
 
-    owner.stop();
+    void owner.stop();
     owner.start();
 
     expect(calls).toEqual(['start code', 'stop', 'start code']);
@@ -93,7 +95,7 @@ describe('an owner whose code loads on its first start', () => {
     imports[0]?.fail();
     await settled();
 
-    owner.stop();
+    void owner.stop();
     owner.start();
     imports[1]?.finish();
     await settled();
@@ -102,11 +104,53 @@ describe('an owner whose code loads on its first start', () => {
     expect(calls).toEqual(['start code']);
   });
 
+  it('a stop waits for the work the started code is still writing', async () => {
+    const calls: string[] = [];
+    let finishFlush: () => void = () => undefined;
+    const owner = new LazyLifecycleOwner({
+      id: 'notes',
+      loadCode: () => Promise.resolve('code'),
+      startWith: (code) => {
+        calls.push(`start ${code}`);
+        return () =>
+          new Promise<void>((resolve) => {
+            calls.push('stop');
+            finishFlush = () => {
+              calls.push('flushed');
+              resolve();
+            };
+          });
+      },
+      onLoadFailed: () => undefined,
+    });
+    owner.start();
+    await settled();
+
+    const stopping = owner.stop();
+    expect(stopping).toBeInstanceOf(Promise);
+    finishFlush();
+    await stopping;
+
+    expect(calls).toEqual(['start code', 'stop', 'flushed']);
+  });
+
+  it('a stop while the code loads waits for that load to end', async () => {
+    const { owner, calls, imports } = heldCode();
+    owner.start();
+
+    const stopping = owner.stop();
+    expect(stopping).toBeInstanceOf(Promise);
+    imports[0]?.finish();
+    await stopping;
+
+    expect(calls).toEqual([]);
+  });
+
   it('a failure after a stop is not reported', async () => {
     const { owner, imports, failures } = heldCode();
     owner.start();
 
-    owner.stop();
+    void owner.stop();
     imports[0]?.fail();
     await settled();
 
