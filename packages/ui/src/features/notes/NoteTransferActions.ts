@@ -13,8 +13,6 @@ import type { NoticeAction } from '../viewer/ViewerController';
 
 import type { NoteTransferCommand } from './notesCommands';
 
-export { NOTE_TRANSFER_COMMAND_KINDS, type NoteTransferCommand } from './notesCommands';
-
 /** An import while it runs, and its report once it is done. */
 export interface NoteImportView {
   readonly progress: NotesImportProgress;

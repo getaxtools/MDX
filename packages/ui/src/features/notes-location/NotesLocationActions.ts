@@ -12,8 +12,6 @@ import type { DocumentLocation, NotesLocationPort } from '@mdx/platform';
 
 import type { NotesLocationCommand } from './notesLocationCommands';
 
-export { isNotesLocationCommand, type NotesLocationCommand } from './notesLocationCommands';
-
 export interface NotesLocationActionsDependencies {
   readonly session: ViewerSession;
   readonly notesLocations: NotesLocationPort;

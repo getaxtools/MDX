@@ -10,8 +10,6 @@ import type { NoticeAction } from '../viewer/ViewerController';
 
 import type { NoteTrashCommand } from './notesCommands';
 
-export { NOTE_TRASH_COMMAND_KINDS, type NoteTrashCommand } from './notesCommands';
-
 export interface NoteTrashActionsDependencies {
   readonly session: ViewerSession;
   readonly noteFiles: NoteFilesPort;

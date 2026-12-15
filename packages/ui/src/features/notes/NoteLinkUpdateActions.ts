@@ -24,8 +24,6 @@ import type { NoticeAction } from '../viewer/ViewerController';
 
 import type { NoteLinkUpdateCommand } from './notesCommands';
 
-export { NOTE_LINK_UPDATE_COMMAND_KINDS, type NoteLinkUpdateCommand } from './notesCommands';
-
 /** The preview shows at most this many changed lines; every planned line still changes. */
 export const MAX_PREVIEW_LINES = 200;
 

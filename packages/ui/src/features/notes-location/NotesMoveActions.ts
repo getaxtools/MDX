@@ -23,8 +23,6 @@ import { moveProblemNotice, type MoveNotice } from './moveProblemNotice';
 
 import type { NotesMoveCommand } from './notesMoveCommands';
 
-export { isNotesMoveCommand, type NotesMoveCommand } from './notesMoveCommands';
-
 /** The move's dialog: the plan to confirm, an unfinished move, or the offer to remove the old copy. */
 export type NotesMoveDialog =
   | { readonly kind: 'plan'; readonly target: string; readonly plan: NotesMovePlan }

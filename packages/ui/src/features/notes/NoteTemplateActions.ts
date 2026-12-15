@@ -13,8 +13,6 @@ import { DocumentOpenError, type NoteFilesPort } from '@mdx/platform';
 
 import type { NoteTemplateCommand } from './notesCommands';
 
-export { NOTE_TEMPLATE_COMMAND_KINDS, type NoteTemplateCommand } from './notesCommands';
-
 export interface NoteTemplateActionsDependencies {
   readonly session: ViewerSession;
   readonly noteFiles: NoteFilesPort;

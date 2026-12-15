@@ -47,8 +47,6 @@ import {
 } from './NoteTransferActions';
 import { NoteTemplateActions } from './NoteTemplateActions';
 
-export { isNotesCommand, type NotesCommand } from './notesCommands';
-
 const TRANSFER_COMMAND_KINDS: ReadonlySet<string> = new Set(NOTE_TRANSFER_COMMAND_KINDS);
 const TEMPLATE_COMMAND_KINDS: ReadonlySet<string> = new Set(NOTE_TEMPLATE_COMMAND_KINDS);
 const TRASH_COMMAND_KINDS: ReadonlySet<string> = new Set(NOTE_TRASH_COMMAND_KINDS);
