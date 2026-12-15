@@ -275,6 +275,7 @@ export interface ViewerControllerDependencies {
   readonly startInjectionCheckWorker?: InjectionCheckWorkerStarter;
   /** Loads the prompt injection check code on the first check; tests pass one that is slow or fails. */
   readonly loadInjectionCheck?: InjectionCheckLoader;
+  /** Loads the notes code when a window shows notes; tests pass one that is slow or fails. */
   readonly loadNotesCode?: NotesCodeLoader;
   /** Runs work once the shown document has been drawn; the next animation frame unless a test sets it. */
   readonly afterPaint?: (run: () => void) => void;
@@ -508,6 +509,7 @@ export class ViewerController {
   private kindsPage: KindsPagePlace | undefined;
   private readonly workspaceActions: WorkspaceActions;
   private readonly workspaceFileActions: WorkspaceFileActions | undefined;
+  private notesCode: typeof NotesCode | undefined;
   private notesLocationActions: NotesLocationActions | undefined;
   private notesMoveActions: NotesMoveActions | undefined;
   private notesActions: NotesActions | undefined;
@@ -2997,8 +2999,6 @@ export class ViewerController {
       ...(addressToConfirm === undefined ? {} : { webAddressToConfirm: addressToConfirm }),
     };
   }
-
-  private notesCode: typeof NotesCode | undefined;
 
   /**
    * Builds the notes and protected-notes actions, which are loaded apart from the start chunk.

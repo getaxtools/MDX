@@ -25,8 +25,8 @@ import {
 } from '@mdx/platform';
 import type { NotesRendering } from '@mdx/renderer';
 import type { NoticeAction } from '../viewer/ViewerController';
-import { NoteLinkUpdateActions, type NoteLinkUpdatePreview } from './NoteLinkUpdateActions';
 import { noteEmbedResolver } from './noteEmbeds';
+import { NoteLinkUpdateActions, type NoteLinkUpdatePreview } from './NoteLinkUpdateActions';
 import {
   NOTE_LINK_UPDATE_COMMAND_KINDS,
   NOTE_TEMPLATE_COMMAND_KINDS,
@@ -38,14 +38,14 @@ import {
   type NoteTrashCommand,
   type NotesCommand,
 } from './notesCommands';
-import { NoteTrashActions } from './NoteTrashActions';
+import { NoteTemplateActions } from './NoteTemplateActions';
 import {
   NoteTransferActions,
   type NoteExportView,
   type NoteImportView,
   type NoteTransferDialog,
 } from './NoteTransferActions';
-import { NoteTemplateActions } from './NoteTemplateActions';
+import { NoteTrashActions } from './NoteTrashActions';
 
 const TRANSFER_COMMAND_KINDS: ReadonlySet<string> = new Set(NOTE_TRANSFER_COMMAND_KINDS);
 const TEMPLATE_COMMAND_KINDS: ReadonlySet<string> = new Set(NOTE_TEMPLATE_COMMAND_KINDS);
