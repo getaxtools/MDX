@@ -1,0 +1,39 @@
+{
+  "format": "mdx-protected-vault",
+  "formatVersion": 1,
+  "vaultId": "46464646464646464646464646464646",
+  "slots": [
+    {
+      "kind": "password",
+      "slotId": "dd0d06d2a4fe72c29bf15b3600a659fa",
+      "dataKeyId": 1,
+      "nonce": "e19c303a9869705b21ed187189c5da0f389dc61b3599375a",
+      "wrappedKey": "dbeea29e3fb5d5dc75729bb500d5e5cc6a1666223863666aff8837d5216ee25d69c88b58722de0bbd74a959ad2ee6262",
+      "commitment": "827da679e681afd8f14dd21aee8e0b67f20a600877a5fec35ecba8f8d4128b58",
+      "kdf": {
+        "algorithm": "argon2id",
+        "version": 19,
+        "memoryKib": 19456,
+        "iterations": 2,
+        "parallelism": 1,
+        "salt": "5353535353535353535353535353535353535353535353535353535353535353"
+      }
+    },
+    {
+      "kind": "recovery",
+      "slotId": "816b20a348f75c58c5eae4dd40eef4e0",
+      "dataKeyId": 1,
+      "nonce": "72ad4722e90af8d2fb02c9f9f73743a2200a687530ced0be",
+      "wrappedKey": "be4dc56ecc7bec8c147217656098c14f9ce2383d2a2594c95e773de58376386867310ad8d806eb8310374b6f670b03b1",
+      "commitment": "827da679e681afd8f14dd21aee8e0b67f20a600877a5fec35ecba8f8d4128b58"
+    },
+    {
+      "kind": "device",
+      "slotId": "7f7fd9e685482de4f7cb7f46f872d297",
+      "dataKeyId": 1,
+      "nonce": "141c66bf586b6a9bbac5a14a5cf843f54e4f3f6669ba734e",
+      "wrappedKey": "67549a949c6f035738cf29607ba0db538006f0bf7064c9411d89333601629e5cf2b657b43c7f8b0a9e9f8d47996122e2",
+      "commitment": "827da679e681afd8f14dd21aee8e0b67f20a600877a5fec35ecba8f8d4128b58"
+    }
+  ]
+}

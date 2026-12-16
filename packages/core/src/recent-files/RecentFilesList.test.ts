@@ -146,4 +146,15 @@ describe('RecentFilesList', () => {
 
     expect(recentFiles.relocate(location('gone.md').canonicalKey, location('b.md'))).toBe(recentFiles);
   });
+
+  it('forgets a file relocated into a protected section', () => {
+    const recentFiles = RecentFilesList.empty().add(location('a.md'), 1).add(location('b.md'), 2);
+
+    const relocated = recentFiles.relocate(
+      location('a.md').canonicalKey,
+      location('Notes/.mdx-notes/protected/notes/a.md'),
+    );
+
+    expect(pathsOf(relocated)).toEqual(['b.md']);
+  });
 });

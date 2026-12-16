@@ -1,4 +1,6 @@
 import {
+  isProtectedIdleLockMinutes,
+  isWebDocumentCacheLimitMegabytes,
   resetPanelWidth,
   resetZoom,
   resizeExplorerSection,
@@ -10,10 +12,14 @@ import {
   toggleSidebarView,
   zoomIn,
   zoomOut,
+  type AutomaticInjectionCheck,
+  type CtrlWheelAction,
   type ExplorerSection,
   type KindSwitcher,
   type LanguagePreference,
+  type ProtectedIdleLockMinutes,
   type ReadingWidth,
+  type RemoteImagesSetting,
   type ResizablePanel,
   type SidebarView,
   type ThemePreference,
@@ -32,9 +38,12 @@ export type ViewCommand =
   | { readonly kind: 'setTypography'; readonly typography: Typography }
   | { readonly kind: 'setLanguage'; readonly language: LanguagePreference }
   | { readonly kind: 'toggleSidebar' }
+  | { readonly kind: 'hideSidebar' }
+  | { readonly kind: 'showSidebar' }
   | { readonly kind: 'toggleSidebarView'; readonly sidebarView: SidebarView }
   | { readonly kind: 'toggleOutline' }
   | { readonly kind: 'toggleStatusBar' }
+  | { readonly kind: 'toggleToolbar' }
   | { readonly kind: 'toggleBreadcrumbs' }
   | { readonly kind: 'showSidebarView'; readonly sidebarView: SidebarView }
   | { readonly kind: 'toggleExplorerSection'; readonly section: ExplorerSection }
@@ -44,10 +53,21 @@ export type ViewCommand =
   | { readonly kind: 'setEditorShare'; readonly sharePercent: number }
   | { readonly kind: 'setKindSwitcher'; readonly kindSwitcher: KindSwitcher }
   | { readonly kind: 'setWheelDock'; readonly wheelDock: WheelDock }
+  | { readonly kind: 'setCtrlWheelAction'; readonly ctrlWheelAction: CtrlWheelAction }
+  | { readonly kind: 'setProtectedIdleLockMinutes'; readonly minutes: ProtectedIdleLockMinutes }
+  | { readonly kind: 'setWebDocumentCacheLimit'; readonly megabytes: number }
+  | { readonly kind: 'setRemoteImages'; readonly remoteImages: RemoteImagesSetting }
   | { readonly kind: 'toggleWheelOpenedAtPointer' }
   | { readonly kind: 'toggleWheelButtonInStatusBar' }
   | { readonly kind: 'toggleSlashMenuInRichText' }
-  | { readonly kind: 'toggleSlashMenuInSource' };
+  | { readonly kind: 'toggleSlashMenuInSource' }
+  | { readonly kind: 'toggleSpellCheckInRichText' }
+  | { readonly kind: 'toggleSpellCheckInSource' }
+  | { readonly kind: 'toggleNoteDeletionConfirmation' }
+  | { readonly kind: 'toggleNoteLinkUpdateConfirmation' }
+  | { readonly kind: 'toggleProtectedContentHiddenFromCapture' }
+  | { readonly kind: 'toggleHiddenCharacters' }
+  | { readonly kind: 'setAutomaticInjectionCheck'; readonly check: AutomaticInjectionCheck };
 
 type ViewCommandHandlers = {
   readonly [Kind in ViewCommand['kind']]: (
@@ -66,9 +86,12 @@ const VIEW_COMMAND_HANDLERS: ViewCommandHandlers = {
   setTypography: (settings, { typography }) => ({ ...settings, typography }),
   setLanguage: (settings, { language }) => ({ ...settings, language }),
   toggleSidebar: (settings) => toggleSidebarView(settings, 'explorer'),
+  hideSidebar: (settings) => ({ ...settings, isSidebarVisible: false }),
+  showSidebar: (settings) => ({ ...settings, isSidebarVisible: true }),
   toggleSidebarView: (settings, { sidebarView }) => toggleSidebarView(settings, sidebarView),
   toggleOutline: (settings) => toggleSidebarView(settings, 'outline'),
   toggleStatusBar: (settings) => ({ ...settings, isStatusBarVisible: !settings.isStatusBarVisible }),
+  toggleToolbar: (settings) => ({ ...settings, isToolbarVisible: !settings.isToolbarVisible }),
   toggleBreadcrumbs: (settings) => ({ ...settings, isBreadcrumbsVisible: !settings.isBreadcrumbsVisible }),
   showSidebarView: (settings, { sidebarView }) => showSidebarView(settings, sidebarView),
   toggleExplorerSection: (settings, { section }) => toggleExplorerSection(settings, section),
@@ -79,6 +102,13 @@ const VIEW_COMMAND_HANDLERS: ViewCommandHandlers = {
   setEditorShare: (settings, { sharePercent }) => setEditorShare(settings, sharePercent),
   setKindSwitcher: (settings, { kindSwitcher }) => ({ ...settings, kindSwitcher }),
   setWheelDock: (settings, { wheelDock }) => ({ ...settings, wheelDock }),
+  setCtrlWheelAction: (settings, { ctrlWheelAction }) => ({ ...settings, ctrlWheelAction }),
+  setProtectedIdleLockMinutes: (settings, { minutes }) =>
+    isProtectedIdleLockMinutes(minutes) ? { ...settings, protectedIdleLockMinutes: minutes } : settings,
+  setWebDocumentCacheLimit: (settings, { megabytes }) =>
+    isWebDocumentCacheLimitMegabytes(megabytes)
+      ? { ...settings, webDocumentCacheLimitMegabytes: megabytes }
+      : settings,
   toggleWheelOpenedAtPointer: (settings) => ({
     ...settings,
     isWheelOpenedAtPointer: !settings.isWheelOpenedAtPointer,
@@ -94,6 +124,32 @@ const VIEW_COMMAND_HANDLERS: ViewCommandHandlers = {
   toggleSlashMenuInSource: (settings) => ({
     ...settings,
     isSlashMenuInSource: !settings.isSlashMenuInSource,
+  }),
+  toggleSpellCheckInRichText: (settings) => ({
+    ...settings,
+    isSpellCheckedInRichText: !settings.isSpellCheckedInRichText,
+  }),
+  toggleSpellCheckInSource: (settings) => ({
+    ...settings,
+    isSpellCheckedInSource: !settings.isSpellCheckedInSource,
+  }),
+  toggleNoteDeletionConfirmation: (settings) => ({
+    ...settings,
+    isNoteDeletionConfirmed: !settings.isNoteDeletionConfirmed,
+  }),
+  toggleNoteLinkUpdateConfirmation: (settings) => ({
+    ...settings,
+    isNoteLinkUpdateConfirmed: !settings.isNoteLinkUpdateConfirmed,
+  }),
+  toggleProtectedContentHiddenFromCapture: (settings) => ({
+    ...settings,
+    isProtectedContentHiddenFromCapture: !settings.isProtectedContentHiddenFromCapture,
+  }),
+  setAutomaticInjectionCheck: (settings, { check }) => ({ ...settings, automaticInjectionCheck: check }),
+  setRemoteImages: (settings, { remoteImages }) => ({ ...settings, remoteImages }),
+  toggleHiddenCharacters: (settings) => ({
+    ...settings,
+    isShowingHiddenCharacters: !settings.isShowingHiddenCharacters,
   }),
 };
 

@@ -65,6 +65,17 @@ describe('favourite context menu', () => {
     expect(items.map((item) => item.id).slice(0, 2)).toEqual(['open', 'refresh']);
   });
 
+  it('offers no Copy Path or Reveal for a web favourite', () => {
+    const items = favouriteContextMenuItems(
+      { canMoveUp: false, canMoveDown: false, groups: [], groupId: undefined, isFolder: false, isWeb: true },
+      translator,
+    );
+
+    expect(items.map((item) => item.id)).not.toContain('copyPath');
+    expect(items.map((item) => item.id)).not.toContain('revealInFileManager');
+    expect(items.map((item) => item.id)).toContain('remove');
+  });
+
   it('reads the group from a move item', () => {
     expect(groupIdOfMenuItem('moveToGroup:group-2')).toBe('group-2');
     expect(groupIdOfMenuItem('rename')).toBeUndefined();

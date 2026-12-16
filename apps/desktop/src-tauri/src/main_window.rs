@@ -4,6 +4,7 @@ use tauri::App;
 use tauri::utils::config::WindowConfig;
 
 use crate::open_requests::MAIN_WINDOW_LABEL;
+use crate::webview_arguments::with_webview_browser_arguments;
 
 pub fn create_main_window(app: &App) -> Result<(), Box<dyn Error>> {
     let window_config = main_window_config(app)?;
@@ -22,5 +23,6 @@ fn main_window_config(app: &App) -> Result<WindowConfig, &'static str> {
         .iter()
         .find(|window| window.label == MAIN_WINDOW_LABEL)
         .cloned()
+        .map(with_webview_browser_arguments)
         .ok_or("tauri.conf.json has no main window")
 }

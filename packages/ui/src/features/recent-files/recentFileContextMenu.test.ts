@@ -25,6 +25,24 @@ describe('recent file context menu', () => {
     ]);
   });
 
+  it('offers no Locate, Copy Path or Reveal for a web entry', () => {
+    const webEntry = {
+      location: {
+        canonicalKey: 'https://docs.example.org/guide.md',
+        displayPath: 'https://docs.example.org/guide.md',
+        fileName: 'guide.md',
+      },
+      isPinned: false,
+      lastOpenedAtMs: 1,
+    };
+
+    const ids = recentFileContextMenuItems(webEntry, translator, { isAvailable: false }).map(
+      (item) => item.id,
+    );
+
+    expect(ids).toEqual(['open', 'pin', 'remove', 'clearUnpinned']);
+  });
+
   it('turns Locate into a command for that file', () => {
     expect(commandForRecentFileMenuItem('locate', recentFile)).toEqual({
       kind: 'locateRecentFile',

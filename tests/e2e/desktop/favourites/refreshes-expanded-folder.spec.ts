@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MainWindowPage } from '../../pages/MainWindowPage';
 import { DesktopApp } from '../../support/DesktopApp';
@@ -40,24 +40,5 @@ describe('an expanded folder favourite', () => {
 
     await mainWindow.waitForFolderEntries('documents', ['guides', 'added-later.md', ...FIXTURE_ENTRIES]);
     expect(await findAccessibilityViolations(app.browser)).toEqual([]);
-  });
-
-  it('shows the new name of a renamed document', async () => {
-    renameSync(workspace.documentPath('math.md'), workspace.documentPath('formulas.md'));
-
-    await mainWindow.waitForFolderEntries('documents', [
-      'extended-syntax.md',
-      'formulas.md',
-      ...FIXTURE_ENTRIES.filter((name) => name !== 'math.md' && name !== 'extended-syntax.md'),
-    ]);
-  });
-
-  it('drops a document deleted by another program', async () => {
-    rmSync(workspace.documentPath('release-notes.md'));
-
-    await mainWindow.waitForFolderEntries(
-      'documents',
-      FIXTURE_ENTRIES.filter((name) => name !== 'release-notes.md'),
-    );
   });
 });

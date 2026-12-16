@@ -16,20 +16,6 @@ describe('opening a file that is already open', () => {
     workspace.remove();
   });
 
-  it('focuses the existing tab instead of opening a duplicate', async () => {
-    app = await DesktopApp.launch({
-      workspace,
-      documentFileNames: ['getting-started.md', 'release-notes.md'],
-    });
-    const mainWindow = new MainWindowPage(app.browser);
-    await mainWindow.waitForActiveTab('release-notes.md');
-
-    await DesktopApp.launchSecondInstance({ workspace, documentFileNames: ['getting-started.md'] });
-
-    await mainWindow.waitForActiveTab('getting-started.md');
-    expect(await mainWindow.tabNames()).toEqual(['getting-started.md', 'release-notes.md']);
-  });
-
   it('treats a differently cased path to the same file as the same document', async () => {
     app = await DesktopApp.launch({
       workspace,

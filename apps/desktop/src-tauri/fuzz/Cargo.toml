@@ -1,0 +1,29 @@
+[package]
+name = "mdx-desktop-fuzz"
+version = "0.0.0"
+description = "Fuzz targets for the MDX desktop app's readers of untrusted files; never shipped"
+authors = ["getaxtools"]
+license = "MIT OR Apache-2.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+mdx-desktop = { path = ".." }
+
+# Its own workspace, so the app's cargo commands never build or lock anything from here.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "protected_notes_parsers"
+path = "fuzz_targets/protected_notes_parsers.rs"
+test = false
+doc = false
+bench = false
+
+[lints.rust]
+unsafe_code = "forbid"

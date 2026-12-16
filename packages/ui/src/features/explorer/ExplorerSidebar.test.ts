@@ -3,6 +3,11 @@ import { createTranslator } from '@mdx/i18n';
 import { InMemoryDocumentFiles } from '@mdx/platform';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { flushSync, mount, unmount } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
+import type { FolderListing } from '@mdx/platform';
+import { NoteTreeMemory } from '../notes/NoteTreeMemory';
+import type { NotesView } from '../notes/NotesActions';
 import { describe, expect, it, vi } from 'vitest';
 import ExplorerSidebar from './ExplorerSidebar.svelte';
 
@@ -181,5 +186,66 @@ describe('ExplorerSidebar', () => {
       canonicalKey: location('C:\\Notes').canonicalKey,
     });
     expect(screen.getByRole('menuitem', { name: 'Add to Favourites' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('keeps working when a note listing arrives just as the notes go away', async () => {
+    let listed: (listing: { folders: []; documents: [] }) => void = () => undefined;
+    const shown = new SvelteMap<'notes', NotesView | undefined>([
+      ['notes', { locationPath: 'C:\\Notes', revision: 1 }],
+    ]);
+    const component = mount(ExplorerSidebar, {
+      target: document.body,
+      props: {
+        favourites: [],
+        recentFiles: [],
+        pathStatuses: new Map(),
+        translator: createTranslator(),
+        onOpenFavourite: vi.fn(),
+        onOpenRecentFile: vi.fn(),
+        onCommand: vi.fn(),
+        onListFolder: () => new Promise((resolve) => (listed = resolve)),
+        onOpenDocument: vi.fn(),
+        get notes() {
+          return shown.get('notes');
+        },
+      },
+    });
+    flushSync();
+
+    listed({ folders: [], documents: [] });
+    await Promise.resolve();
+    shown.set('notes', undefined);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(screen.getByRole('region', { name: 'Folders' })).toBeTruthy();
+    void unmount(component);
+  });
+
+  it('keeps a note listing that arrives after the tree is gone out of the shared memory', async () => {
+    let listed: (listing: FolderListing) => void = () => undefined;
+    const noteTreeMemory = new NoteTreeMemory();
+    const component = mount(ExplorerSidebar, {
+      target: document.body,
+      props: {
+        favourites: [],
+        recentFiles: [],
+        pathStatuses: new Map(),
+        translator: createTranslator(),
+        onOpenFavourite: vi.fn(),
+        onOpenRecentFile: vi.fn(),
+        onCommand: vi.fn(),
+        onListFolder: () => new Promise<FolderListing>((resolve) => (listed = resolve)),
+        onOpenDocument: vi.fn(),
+        notes: { locationPath: 'C:\\Notes', revision: 1 },
+        noteTreeMemory,
+      },
+    });
+    flushSync();
+
+    await unmount(component);
+    listed({ folders: [], documents: [location('C:\\Notes\\Late.md')] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(noteTreeMemory.nodesByFolder.size).toBe(0);
   });
 });

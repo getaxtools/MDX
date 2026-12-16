@@ -5,6 +5,14 @@
   import FavouritesSection from '../favourites/FavouritesSection.svelte';
   import RecentFilesSection from '../recent-files/RecentFilesSection.svelte';
   import type { ViewerCommand } from '../viewer/viewerCommands';
+  import { notesViews } from '../notes/notesViews';
+  import type { NotesView } from '../notes/NotesActions';
+  import type { ProtectedNotesView } from '../protected-notes/ProtectedNotesActions';
+  import LazyView from '../lazy-panels/LazyView.svelte';
+  import { specViewerViews } from '../spec-viewer/specViewerViews';
+  import type { SpecProjectsView } from '../spec-viewer/SpecViewerActions';
+  import { FolderTreeState } from '../folder-tree/FolderTreeState';
+  import { NoteTreeMemory } from '../notes/NoteTreeMemory';
   import ExplorerFoldersSection from './ExplorerFoldersSection.svelte';
   import SectionResizer from './SectionResizer.svelte';
 
@@ -25,6 +33,20 @@
     folderRevisions?: ReadonlyMap<string, number>;
     onShowFolder?: (folderPath: string) => () => void;
     activeDocumentKey?: string | undefined;
+    /** In a Notes workspace, the note tree takes the place of Folders. */
+    notes?: NotesView | undefined;
+    /** The protected section of the shown Notes workspace, under its note tree. */
+    protectedNotes?: ProtectedNotesView | undefined;
+    /** In a Spec viewer workspace, its spec projects take the place of Folders. */
+    specProjects?: SpecProjectsView | undefined;
+    onSectionLoadFailed?: () => void;
+    isNoteDeletionConfirmed?: boolean;
+    onNotesCommand?: (command: ViewerCommand) => Promise<void>;
+    onListNoteFolder?: (folderPath: string) => Promise<FolderListing>;
+    /** What the Folders section has expanded and read, kept while the side bar is hidden. */
+    folderTreeState?: FolderTreeState;
+    /** What the note tree has expanded and listed, kept while the side bar is hidden. */
+    noteTreeMemory?: NoteTreeMemory;
   }
 
   const {
@@ -44,6 +66,18 @@
     folderRevisions = new Map(),
     onShowFolder = () => () => undefined,
     activeDocumentKey,
+    notes,
+    protectedNotes,
+    specProjects,
+    onSectionLoadFailed = () => undefined,
+    isNoteDeletionConfirmed = true,
+    onNotesCommand = (command) => {
+      onCommand(command);
+      return Promise.resolve();
+    },
+    onListNoteFolder = onListFolder,
+    folderTreeState = new FolderTreeState(),
+    noteTreeMemory = new NoteTreeMemory(),
   }: Props = $props();
 
   const favouriteKeys = $derived(new Set(favourites.map((favourite) => favourite.location.canonicalKey)));
@@ -56,6 +90,8 @@
   const SECTION_TITLE_KEYS = {
     favourites: 'favourites.sidebar.title',
     folders: 'explorer.folders.title',
+    protectedNotes: 'protectedNotes.section.title',
+    tags: 'notes.tags.title',
     recentFiles: 'recentFiles.title',
   } as const;
   const sectionSlots: Partial<Record<ExplorerSection, HTMLDivElement>> = $state({});
@@ -113,23 +149,106 @@
   <!-- eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- rendering a snippet is not a value -->
   {@render divider('favourites')}
   <div class="section-slot" style:height={heightOf('folders')} bind:this={sectionSlots.folders}>
-    <ExplorerFoldersSection
-      folders={explorerFolders}
-      {activeDocumentKey}
-      {favouriteKeys}
-      {pathStatuses}
-      {translator}
-      isExpanded={isExpanded('folders')}
-      onToggleExpanded={() => toggle('folders')}
-      {folderRevisions}
-      {onListFolder}
-      {onShowFolder}
-      {onOpenDocument}
-      {onCommand}
-    />
+    {#if notes}
+      <LazyView module={notesViews.noteTreeSection} onFailed={onSectionLoadFailed}>
+        {#snippet children(NotesSection)}
+          <NotesSection
+            locationPath={notes.locationPath}
+            revision={notes.revision}
+            isDeletionConfirmed={isNoteDeletionConfirmed}
+            {translator}
+            isExpanded={isExpanded('folders')}
+            onToggleExpanded={() => toggle('folders')}
+            {folderRevisions}
+            {activeDocumentKey}
+            onListFolder={onListNoteFolder}
+            {onShowFolder}
+            {onOpenDocument}
+            onCommand={onNotesCommand}
+            canMoveIntoProtected={protectedNotes?.state === 'unlocked' &&
+              protectedNotes.folderWarning === undefined}
+            memory={noteTreeMemory}
+          />
+        {/snippet}
+      </LazyView>
+    {:else if specProjects}
+      <LazyView module={specViewerViews.projectsSection} onFailed={onSectionLoadFailed}>
+        {#snippet children(SpecProjectsSection)}
+          <SpecProjectsSection
+            roots={specProjects.roots}
+            unreadableFolders={specProjects.unreadableFolders}
+            {translator}
+            isExpanded={isExpanded('folders')}
+            onToggleExpanded={() => toggle('folders')}
+            {onOpenDocument}
+            onOpenDashboard={(rootKey: string, folder: string) =>
+              onCommand({ kind: 'openSpecDashboard', rootKey, folder })}
+            onOpenChange={(rootKey: string, changeFolder: string) =>
+              onCommand({ kind: 'openSpecChange', rootKey, changeFolder })}
+            onOpenFeature={(rootKey: string, featureFolder: string) =>
+              onCommand({ kind: 'openSpecFeature', rootKey, featureFolder })}
+            onFollowLink={(rootKey: string, linkPath: string) =>
+              onCommand({ kind: 'followSpecLink', rootKey, linkPath })}
+            onRefresh={() => onCommand({ kind: 'refreshSpecProjects' })}
+            onCheckForInjection={() => onCommand({ kind: 'checkSpecProjects' })}
+            injectionFindings={specProjects.injectionFindings}
+            {activeDocumentKey}
+          />
+        {/snippet}
+      </LazyView>
+    {:else}
+      <ExplorerFoldersSection
+        folders={explorerFolders}
+        {activeDocumentKey}
+        {favouriteKeys}
+        {pathStatuses}
+        {translator}
+        isExpanded={isExpanded('folders')}
+        onToggleExpanded={() => toggle('folders')}
+        {folderRevisions}
+        {onListFolder}
+        {onShowFolder}
+        {onOpenDocument}
+        {onCommand}
+        treeState={folderTreeState}
+      />
+    {/if}
   </div>
   <!-- eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- rendering a snippet is not a value -->
   {@render divider('folders')}
+  {#if notes && protectedNotes}
+    <div class="section-slot">
+      <LazyView module={notesViews.protectedSection} onFailed={onSectionLoadFailed}>
+        {#snippet children(ProtectedNotesSection)}
+          <ProtectedNotesSection
+            view={protectedNotes}
+            {translator}
+            isExpanded={isExpanded('protectedNotes')}
+            onToggleExpanded={() => toggle('protectedNotes')}
+            {activeDocumentKey}
+            onCommand={(command: ViewerCommand) => void onNotesCommand(command)}
+          />
+        {/snippet}
+      </LazyView>
+    </div>
+    <div class="section-divider" aria-hidden="true"></div>
+  {/if}
+  {#if notes}
+    <div class="section-slot">
+      <LazyView module={notesViews.tagsSection} onFailed={onSectionLoadFailed}>
+        {#snippet children(NoteTagsSection)}
+          <NoteTagsSection
+            tags={notes.tags}
+            {translator}
+            isExpanded={isExpanded('tags')}
+            onToggleExpanded={() => toggle('tags')}
+            onCommand={(command: ViewerCommand) => void onNotesCommand(command)}
+          />
+        {/snippet}
+      </LazyView>
+    </div>
+    <div class="section-divider" aria-hidden="true"></div>
+  {/if}
   <div class="section-slot">
     <RecentFilesSection
       {recentFiles}
@@ -190,7 +309,7 @@
     box-sizing: border-box;
     padding: 0 var(--space-2);
     border: 0;
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-xsmall);
     background: none;
     color: var(--color-text);
     font: inherit;
@@ -221,7 +340,7 @@
   }
 
   .sidebar :global(li > [role='treeitem'].unavailable) {
-    color: var(--color-text-tertiary);
+    color: var(--color-text-secondary);
     font-style: italic;
   }
 
@@ -233,5 +352,33 @@
     margin: 0 var(--space-2);
     font-size: var(--text-size-small);
     color: var(--color-text-secondary);
+  }
+
+  @media (forced-colors: active) {
+    .sidebar :global(li > [role='treeitem'].selected) {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .sidebar :global(li > [role='treeitem'].selected *) {
+      color: inherit;
+    }
+
+    .sidebar :global(li > [role='treeitem'].selected .severity-icon .mark) {
+      stroke: Highlight;
+    }
+
+    .sidebar :global(li > [role='treeitem'].selected.drop-target) {
+      outline-color: HighlightText;
+    }
+
+    .sidebar :global(li > [role='treeitem'].selected:focus-visible) {
+      outline-color: CanvasText;
+    }
+
+    .section-divider {
+      background: CanvasText;
+    }
   }
 </style>

@@ -1,4 +1,5 @@
 import type { DocumentLocation } from '@mdx/platform';
+import { isInsideNotesAppFolder, isProtectedLocation } from '../protected-notes/protectedLocations';
 
 export const MAX_EXPLORER_FOLDERS = 50;
 
@@ -22,8 +23,12 @@ export class ExplorerFolders {
     return this.locations.some((location) => location.canonicalKey === canonicalKey);
   }
 
-  /** Adds a folder at the end; a folder that is already open, or one past the limit, changes nothing. */
+  /**
+   * Adds a folder at the end; the notes app folder or a folder inside it, a folder that is already open, or one past
+   * the limit, changes nothing.
+   */
   add(location: DocumentLocation): ExplorerFolders {
+    if (isProtectedLocation(location) || isInsideNotesAppFolder(location.displayPath)) return this;
     if (this.has(location.canonicalKey) || this.locations.length >= MAX_EXPLORER_FOLDERS) return this;
     return new ExplorerFolders([...this.locations, location]);
   }

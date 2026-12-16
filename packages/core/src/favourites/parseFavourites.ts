@@ -1,3 +1,5 @@
+import { isRemoteLocation } from '@mdx/platform';
+import { restoredDocumentLocation } from '../remote-documents/webDocumentLocation';
 import { parseLocation, validEntries } from '../session/savedValues';
 import { FavouritesList, type Favourite, type FavouriteGroup } from './FavouritesList';
 
@@ -10,8 +12,10 @@ export function parseFavourites(savedFavourites: unknown, savedGroups: unknown):
 }
 
 function parseFavourite(value: Record<string, unknown>): Favourite | undefined {
-  const location = parseLocation(value.location);
+  const saved = parseLocation(value.location);
+  const location = saved && restoredDocumentLocation(saved);
   if (!location || (value.kind !== 'file' && value.kind !== 'folder')) return undefined;
+  if (value.kind === 'folder' && isRemoteLocation(location)) return undefined;
   return {
     location,
     kind: value.kind,

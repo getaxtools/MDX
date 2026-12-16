@@ -30,10 +30,20 @@ export interface FavouriteMenuState {
   readonly groupId: string | undefined;
   readonly isFolder: boolean;
   readonly isAvailable?: boolean;
+  /** A web document has no path to copy or reveal. */
+  readonly isWeb?: boolean;
 }
 
 export function favouriteContextMenuItems(
-  { canMoveUp, canMoveDown, groups, groupId, isFolder, isAvailable = true }: FavouriteMenuState,
+  {
+    canMoveUp,
+    canMoveDown,
+    groups,
+    groupId,
+    isFolder,
+    isAvailable = true,
+    isWeb = false,
+  }: FavouriteMenuState,
   translator: Translator,
 ): ContextMenuItem<FavouriteMenuItemId>[] {
   return [
@@ -46,6 +56,23 @@ export function favouriteContextMenuItems(
       label: translator.translate('favourites.rename'),
       shortcut: describeCombination(['F2'], translator),
     },
+    ...orderMoveItems({ canMoveUp, canMoveDown }, translator),
+    ...groupMoveItems(groups, groupId, translator),
+    ...(isWeb ? [] : pathMenuItems(translator, { isAvailable })),
+    {
+      id: 'remove',
+      label: translator.translate('favourites.remove'),
+      hasSeparatorBefore: true,
+      shortcut: describeCombination(['Delete'], translator),
+    },
+  ];
+}
+
+function orderMoveItems(
+  { canMoveUp, canMoveDown }: Pick<FavouriteMenuState, 'canMoveUp' | 'canMoveDown'>,
+  translator: Translator,
+): ContextMenuItem<FavouriteMenuItemId>[] {
+  return [
     {
       id: 'moveUp',
       label: translator.translate('favourites.moveUp'),
@@ -58,14 +85,6 @@ export function favouriteContextMenuItems(
       label: translator.translate('favourites.moveDown'),
       isDisabled: !canMoveDown,
       shortcut: describeCombination(['alt', '↓'], translator),
-    },
-    ...groupMoveItems(groups, groupId, translator),
-    ...pathMenuItems(translator, { isAvailable }),
-    {
-      id: 'remove',
-      label: translator.translate('favourites.remove'),
-      hasSeparatorBefore: true,
-      shortcut: describeCombination(['Delete'], translator),
     },
   ];
 }

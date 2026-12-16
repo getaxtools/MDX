@@ -5,7 +5,7 @@
 <h1 align="center">MDX - Markdown Explorer<br><sub>The offline Markdown viewer for Windows</sub></h1>
 
 <p align="center">
-  A free, open-source Markdown viewer for Windows 10 and 11. Open your <code>.md</code> files in tabs, fully offline, with no telemetry and no account.
+  A free, open-source Markdown viewer for Windows 10 and 11. Open your <code>.md</code> files in tabs. It works offline, with no telemetry and no account.
 </p>
 
 <p align="center">
@@ -105,9 +105,10 @@ MDX treats every document as untrusted. Scripts, event handlers, iframes, remote
 ## Your data stays on your PC
 
 - **No telemetry, analytics or crash uploads.** MDX doesn't collect anything about you or your documents.
-- **No network connections.** The app never connects to the internet. Its [Content Security Policy](apps/desktop/src-tauri/tauri.conf.json) only allows local communication, and the window has [three narrow permissions](apps/desktop/src-tauri/capabilities/main-window.json).
+- **The internet only when you ask.** MDX connects to the internet only when you open a web address, follow a link to another web document, open a web document from recent files or favourites, or refresh or fetch one again. Each time it asks over HTTPS for that document only, and follows the site's redirects, which can lead to another site. For a repository home address it may try more than one README location. It names itself as `MDX` and sends no cookies, sign-in details, referrer or language; a refresh sends back the version tag or date the site gave for its copy. The site sees your IP address, as with any request, and Windows may fetch the details it needs to check the site's certificate. Addresses on your local network are refused unless your organisation allows them. Your own files never make MDX connect, and the window that shows documents still can't reach the internet: its [Content Security Policy](apps/desktop/src-tauri/tauri.conf.json) only allows local communication, and it has [three narrow permissions](apps/desktop/src-tauri/capabilities/main-window.json).
+- **Offline copies of web documents.** MDX keeps a copy of each web document you open in `%LOCALAPPDATA%\getaxtools\MDX\Cache\remote`, and once all copies pass 100 MB removes the least recently used ones first. Copies for open tabs are always kept, so the folder can grow past 100 MB while many web tabs are open. Web tabs that were open come back from these copies after a restart, without connecting. Clear All Data removes them.
 - **No account.** There's nothing to sign up for.
-- **Local storage only.** Tabs, favourites, recent files and settings are saved in `%APPDATA%\getaxtools\MDX` on your PC.
+- **Local storage only.** Tabs, favourites, recent files and settings are saved in `%APPDATA%\getaxtools\MDX` on your PC. If MDX finds saved settings it can't read, or settings from a newer version, it keeps a copy in the same folder. Clear All Data removes those copies too. Notes workspaces keep your notes as ordinary files in a folder you choose, `Documents\MDX Notes` by default, and Clear All Data never touches that folder.
 
 ## Download and install
 
@@ -181,7 +182,7 @@ Install MDX. It registers itself for `.md`, `.markdown`, `.mdown`, `.mkd` and `.
 
 ### Does MDX work offline?
 
-Yes. It never connects to the internet, so a plane, a train or a locked-down office network is no big deal.
+Yes. Your own files never need the internet, so a plane, a train or a locked-down office network is no big deal. MDX connects only when you open a web document, refresh it or fetch it again, and web tabs that were open come back from their offline copies.
 
 ### Does it collect any data?
 

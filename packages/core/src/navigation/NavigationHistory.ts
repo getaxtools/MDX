@@ -29,6 +29,15 @@ export class NavigationHistory {
     return new NavigationHistory(kept, kept.length - 1);
   }
 
+  /** The history without a document, as when it no longer exists under its path. */
+  without(canonicalKey: string): NavigationHistory {
+    const isKept = (location: DocumentLocation) => location.canonicalKey !== canonicalKey;
+    const kept = this.locations.filter(isKept);
+    if (kept.length === this.locations.length) return this;
+    const position = this.locations.slice(0, this.position + 1).filter(isKept).length - 1;
+    return new NavigationHistory(kept, position);
+  }
+
   /** The previous document that can still be shown, skipping ones that cannot, such as closed new documents. */
   back(canShow: (location: DocumentLocation) => boolean): NavigationStep | undefined {
     return this.step(-1, canShow);

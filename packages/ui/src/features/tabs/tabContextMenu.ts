@@ -1,7 +1,8 @@
 import type { Tab } from '@mdx/core';
 import type { Translator } from '@mdx/i18n';
-import { isUntitledLocation, type DocumentLocation } from '@mdx/platform';
+import { hasFile, isRemoteLocation, type DocumentLocation } from '@mdx/platform';
 import type { ContextMenuItem } from '../../components/ContextMenuItem';
+import type { CopyWebAddressCommand } from '../remote-documents/webAddressCommands';
 import {
   commandForPathMenuItem,
   isPathMenuItem,
@@ -13,7 +14,14 @@ import { shortcutLabelFor } from '../shortcuts/commandShortcuts';
 import type { TabCommand } from './tabCommands';
 
 export type TabMenuItemId =
-  'close' | 'closeOthers' | 'closeToTheRight' | 'pin' | 'unpin' | 'reopenClosed' | PathMenuItemId;
+  | 'close'
+  | 'closeOthers'
+  | 'closeToTheRight'
+  | 'pin'
+  | 'unpin'
+  | 'reopenClosed'
+  | 'copyWebAddress'
+  | PathMenuItemId;
 
 export interface TabPosition {
   readonly index: number;
@@ -41,7 +49,8 @@ export function tabContextMenuItems(
       label: translator.translate('tabs.closeToTheRight'),
       isDisabled: index === tabCount - 1,
     },
-    ...(isUntitledLocation(tab.location) ? [] : pathMenuItems(translator)),
+    ...(hasFile(tab.location) ? pathMenuItems(translator) : []),
+    ...webAddressMenuItems(tab.location, translator),
     tab.isPinned
       ? { id: 'unpin', label: translator.translate('tabs.unpin'), hasSeparatorBefore: true }
       : { id: 'pin', label: translator.translate('tabs.pin'), hasSeparatorBefore: true },
@@ -54,13 +63,28 @@ export function tabContextMenuItems(
   ];
 }
 
+function webAddressMenuItems(
+  location: DocumentLocation,
+  translator: Translator,
+): ContextMenuItem<TabMenuItemId>[] {
+  if (!isRemoteLocation(location)) return [];
+  return [
+    {
+      id: 'copyWebAddress',
+      label: translator.translate('webDocument.copyAddress'),
+      hasSeparatorBefore: true,
+    },
+  ];
+}
+
 export function commandForTabMenuItem(
   itemId: TabMenuItemId,
   location: DocumentLocation,
-): TabCommand | PathCommand {
+): TabCommand | PathCommand | CopyWebAddressCommand {
   if (isPathMenuItem(itemId)) return commandForPathMenuItem(itemId, location.displayPath);
   const { canonicalKey } = location;
-  const commands: Record<Exclude<TabMenuItemId, PathMenuItemId>, TabCommand> = {
+  if (itemId === 'copyWebAddress') return { kind: 'copyWebAddress', canonicalKey };
+  const commands: Record<Exclude<TabMenuItemId, PathMenuItemId | 'copyWebAddress'>, TabCommand> = {
     close: { kind: 'closeTab', canonicalKey },
     closeOthers: { kind: 'closeOtherTabs', canonicalKey },
     closeToTheRight: { kind: 'closeTabsToTheRight', canonicalKey },

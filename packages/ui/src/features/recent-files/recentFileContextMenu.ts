@@ -1,5 +1,6 @@
 import type { RecentFile } from '@mdx/core';
 import type { Translator } from '@mdx/i18n';
+import { isRemoteLocation } from '@mdx/platform';
 import type { ContextMenuItem } from '../../components/ContextMenuItem';
 import {
   commandForPathMenuItem,
@@ -18,10 +19,13 @@ export function recentFileContextMenuItems(
   translator: Translator,
   { isAvailable = true }: { readonly isAvailable?: boolean } = {},
 ): ContextMenuItem<RecentFileMenuItemId>[] {
+  const isLocalFile = !isRemoteLocation(recentFile.location);
   return [
     { id: 'open', label: translator.translate('sidebar.open') },
-    ...(isAvailable ? [] : [{ id: 'locate' as const, label: translator.translate('recentFiles.locate') }]),
-    ...pathMenuItems(translator, { isAvailable }),
+    ...(isAvailable || !isLocalFile
+      ? []
+      : [{ id: 'locate' as const, label: translator.translate('recentFiles.locate') }]),
+    ...(isLocalFile ? pathMenuItems(translator, { isAvailable }) : []),
     recentFile.isPinned
       ? { id: 'unpin', label: translator.translate('recentFiles.unpin'), hasSeparatorBefore: true }
       : { id: 'pin', label: translator.translate('recentFiles.pin'), hasSeparatorBefore: true },

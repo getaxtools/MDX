@@ -148,6 +148,19 @@ describe('TabStrip', () => {
       expect(reopenedEverything.tabs()).toHaveLength(MAX_REOPENABLE_TABS);
     });
 
+    it('stops offering a forgotten closed tab and keeps the others', () => {
+      const tabStrip = tabStripWith('a.md', 'b.md', 'c.md')
+        .close(keyOf('b.md'))
+        .close(keyOf('c.md'))
+        .forgetClosed(keyOf('c.md'));
+
+      const reopened = tabStrip.reopenLastClosed();
+
+      expect(namesOf(reopened)).toEqual(['a.md', 'b.md']);
+      expect(reopened.reopenLastClosed()).toBe(reopened);
+      expect(tabStrip.forgetClosed(keyOf('c.md'))).toBe(tabStrip);
+    });
+
     it('reopens a closed pinned tab among the pinned tabs', () => {
       const tabStrip = tabStripWith('a.md', 'b.md', 'c.md')
         .pin(keyOf('a.md'))

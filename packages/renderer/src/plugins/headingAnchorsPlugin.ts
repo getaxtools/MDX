@@ -2,12 +2,16 @@ import type { Env, MarkdownIt, Token } from 'markdown-it';
 
 export const HEADING_ID_PREFIX = 'mdx-';
 
+/** What a heading is in a spec document: a delta section, a requirement or a scenario. */
+export type OutlineRole = 'deltaSection' | 'requirement' | 'scenario';
+
 export interface OutlineEntry {
   readonly level: number;
   readonly text: string;
   readonly id: string;
   /** The zero-based line of the full document, front matter included, where the heading starts. */
   readonly line: number;
+  readonly role?: OutlineRole | undefined;
 }
 
 export type OutlineEnvironment = Env & {
@@ -31,12 +35,12 @@ export function slugify(text: string): string {
 export function headingAnchorsPlugin(markdown: MarkdownIt): void {
   markdown.core.ruler.push('mdx_heading_anchors', (state) => {
     const environment = state.env as OutlineEnvironment;
-    const issuedIds = new Set<string>();
+    const issuedIds = new IssuedIds();
 
     state.tokens.forEach((token, index) => {
       if (token.type !== 'heading_open') return;
       const children = state.tokens[index + 1]?.children ?? [];
-      const id = unusedId(`${HEADING_ID_PREFIX}${slugify(textOf(children, SLUG_TOKEN_TYPES))}`, issuedIds);
+      const id = issuedIds.issue(`${HEADING_ID_PREFIX}${slugify(textOf(children, SLUG_TOKEN_TYPES))}`);
       token.attrSet('id', id);
       environment.outline.push({
         level: Number(token.tag.slice(1)),
@@ -56,9 +60,18 @@ function textOf(children: readonly Token[], tokenTypes: ReadonlySet<string>): st
 }
 
 /** GitHub's rule: add -1, -2… until the id is not taken, so "Intro", "Intro", "Intro 1" stay distinct. */
-function unusedId(baseId: string, issuedIds: Set<string>): string {
-  let id = baseId;
-  for (let suffix = 1; issuedIds.has(id); suffix += 1) id = `${baseId}-${String(suffix)}`;
-  issuedIds.add(id);
-  return id;
+class IssuedIds {
+  private readonly taken = new Set<string>();
+  // Ids are never given back, so suffixes found taken need no second look; trying them all again
+  // for every repeated heading takes seconds in a hostile document.
+  private readonly nextSuffixes = new Map<string, number>();
+
+  issue(baseId: string): string {
+    let id = baseId;
+    let suffix = this.nextSuffixes.get(baseId) ?? 1;
+    for (; this.taken.has(id); suffix += 1) id = `${baseId}-${String(suffix)}`;
+    this.nextSuffixes.set(baseId, suffix);
+    this.taken.add(id);
+    return id;
+  }
 }

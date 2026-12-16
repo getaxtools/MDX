@@ -1,5 +1,6 @@
 import { InMemoryDocumentFiles } from '@mdx/platform';
 import { describe, expect, it } from 'vitest';
+import { webDocumentLocation } from '../remote-documents/webDocumentLocation';
 import { FavouritesList } from './FavouritesList';
 import { parseFavouritesFile, toFavouritesFile } from './favouritesFile';
 
@@ -17,6 +18,16 @@ describe('favourites file', () => {
 
     expect(restored?.favourites()).toEqual(favourites.favourites());
     expect(restored?.groups()).toEqual(favourites.groups());
+  });
+
+  it('round-trips a web favourite as a web entry', () => {
+    const guide = webDocumentLocation('https://Example.com/docs/Guide.md');
+    if (guide === undefined) throw new Error('the test address must be acceptable');
+    const favourites = FavouritesList.empty().add(guide, 'file');
+
+    const restored = parseFavouritesFile(toFavouritesFile(favourites));
+
+    expect(restored?.favourites()).toEqual(favourites.favourites());
   });
 
   it('writes readable JSON that names its format and version', () => {

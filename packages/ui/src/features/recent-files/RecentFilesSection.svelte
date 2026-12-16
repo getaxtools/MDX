@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { RecentFile } from '@mdx/core';
   import type { Translator } from '@mdx/i18n';
-  import type { PathStatus } from '@mdx/platform';
+  import { isRemoteLocation, type PathStatus } from '@mdx/platform';
   import ContextMenu from '../../components/ContextMenu.svelte';
   import { contextMenuPosition, isContextMenuKey } from '../../components/ContextMenuItem';
   import {
@@ -13,6 +13,7 @@
   import TreeItemIcon from '../folder-tree/TreeItemIcon.svelte';
   import { activateWithKeyboard, treeKeyboard } from '../folder-tree/treeKeyboard';
   import type { PathCommand } from '../file-paths/pathCommands';
+  import { webDocumentTooltip } from '../remote-documents/webDocumentTooltip';
   import type { LocateRecentFileCommand, RecentFileCommand } from './recentFileCommands';
 
   interface Props {
@@ -97,13 +98,18 @@
               tabindex="-1"
               aria-level="1"
               class:unavailable={statusOf(recentFile) !== 'available'}
-              title={recentFile.location.displayPath}
+              title={isRemoteLocation(recentFile.location)
+                ? webDocumentTooltip(recentFile.location, translator)
+                : recentFile.location.displayPath}
               onclick={() => onOpen(recentFile)}
               onkeydown={(event) => handleKeydown(event, index)}
               oncontextmenu={(event) => openMenu(event, index)}
             >
-              <TreeItemIcon kind="document" />
+              <TreeItemIcon kind={isRemoteLocation(recentFile.location) ? 'web' : 'document'} />
               <span class="name">{labelOf(recentFile)}</span>
+              {#if isRemoteLocation(recentFile.location)}
+                <span class="visually-hidden">{translator.translate('webDocument.marker')}</span>
+              {/if}
               {#if recentFile.isPinned}<span class="pin" aria-hidden="true">📌</span>{/if}
             </div>
           </li>
@@ -135,5 +141,14 @@
   .pin {
     margin-inline-start: auto;
     font-size: var(--text-size-small);
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 </style>

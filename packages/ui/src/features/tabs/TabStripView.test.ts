@@ -107,6 +107,48 @@ describe('TabStripView', () => {
     expect(screen.getByRole('tab', { name: 'Guide.md (file not found)' })).toBeTruthy();
   });
 
+  describe('web tab', () => {
+    const webGuide = {
+      canonicalKey: 'https://docs.example.org/guides/caf%C3%A9.md',
+      displayPath: 'https://docs.example.org/guides/caf%C3%A9.md',
+      fileName: 'café.md',
+    };
+
+    function renderWebTab() {
+      const onCommand = vi.fn();
+      render(TabStripView, {
+        tabs: TabStrip.empty().openOrFocus(webGuide).tabs(),
+        activeKey: webGuide.canonicalKey,
+        translator: createTranslator(),
+        onActivate: vi.fn(),
+        onCommand,
+      });
+      return { onCommand, tab: screen.getByRole('tab', { name: 'café.md (web document)' }) };
+    }
+
+    it('marker and source shown: the tab carries the globe marker and says it is a web document', () => {
+      const { tab } = renderWebTab();
+
+      expect(tab.querySelector('[data-icon="web"]')?.getAttribute('aria-hidden')).toBe('true');
+    });
+
+    it('names the readable address and the host in the tab tooltip', () => {
+      const { tab } = renderWebTab();
+
+      expect(tab.title).toBe('https://docs.example.org/guides/café.md\nWeb document from docs.example.org');
+    });
+
+    it('copies the address from the tab context menu and offers no path items', async () => {
+      const { onCommand, tab } = renderWebTab();
+
+      await userEvent.pointer({ keys: '[MouseRight]', target: tab });
+      expect(screen.queryByRole('menuitem', { name: 'Copy Path' })).toBeNull();
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Copy Address' }));
+
+      expect(onCommand).toHaveBeenCalledWith({ kind: 'copyWebAddress', canonicalKey: webGuide.canonicalKey });
+    });
+  });
+
   it('keeps only the active tab in the keyboard tab order', () => {
     renderTabs('Guide.md', 'Notes.md');
 

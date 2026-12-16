@@ -13,7 +13,21 @@ export class InMemoryFolders implements FolderPort {
   readonly documentTexts: Record<string, string> = {};
   isSearchFailing = false;
 
-  constructor(private readonly contentsByFolder: Readonly<Record<string, InMemoryFolderContents>> = {}) {}
+  private readonly contentsByFolder: Record<string, InMemoryFolderContents>;
+
+  constructor(contentsByFolder: Readonly<Record<string, InMemoryFolderContents>> = {}) {
+    this.contentsByFolder = { ...contentsByFolder };
+  }
+
+  /** Changes what a folder lists, as another program adding or removing files would. */
+  setContents(folderPath: string, contents: InMemoryFolderContents): void {
+    this.contentsByFolder[folderPath] = contents;
+  }
+
+  /** What each folder lists now. */
+  contentsOfFolders(): Readonly<Record<string, InMemoryFolderContents>> {
+    return { ...this.contentsByFolder };
+  }
 
   pickFolder(): Promise<DocumentLocation | undefined> {
     return Promise.resolve(

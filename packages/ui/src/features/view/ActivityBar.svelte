@@ -11,8 +11,10 @@
     /** The workspace kinds for the kind group at the top; without them the group is left out. */
     kinds?: WorkspaceKindsState | undefined;
     kindSwitcher?: KindSwitcher;
+    isWorkspaceKindsPageShown?: boolean;
     translator: Translator;
     onCommand: (command: ViewerCommand) => void;
+    onLoadFailed?: (() => void) | undefined;
   }
 
   const {
@@ -20,12 +22,15 @@
     sidebarView = 'explorer',
     kinds,
     kindSwitcher = 'both',
+    isWorkspaceKindsPageShown = false,
     translator,
     onCommand,
+    onLoadFailed,
   }: Props = $props();
 
   const explorerCommand: ViewerCommand = { kind: 'toggleSidebarView', sidebarView: 'explorer' };
   const searchCommand: ViewerCommand = { kind: 'showFolderSearch' };
+  const kindsPageCommand: ViewerCommand = { kind: 'showWorkspaceKindsPage' };
 
   function labelOf(labelKey: MessageKey, command: ViewerCommand): string {
     return tooltipWithShortcut(translator.translate(labelKey), shortcutLabelFor(command, translator));
@@ -33,8 +38,20 @@
 </script>
 
 <nav class="activity-bar" data-focus-region aria-label={translator.translate('activityBar.label')}>
+  <button
+    aria-label={translator.translate('activityBar.workspaceKinds')}
+    title={labelOf('activityBar.workspaceKinds', kindsPageCommand)}
+    aria-pressed={isWorkspaceKindsPageShown}
+    onclick={() =>
+      onCommand(isWorkspaceKindsPageShown ? { kind: 'closeWorkspaceKindsPage' } : kindsPageCommand)}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 11l8-6.5 8 6.5" />
+      <path d="M6.5 9.5v10h4v-5.5h3v5.5h4v-10" />
+    </svg>
+  </button>
   {#if kinds}
-    <KindBar {kinds} {kindSwitcher} {translator} {onCommand} />
+    <KindBar {kinds} {kindSwitcher} {translator} {onCommand} {onLoadFailed} />
   {/if}
   <button
     aria-label={translator.translate('activityBar.sidebar')}
@@ -71,6 +88,17 @@
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M4 6h2M9 6h11M4 12h2M11 12h9M4 18h2M13 18h7" />
+    </svg>
+  </button>
+  <button
+    aria-label={translator.translate('promptInjection.activityBar.label')}
+    title={translator.translate('promptInjection.activityBar.label')}
+    aria-pressed={isSidebarVisible && sidebarView === 'promptInjection'}
+    onclick={() => onCommand({ kind: 'toggleSidebarView', sidebarView: 'promptInjection' })}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3l7 3v5.5c0 4.3-3 7.9-7 9.5-4-1.6-7-5.2-7-9.5V6z" />
+      <path d="M12 8v4.5M12 15.5v.5" />
     </svg>
   </button>
   <button
@@ -150,5 +178,17 @@
     stroke-linecap: round;
     stroke-linejoin: round;
     stroke-width: 1.6;
+  }
+
+  @media (forced-colors: active) {
+    button[aria-pressed='true'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    button[aria-pressed='true']:focus-visible {
+      outline-color: CanvasText;
+    }
   }
 </style>

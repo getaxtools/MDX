@@ -1,0 +1,62 @@
+name: Fuzz
+
+# Feeds arbitrary bytes to the readers of files another program could have written. Nightly only: the
+# fuzz workspace is built with a pinned nightly toolchain and is never part of the app or its release.
+on:
+  schedule:
+    - cron: '43 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+env:
+  FUZZ_FOLDER: apps/desktop/src-tauri/fuzz
+  FUZZ_TOOLCHAIN: nightly-2026-12-06
+  FUZZ_SECONDS_PER_TARGET: 600
+
+jobs:
+  protected-notes:
+    name: Fuzz protected-notes readers (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri/fuzz
+      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+        with:
+          tool: cargo-deny
+      - run: rustup toolchain install ${{ env.FUZZ_TOOLCHAIN }} --profile minimal
+      - run: cargo install cargo-fuzz --version 0.13.2 --locked
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @mdx/desktop build:frontend
+      - run: cargo deny --manifest-path ${{ env.FUZZ_FOLDER }}/Cargo.toml --config ${{ env.FUZZ_FOLDER }}/deny.toml check bans licenses sources
+      - name: Put the address sanitizer runtime on the path
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $asanRuntime = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\clang_rt.asan_dynamic-x86_64.dll" | Select-Object -First 1
+          if (-not $asanRuntime) { throw "The MSVC address sanitizer runtime is not installed" }
+          Split-Path $asanRuntime | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Fuzz each target
+        shell: pwsh
+        run: |
+          foreach ($target in (cargo +$env:FUZZ_TOOLCHAIN fuzz list --fuzz-dir $env:FUZZ_FOLDER)) {
+            $corpus = "$env:FUZZ_FOLDER/target/corpus/$target"
+            New-Item -ItemType Directory -Force $corpus | Out-Null
+            cargo +$env:FUZZ_TOOLCHAIN fuzz run --fuzz-dir $env:FUZZ_FOLDER $target $corpus "$env:FUZZ_FOLDER/corpus/$target" -- "-max_total_time=$env:FUZZ_SECONDS_PER_TARGET" -timeout=10
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

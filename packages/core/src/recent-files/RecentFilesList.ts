@@ -1,4 +1,5 @@
 import type { DocumentLocation } from '@mdx/platform';
+import { isProtectedLocation, withoutProtectedLocations } from '../protected-notes/protectedLocations';
 
 export const MAX_RECENT_FILES = 25;
 
@@ -15,8 +16,9 @@ export class RecentFilesList {
     return new RecentFilesList([]);
   }
 
+  /** Protected notes are left out, whatever the saved list held. */
   static fromRecentFiles(recentFiles: readonly RecentFile[]): RecentFilesList {
-    const newestFirst = [...recentFiles].sort(
+    const newestFirst = withoutProtectedLocations(recentFiles, (file) => file.location).sort(
       (first, second) => second.lastOpenedAtMs - first.lastOpenedAtMs,
     );
     const withoutDuplicates = newestFirst.filter(
@@ -38,7 +40,9 @@ export class RecentFilesList {
     return this.newestFirst.some((file) => file.location.canonicalKey === canonicalKey);
   }
 
+  /** A protected note is never listed. */
   add(location: DocumentLocation, openedAtMs: number): RecentFilesList {
+    if (isProtectedLocation(location)) return this;
     const existing = this.find(location.canonicalKey);
     const reopened: RecentFile = {
       location,

@@ -31,7 +31,6 @@ const ALT_MENU_KEY: ShortcutRefusal = { reason: 'altMenuKey' };
 const STANDARD_KEYS: readonly KeyboardShortcut[] = [
   { combinations: [['ctrl', 'X']], actionKey: 'menu.edit.cut' },
   { combinations: [['ctrl', 'V']], actionKey: 'menu.edit.paste' },
-  { combinations: [['ctrl', 'shift', 'Z']], actionKey: 'menu.edit.redo' },
   { combinations: TAB_NUMBERS.map((digit) => ['ctrl', digit]), actionKey: 'shortcuts.tabByNumber' },
   { combinations: [['F10']], actionKey: 'shortcuts.menuBar' },
   { combinations: [['alt', 'Space']], actionKey: 'shortcuts.windowMenu' },
@@ -61,23 +60,11 @@ const TEXT_EDITING_KEYS: readonly KeyboardShortcut[] = [
   },
 ];
 
-const PLANNED_FEATURE_KEYS: readonly KeyboardShortcut[] = [
-  { combinations: [['ctrl', 'alt', 'W']], actionKey: 'shortcuts.planned.switchWorkspace' },
-  { combinations: [['ctrl', 'F1']], actionKey: 'shortcuts.planned.showToolbar' },
-  { combinations: [['ctrl', '`']], actionKey: 'editor.action.inlineCode' },
-  { combinations: [['ctrl', 'shift', 'Q']], actionKey: 'editor.action.quote' },
-  { combinations: [['ctrl', 'shift', 'I']], actionKey: 'shortcuts.planned.insertImage' },
-  { combinations: [['ctrl', 'shift', 'M']], actionKey: 'shortcuts.planned.displayMath' },
-  { combinations: [['alt', '=']], actionKey: 'shortcuts.planned.inlineMath' },
-  { combinations: [['ctrl', 'shift', 'V']], actionKey: 'shortcuts.planned.pastePlainText' },
-];
-
 const KEPT_SHORTCUTS: readonly KeyboardShortcut[] = [
   ...SHORTCUTS_HANDLED_IN_PLACE,
   ...STANDARD_KEYS,
   ...EDITOR_FORMATTING_SHORTCUTS,
   ...TEXT_EDITING_KEYS,
-  ...PLANNED_FEATURE_KEYS,
 ];
 
 /** Whether the user may give these keys to a command, given the keys every command has now. */
@@ -122,7 +109,7 @@ function usedByRefusalOf(
 }
 
 /** Matches as the shortcut matcher does: any modifier order, any letter case, Shift ignored for symbols. */
-function comparableFormOf(combination: KeyCombination): string {
+export function comparableFormOf(combination: KeyCombination): string {
   const key = combination.at(-1) ?? '';
   const modifiers = MODIFIER_ORDER.filter(
     (modifier) => combination.includes(modifier) && !(modifier === 'shift' && isShiftProducedSymbol(key)),

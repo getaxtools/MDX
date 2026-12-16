@@ -1,10 +1,19 @@
 <script lang="ts">
   import type { Translator } from '@mdx/i18n';
+  import {
+    findSectionMatches,
+    revealSectionMatch,
+    type RevealedMatch,
+    type SectionedFindTarget,
+    type SectionMatch,
+  } from './findInSections';
   import { findTextRanges, type FindQuery } from './findTextRanges';
   import { clearFindHighlights, paintFindHighlights } from './paintFindHighlights';
 
   interface Props {
     searchRoot: HTMLElement | undefined;
+    /** A document shown in sections: matches are counted in all of it and drawn as they are stepped to. */
+    sections?: SectionedFindTarget | undefined;
     contentKey: string;
     focusRequest: number;
     /** Text and options to search for when the bar opens, instead of starting empty. */
@@ -13,13 +22,16 @@
     onClose: () => void;
   }
 
-  const { searchRoot, contentKey, focusRequest, initialQuery, translator, onClose }: Props = $props();
+  const { searchRoot, sections, contentKey, focusRequest, initialQuery, translator, onClose }: Props =
+    $props();
 
   let query = $state('');
   let isCaseSensitive = $state(false);
   let isWholeWord = $state(false);
   let currentIndex = $state(0);
   let ranges: Range[] = $state.raw([]);
+  let sectionMatches: SectionMatch[] = $state.raw([]);
+  const matchCount = $derived(sections ? sectionMatches.length : ranges.length);
   let input: HTMLInputElement | undefined = $state();
 
   $effect(() => {
@@ -34,29 +46,39 @@
   });
 
   $effect(() => {
-    ranges =
-      searchRoot && contentKey.length > 0
-        ? findTextRanges(searchRoot, query, { isCaseSensitive, isWholeWord })
-        : [];
+    const search = { text: query, isCaseSensitive, isWholeWord };
+    const hasContent = contentKey.length > 0;
+    sectionMatches = sections && hasContent ? findSectionMatches(sections, search) : [];
+    ranges = !sections && searchRoot && hasContent ? findTextRanges(searchRoot, query, search) : [];
     currentIndex = 0;
   });
 
   $effect(() => {
-    paintFindHighlights(ranges, currentIndex);
-    ranges[currentIndex]?.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+    const shown = shownMatches();
+    paintFindHighlights(shown?.ranges ?? [], shown?.current ?? 0);
+    shown?.ranges[shown.current]?.startContainer.parentElement?.scrollIntoView({ block: 'center' });
   });
+
+  /** In a document shown in sections, the current match's section is drawn and its matches painted. */
+  function shownMatches(): RevealedMatch | undefined {
+    if (!sections) return { ranges, current: currentIndex };
+    const match = sectionMatches[currentIndex];
+    return match
+      ? revealSectionMatch(sections, match, { text: query, isCaseSensitive, isWholeWord })
+      : undefined;
+  }
 
   $effect(() => clearFindHighlights);
 
   const status = $derived.by(() => {
     if (query.length === 0) return '';
-    if (ranges.length === 0) return translator.translate('find.noMatches');
-    return translator.translate('find.matchCount', { current: currentIndex + 1, total: ranges.length });
+    if (matchCount === 0) return translator.translate('find.noMatches');
+    return translator.translate('find.matchCount', { current: currentIndex + 1, total: matchCount });
   });
 
   function step(direction: 1 | -1) {
-    if (ranges.length === 0) return;
-    currentIndex = (currentIndex + direction + ranges.length) % ranges.length;
+    if (matchCount === 0) return;
+    currentIndex = (currentIndex + direction + matchCount) % matchCount;
   }
 
   function handleInputKeydown(event: KeyboardEvent) {
@@ -124,13 +146,13 @@
   <button
     aria-label={translator.translate('find.previous')}
     title={translator.translate('find.previous')}
-    disabled={ranges.length === 0}
+    disabled={matchCount === 0}
     onclick={() => step(-1)}>↑</button
   >
   <button
     aria-label={translator.translate('find.next')}
     title={translator.translate('find.next')}
-    disabled={ranges.length === 0}
+    disabled={matchCount === 0}
     onclick={() => step(1)}>↓</button
   >
   <button
@@ -166,7 +188,7 @@
     box-sizing: border-box;
     padding: 0 var(--space-2);
     border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-medium);
     background: var(--color-background);
     color: var(--color-text);
     font: inherit;
@@ -181,7 +203,7 @@
   button {
     padding: var(--space-1) var(--space-2);
     border: 0;
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-medium);
     background: none;
     color: var(--color-text);
     font: inherit;
@@ -212,5 +234,18 @@
 
   :is(input, button):focus-visible {
     outline: 2px solid var(--color-focus);
+  }
+
+  @media (forced-colors: active) {
+    .option[aria-pressed='true'],
+    .option[aria-pressed='true']:hover {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .option[aria-pressed='true']:focus-visible {
+      outline-color: CanvasText;
+    }
   }
 </style>

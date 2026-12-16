@@ -1,5 +1,11 @@
 import { renameWordGoal, type ViewerSession } from '@mdx/core';
-import { DocumentOpenError, isUntitledLocation, type DocumentLocation } from '@mdx/platform';
+import {
+  DocumentOpenError,
+  isProtectedNoteLocation,
+  isUntitledLocation,
+  isViewLocation,
+  type DocumentLocation,
+} from '@mdx/platform';
 import type { DocumentEditing } from '../editing/DocumentEditing';
 import { applyTabCommand, type TabCommand } from '../tabs/tabCommands';
 
@@ -11,7 +17,7 @@ export interface UnsavedChangesRequest {
 
 export interface DocumentSavingCallbacks {
   readonly onChange: () => void;
-  readonly onSaveFailed: (fileName: string) => void;
+  readonly onSaveFailed: (location: DocumentLocation) => void;
   /** Another program changed the file since it was opened, so saving would overwrite that. */
   readonly onChangedOnDisk: (location: DocumentLocation) => void;
   /** Saving over the file would lose text: the encoding cannot store it, or could not read it. */
@@ -52,12 +58,14 @@ export class DocumentSaving {
 
   async saveActive(): Promise<void> {
     const location = this.session.currentState().tabStrip.activeTab()?.location;
-    if (location && this.isUnsaved(location)) await this.save(location);
+    if (location && (this.isUnsaved(location) || this.isSample(location))) await this.save(location);
   }
 
+  /** A protected note is never saved as a plain file this way. */
   async saveActiveAs(): Promise<void> {
     const location = this.session.currentState().tabStrip.activeTab()?.location;
-    if (location) await this.saveAs(location);
+    if (location && !isViewLocation(location) && !isProtectedNoteLocation(location))
+      await this.saveAs(location);
   }
 
   async saveAll(): Promise<void> {
@@ -70,6 +78,14 @@ export class DocumentSaving {
   async overwriteChangesOnDisk(canonicalKey: string): Promise<void> {
     const location = this.openLocation(canonicalKey);
     if (location) await this.saveEdited(location, { shouldOverwriteChangesOnDisk: true });
+  }
+
+  /**
+   * Saves a document's unsaved changes over its file the way Save does; false when they were not saved,
+   * and then they stay unsaved so a conflict is answered as for typed text.
+   */
+  async saveUnsavedChanges(location: DocumentLocation): Promise<boolean> {
+    return (await this.saveEdited(location)) !== undefined;
   }
 
   runTabCommand(command: TabCommand): void {
@@ -91,6 +107,16 @@ export class DocumentSaving {
     return new Promise((resolve) =>
       this.ask(locations, { proceed: () => resolve(true), abandon: () => resolve(false) }),
     );
+  }
+
+  /** Takes documents that are gone out of the pending question, which is given up if none remain. */
+  forgetQuestionsAbout(isGone: (canonicalKey: string) => boolean): void {
+    const pending = this.pendingClose;
+    if (!pending?.locations.some(({ canonicalKey }) => isGone(canonicalKey))) return;
+    const locations = pending.locations.filter(({ canonicalKey }) => !isGone(canonicalKey));
+    this.pendingClose = locations.length === 0 ? undefined : { ...pending, locations };
+    if (locations.length === 0) pending.abandon();
+    this.callbacks.onChange();
   }
 
   async answer(choice: UnsavedChangesChoice): Promise<void> {
@@ -136,7 +162,7 @@ export class DocumentSaving {
       if (saved) this.continueEditingUnder(canonicalKey, saved.canonicalKey, wasEditing);
       return saved;
     } catch {
-      this.callbacks.onSaveFailed(location.fileName);
+      this.callbacks.onSaveFailed(location);
       return undefined;
     }
   }
@@ -182,18 +208,23 @@ export class DocumentSaving {
     if (failure === 'changedOnDisk') this.callbacks.onChangedOnDisk(location);
     else if (failure === 'cannotEncode' || failure === 'lossyDecoding') {
       this.callbacks.onCannotSaveInPlace(location, failure);
-    } else this.callbacks.onSaveFailed(location.fileName);
+    } else this.callbacks.onSaveFailed(location);
   }
 
   private applyTabCommand(command: TabCommand): void {
     this.session.updateTabs((tabStrip) => applyTabCommand(tabStrip, command));
   }
 
-  /** A new document counts once it has text, so closing an empty one does not ask to save it. */
+  /** A new document counts once it has text, so closing an empty one or an unedited sample asks nothing. */
   private isUnsaved(location: DocumentLocation): boolean {
     const { canonicalKey } = location;
     if (this.editing.hasUnsavedChanges(canonicalKey)) return true;
-    return isUntitledLocation(location) && (this.session.openedDocument(canonicalKey)?.text ?? '') !== '';
+    if (!isUntitledLocation(location) || this.isSample(location)) return false;
+    return (this.session.openedDocument(canonicalKey)?.text ?? '') !== '';
+  }
+
+  private isSample({ canonicalKey }: DocumentLocation): boolean {
+    return this.session.openedDocument(canonicalKey)?.isSample === true;
   }
 
   private openLocation(canonicalKey: string): DocumentLocation | undefined {
