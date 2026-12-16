@@ -11,9 +11,17 @@ export interface LifecycleOwner {
 }
 
 export interface LifecyclesOptions {
-  /** How long `settled` waits for a stop that is still writing before letting its caller go anyway. */
+  /**
+   * How long a stop that is still writing holds anything back: `settled` lets its caller go after it,
+   * and the kind may start again after it even though its own stop has not finished.
+   */
   readonly settleWithin?: number;
   readonly onStartFailed?: (id: string, error: unknown) => void;
+}
+
+/** What holds a kind off while its stop writes, until the stop ends or the deadline releases it. */
+interface Hold {
+  readonly release: () => void;
 }
 
 /** A caller waiting for the writing to go quiet, with the means to disarm its own deadline. */
@@ -131,11 +139,25 @@ export class Lifecycles {
     const stopping = owner.stop();
     if (!(stopping instanceof Promise)) return;
     this.stoppingIds.add(owner.id);
+    const stopHoldsTheKind = this.freeAfterDeadline(owner);
     const ended = stopping.then(
-      () => this.endStopping(owner),
-      () => this.endStopping(owner),
+      () => this.endStopping(owner, stopHoldsTheKind),
+      () => this.endStopping(owner, stopHoldsTheKind),
     );
     this.track(owner.id, ended);
+  }
+
+  /**
+   * A stop that overruns stops holding its own kind off, on the same terms `settled` already sets: the
+   * stop is not cancelled, since nothing can cancel work under way, but a reader who turns the kind back
+   * on gets it back. Without this a stop that never finishes would lock the kind out for the rest of the
+   * session, and turning a kind on and off is the one path with no closing window to bound it.
+   */
+  private freeAfterDeadline(owner: LifecycleOwner): Hold {
+    const { settleWithin } = this.options;
+    if (settleWithin === undefined) return { release: () => undefined };
+    const deadline = setTimeout(() => this.releaseAndStartAgain(owner), settleWithin);
+    return { release: () => clearTimeout(deadline) };
   }
 
   /**
@@ -144,7 +166,16 @@ export class Lifecycles {
    * that throws here is reported and dropped, because this runs inside the promise `settled` waits
    * on and a window waiting to close must not be held by a kind that failed to start again.
    */
-  private endStopping(owner: LifecycleOwner): void {
+  private endStopping(owner: LifecycleOwner, hold: Hold): void {
+    hold.release();
+    this.releaseAndStartAgain(owner);
+  }
+
+  /**
+   * Safe to run twice for one stop, because the deadline may have run it already: starting again is
+   * itself guarded by what is running.
+   */
+  private releaseAndStartAgain(owner: LifecycleOwner): void {
     this.stoppingIds.delete(owner.id);
     try {
       this.startAgainIfWanted(owner);

@@ -447,6 +447,66 @@ describe('a stop that overruns the deadline', () => {
     expect(notes.calls).toEqual(['start', 'stop', 'flushed']);
   });
 
+  it('starts a kind turned back on after its stop overran the deadline', async () => {
+    vi.useFakeTimers();
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes], { settleWithin: 2000 });
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    await vi.advanceTimersByTimeAsync(2000);
+    lifecycles.follow(() => true);
+
+    expect(notes.calls).toEqual(['start', 'stop', 'start']);
+  });
+
+  it('holds a kind off until the deadline passes rather than starting it at once', async () => {
+    vi.useFakeTimers();
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes], { settleWithin: 2000 });
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    await vi.advanceTimersByTimeAsync(1999);
+    lifecycles.follow(() => true);
+
+    expect(notes.calls).toEqual(['start', 'stop']);
+  });
+
+  it('starts a kind once when the stop it overran finishes after it has started again', async () => {
+    vi.useFakeTimers();
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes], { settleWithin: 2000 });
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    await vi.advanceTimersByTimeAsync(2000);
+    lifecycles.follow(() => true);
+    notes.finishStop();
+    await lifecycles.settled();
+
+    expect(notes.calls).toEqual(['start', 'stop', 'start', 'flushed']);
+  });
+
+  it('waits for a stop that overran before settling again for a later caller', async () => {
+    vi.useFakeTimers();
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes], { settleWithin: 2000 });
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    await vi.advanceTimersByTimeAsync(2000);
+    let hasSettled = false;
+    const settling = lifecycles.settled().then(() => (hasSettled = true));
+    await vi.advanceTimersByTimeAsync(0);
+    const hasSettledWhileWriting = hasSettled;
+    notes.finishStop();
+    await settling;
+
+    expect(hasSettledWhileWriting).toBe(false);
+    expect(hasSettled).toBe(true);
+  });
+
   it('waits for the writing with no deadline when none was given', async () => {
     const notes = flushingOwner('notes');
     const lifecycles = new Lifecycles([notes]);
@@ -454,5 +514,16 @@ describe('a stop that overruns the deadline', () => {
     lifecycles.follow(() => false);
 
     await expect(raceSettled(lifecycles)).resolves.toBe('pending');
+  });
+
+  it('holds a kind off for as long as its stop writes when no deadline was given', () => {
+    const notes = flushingOwner('notes');
+    const lifecycles = new Lifecycles([notes]);
+    lifecycles.follow(() => true);
+    lifecycles.follow(() => false);
+
+    lifecycles.follow(() => true);
+
+    expect(notes.calls).toEqual(['start', 'stop']);
   });
 });
