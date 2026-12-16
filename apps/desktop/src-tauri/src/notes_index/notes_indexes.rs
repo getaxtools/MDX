@@ -391,6 +391,7 @@ fn reconcile_once(job: &mut IndexJob, report: &dyn Fn(IndexEvent)) {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::sync::mpsc::RecvTimeoutError;
     use std::time::Duration;
 
     use super::*;
@@ -795,5 +796,60 @@ mod tests {
         let removed = indexes.clear_all().unwrap();
 
         assert_eq!(removed, 0);
+    }
+
+    /// The thread owns the only other end of the events channel, and the index with it, so the
+    /// channel reporting disconnected is the thread having ended and dropped its connection. Waiting
+    /// on the channel also needs no polling.
+    fn wait_until_the_reporting_thread_ends(events: &Receiver<IndexEvent>) {
+        loop {
+            match events.recv_timeout(WAIT) {
+                Ok(_) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => {
+                    panic!("the index thread was still running after {WAIT:?}")
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stopping_the_notes_kind_ends_its_threads_and_closes_its_connections() {
+        let location = tempfile::tempdir().unwrap();
+        fs::write(
+            location.path().join("Plan.md"),
+            "# Plan\n\nBook the hall.\n",
+        )
+        .unwrap();
+        let index_folder = tempfile::tempdir().unwrap();
+        let indexes = NotesIndexes::new(index_folder.path().to_path_buf());
+        let events = show(&indexes, location.path());
+        wait_until_built(&events);
+
+        indexes.hide("main");
+
+        wait_until_the_reporting_thread_ends(&events);
+        assert!(indexes.search("location-1", "hall").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_location_can_be_shown_again_after_it_was_hidden() {
+        let location = tempfile::tempdir().unwrap();
+        fs::write(
+            location.path().join("Plan.md"),
+            "# Plan\n\nBook the hall.\n",
+        )
+        .unwrap();
+        let index_folder = tempfile::tempdir().unwrap();
+        let indexes = NotesIndexes::new(index_folder.path().to_path_buf());
+        let events = show(&indexes, location.path());
+        wait_until_built(&events);
+        indexes.hide("main");
+        wait_until_the_reporting_thread_ends(&events);
+
+        wait_until_built(&show(&indexes, location.path()));
+
+        let found = indexes.search("location-1", "hall").unwrap().unwrap();
+        assert_eq!(found.hits.len(), 1);
     }
 }
