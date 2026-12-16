@@ -11,6 +11,7 @@ import {
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL_FOLDER = 'E:\\Notes\\Journal';
@@ -57,6 +58,7 @@ async function startWithMissingJournal() {
   await controller.execute({ kind: 'switchWorkspace', workspaceId: defaultWorkspaceId });
   notesLocations.missingPaths.add(JOURNAL_FOLDER.toLowerCase());
   await controller.execute({ kind: 'switchWorkspace', workspaceId: journalId });
+  await untilKindCodeIsBuilt(() => latest?.missingNotesLocation !== undefined);
 
   function journalLocation() {
     const shown = session.shownWorkspace();

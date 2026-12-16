@@ -18,6 +18,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
 import { ProtectedPictures } from './ProtectedPictures';
 import { MAX_KEPT_PICTURE_BYTES } from './ProtectedPictureUrls';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'E:\\Journal';
@@ -91,7 +92,7 @@ async function editingBankDetails() {
     kindId: 'notes',
     notesLocationPath: JOURNAL,
   });
-  await vi.waitFor(() => expect(snapshot().protectedNotes).toBeDefined());
+  await untilKindCodeIsBuilt(() => snapshot().protectedNotes !== undefined);
   await controller.execute({ kind: 'unlockProtectedSection', password: PASSWORD, shouldRemember: false });
   await controller.execute({ kind: 'openProtectedNote', noteId });
   await vi.waitFor(() => expect(snapshot().activeDocument?.source).toBe('# Bank details'));

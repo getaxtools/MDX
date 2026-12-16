@@ -12,6 +12,7 @@ import {
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'E:\\Journal';
@@ -55,7 +56,7 @@ async function startInJournal(protectedNotes = new InMemoryProtectedNotes()) {
     if (!latest) throw new Error('no snapshot published');
     return latest;
   };
-  await vi.waitFor(() => expect(snapshot().protectedNotes).toBeDefined());
+  await untilKindCodeIsBuilt(() => snapshot().protectedNotes !== undefined);
   return { controller, session, protectedNotes, snapshot };
 }
 

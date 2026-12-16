@@ -8,17 +8,22 @@ import {
   InMemoryNotesLocations,
   InMemoryNotesMoves,
   InMemoryWorkspaceStore,
+  type NotesMovePort,
   type UnfinishedNotesMove,
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 import { NotesMoveActions } from './NotesMoveActions';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const NOTES_FOLDER = 'C:\\Users\\Ana\\Documents\\MDX Notes';
 const NEW_FOLDER = 'E:\\Notes';
 const PLAN_NOTE = `${NOTES_FOLDER}\\Plan.md`;
+/** The ids the harness pins, so an unfinished move can be on record before the notes kind starts. */
+const NOTES_WORKSPACE_ID = 'workspace-notes';
+const NOTES_LOCATION_ID = 'notes-location';
 
 interface StartOptions {
   readonly unfinished?: (workspaceId: string, locationId: string) => UnfinishedNotesMove;
@@ -26,7 +31,18 @@ interface StartOptions {
 
 async function startNotesWorkspace({ unfinished }: StartOptions = {}) {
   const notesLocations = new InMemoryNotesLocations();
+  notesLocations.existingLocationIds.set(NOTES_FOLDER.toLowerCase(), NOTES_LOCATION_ID);
   const notesMoves = new InMemoryNotesMoves();
+  let hasReadUnfinishedMoves = false;
+  const watchedNotesMoves = Object.create(notesMoves, {
+    unfinishedMoves: {
+      value: async () => {
+        const moves = await InMemoryNotesMoves.prototype.unfinishedMoves.call(notesMoves);
+        hasReadUnfinishedMoves = true;
+        return moves;
+      },
+    },
+  }) as NotesMovePort;
   const folders = new InMemoryFolders();
   const documentFiles = new InMemoryDocumentFiles({ [PLAN_NOTE]: '# Plan' });
   const workspaceStore = new InMemoryWorkspaceStore();
@@ -36,7 +52,7 @@ async function startNotesWorkspace({ unfinished }: StartOptions = {}) {
     workspaceStore,
     kindRegistry: ALL_KINDS_BUILT,
     now: () => 1_000,
-    createId: () => 'workspace-notes',
+    createId: () => NOTES_WORKSPACE_ID,
   };
   const session = new ViewerSession(sessionOptions);
   const controller = new ViewerController({
@@ -45,11 +61,12 @@ async function startNotesWorkspace({ unfinished }: StartOptions = {}) {
     renderer: createMarkdownRenderer({ window }),
     translator: createTranslator(),
     notesLocations,
-    notesMoves,
+    notesMoves: watchedNotesMoves,
     folders,
   });
   let latest: ViewerSnapshot | undefined;
   controller.subscribe((snapshot) => (latest = snapshot));
+  if (unfinished) notesMoves.unfinished.push(unfinished(NOTES_WORKSPACE_ID, NOTES_LOCATION_ID));
   await controller.start();
   session.updateWorkspaceKinds(() =>
     WorkspaceKindsState.fromSaved(
@@ -63,16 +80,14 @@ async function startNotesWorkspace({ unfinished }: StartOptions = {}) {
     kindId: 'notes',
     notesLocationPath: NOTES_FOLDER,
   });
+  const isCaughtUp = unfinished ? () => latest?.notesMoveDialog !== undefined : () => hasReadUnfinishedMoves;
+  await untilKindCodeIsBuilt(isCaughtUp);
   const notesLocation = () => {
     const shown = session.shownWorkspace();
     return shown ? notesLocationOf(shown) : undefined;
   };
   const locationId = notesLocation()?.locationId ?? '';
   notesLocations.existingLocationIds.set(NEW_FOLDER.toLowerCase(), locationId);
-  if (unfinished) {
-    notesMoves.unfinished.push(unfinished(session.shownWorkspace()?.id ?? '', locationId));
-    await notesMoves.unfinishedMoves();
-  }
   const snapshot = () => {
     if (!latest) throw new Error('no snapshot published');
     return latest;
@@ -292,9 +307,7 @@ describe('an unfinished move at start', () => {
     });
 
   it('offers Resume or Cancel for a move that did not switch', async () => {
-    const { controller, snapshot } = await startNotesWorkspace({ unfinished: unfinishedMove('copying') });
-
-    await controller.start();
+    const { snapshot } = await startNotesWorkspace({ unfinished: unfinishedMove('copying') });
 
     expect(snapshot().notesMoveDialog).toMatchObject({
       kind: 'resume',
@@ -308,7 +321,6 @@ describe('an unfinished move at start', () => {
     const { controller, notesMoves, snapshot, locationId } = await startNotesWorkspace({
       unfinished: unfinishedMove('copying'),
     });
-    await controller.start();
 
     await controller.execute({ kind: 'cancelNotesMove' });
 
@@ -317,9 +329,7 @@ describe('an unfinished move at start', () => {
   });
 
   it('offers the old copy again after a switch whose offer was not answered', async () => {
-    const { controller, snapshot } = await startNotesWorkspace({ unfinished: unfinishedMove('switched') });
-
-    await controller.start();
+    const { snapshot } = await startNotesWorkspace({ unfinished: unfinishedMove('switched') });
 
     expect(snapshot().notesMoveDialog?.kind).toBe('removalOffer');
   });

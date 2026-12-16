@@ -14,6 +14,7 @@ import {
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 // Lower case, so the fake names a locked section by the same key the window knows it by.
@@ -61,7 +62,7 @@ async function startWithTwoSections() {
   const createWorkspace = (name: string, notesLocationPath: string) =>
     controller.execute({ kind: 'createWorkspace', name, kindId: 'notes', notesLocationPath });
   await createWorkspace('Journal', JOURNAL);
-  await vi.waitFor(() => expect(section()?.state).toBe('locked'));
+  await untilKindCodeIsBuilt(() => section()?.state === 'locked');
   const journalId = session.shownWorkspace()?.id ?? '';
   const showTravel = async () => {
     await createWorkspace('Travel', TRAVEL);

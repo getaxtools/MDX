@@ -95,16 +95,6 @@ export class NotesIndexActions {
     );
   }
 
-  /** Removes every index for Clear All Data; the next Notes workspace shown builds its index again. */
-  async clearAll(): Promise<void> {
-    this.shownLocation = undefined;
-    this.latestStatus = undefined;
-    this.hasBeenBuilt = false;
-    this.tagList = undefined;
-    this.shownBacklinks = undefined;
-    await this.dependencies.notesIndex.clearAll();
-  }
-
   status(): NotesIndexStatus | undefined {
     return this.latestStatus;
   }

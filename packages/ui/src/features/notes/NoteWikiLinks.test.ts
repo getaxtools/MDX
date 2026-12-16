@@ -13,6 +13,7 @@ import {
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'E:\\Journal';
@@ -74,6 +75,7 @@ async function startInJournal() {
     kindId: 'notes',
     notesLocationPath: JOURNAL,
   });
+  await untilKindCodeIsBuilt(() => latest?.notes !== undefined);
   await controller.openDocuments(['E:\\Journal\\Inbox.md']);
   const snapshot = () => {
     if (!latest) throw new Error('no snapshot published');

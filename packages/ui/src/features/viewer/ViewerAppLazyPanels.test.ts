@@ -23,6 +23,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as specViewerCode from '../spec-viewer/specViewerCode';
 import ViewerApp from './ViewerApp.svelte';
 import { ViewerController, type ViewerSnapshot } from './ViewerController';
+import { untilKindCodeIsBuilt } from './kindCodeTestWait';
 
 vi.mock('./viewerPanels', async (importOriginal) => {
   const { viewerPanels } = await importOriginal<typeof import('./viewerPanels')>();
@@ -144,6 +145,10 @@ async function renderViewerInJournal() {
     kindId: 'notes',
     notesLocationPath: JOURNAL,
   });
+  let built: ViewerSnapshot | undefined;
+  const stopWaiting = controller.subscribe((snapshot) => (built = snapshot));
+  await untilKindCodeIsBuilt(() => built?.notes !== undefined);
+  stopWaiting();
   const shown = session.shownWorkspace();
   const locationId = shown ? notesLocationOf(shown)?.locationId : undefined;
   if (locationId !== undefined)

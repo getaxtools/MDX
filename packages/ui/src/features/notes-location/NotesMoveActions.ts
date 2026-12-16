@@ -93,11 +93,6 @@ export class NotesMoveActions {
     return this.running !== undefined;
   }
 
-  /** Clear All Data forgot every move, so nothing is read-only or offered any more. */
-  forgetMoves(): void {
-    this.endMove();
-  }
-
   start(): () => void {
     return this.dependencies.notesMoves.onProgress((progress) => this.showProgress(progress));
   }

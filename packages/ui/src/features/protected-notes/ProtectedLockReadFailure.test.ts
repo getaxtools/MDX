@@ -12,6 +12,7 @@ import {
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'e:\\journal';
@@ -54,7 +55,7 @@ async function windowShowingTheUnlockedJournal() {
     notesLocationPath: JOURNAL,
   });
   const section = () => latest?.protectedNotes;
-  await vi.waitFor(() => expect(section()?.notes).toHaveLength(1));
+  await untilKindCodeIsBuilt(() => section()?.notes.length === 1);
   return { controller, protectedNotes, section };
 }
 

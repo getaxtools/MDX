@@ -13,6 +13,7 @@ import {
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 vi.mock('@mdx/editor', () => {
   throw new Error('the editor code cannot be loaded');
@@ -80,7 +81,7 @@ async function windowShowingAProtectedNote() {
     if (!latest) throw new Error('no snapshot published');
     return latest;
   };
-  await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('unlocked'));
+  await untilKindCodeIsBuilt(() => snapshot().protectedNotes?.state === 'unlocked');
   await controller.execute({ kind: 'openProtectedNote', noteId });
   await vi.waitFor(() => expect(snapshot().activeDocument?.source).toBe(SECRET_TEXT));
   return { controller, snapshot, protectedNotes };

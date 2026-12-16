@@ -16,6 +16,7 @@ import { LazyModule } from '../lazy-panels/LazyModule';
 import * as specViewerCode from '../spec-viewer/specViewerCode';
 import { specViewerViews } from '../spec-viewer/specViewerViews';
 import ViewerApp from './ViewerApp.svelte';
+import { untilKindCodeIsBuilt } from './kindCodeTestWait';
 import { ViewerController, type ViewerSnapshot } from './ViewerController';
 
 const translator = createTranslator();
@@ -61,7 +62,7 @@ async function renderKindsPageOverASpecDashboard() {
   await controller.execute({ kind: 'createWorkspace', name: 'Plans', kindId: 'specViewer' });
   folders.pickedFolder = PROJECT;
   await controller.execute({ kind: 'openFolder' });
-  await waitFor(() => expect(latest?.specProjects?.roots?.[0]).toBeDefined());
+  await untilKindCodeIsBuilt(() => latest?.specProjects?.roots?.[0] !== undefined);
   const rootKey = latest?.specProjects?.roots?.[0]?.root.canonicalKey ?? '';
   await controller.execute({ kind: 'openSpecDashboard', rootKey, folder: '' });
   await controller.execute({ kind: 'showWorkspaceKindsPage' });

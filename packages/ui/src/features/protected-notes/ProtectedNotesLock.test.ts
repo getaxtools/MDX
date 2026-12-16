@@ -14,6 +14,7 @@ import {
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'E:\\Journal';
@@ -69,7 +70,7 @@ async function startUnlocked(protectedNotes = new InMemoryProtectedNotes()) {
     if (!latest) throw new Error('no snapshot published');
     return latest;
   };
-  await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('locked'));
+  await untilKindCodeIsBuilt(() => snapshot().protectedNotes?.state === 'locked');
   const unlock = (password: string, shouldRemember = false) =>
     controller.execute({ kind: 'unlockProtectedSection', password, shouldRemember });
   await unlock(PASSWORD);

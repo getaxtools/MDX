@@ -14,6 +14,7 @@ import { createMarkdownRenderer } from '@mdx/renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
 import { ProtectedPictureUrls } from './ProtectedPictureUrls';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 // Lower case, so the fake names a locked section by the same key the window knows it by.
@@ -57,7 +58,7 @@ async function startViewer() {
     controller.execute({ kind: 'createWorkspace', name, kindId: 'notes', notesLocationPath });
   const showUnlockedJournal = async () => {
     await showNotes('Journal', JOURNAL);
-    await vi.waitFor(() => expect(section()?.notes).toHaveLength(1));
+    await untilKindCodeIsBuilt(() => section()?.notes.length === 1);
   };
   /** Anything saved in the session has the shown section looked at again. */
   const changeSession = () => controller.execute({ kind: 'setTypography', typography: 'book' });

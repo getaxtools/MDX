@@ -12,6 +12,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
+import type * as NotesCode from '../notes/notesCode';
 import ViewerApp from './ViewerApp.svelte';
 import { ViewerController } from './ViewerController';
 
@@ -29,11 +30,16 @@ async function renderViewerWithTwoKinds() {
     now: () => 0,
   });
   const translator = createTranslator();
+  let loadedNotesCode: Promise<typeof NotesCode> | undefined;
   const controller = new ViewerController({
     session,
     requests: new InMemoryDocumentRequests([GUIDE]),
     renderer: createMarkdownRenderer({ window }),
     translator,
+    loadNotesCode: () => {
+      loadedNotesCode = import('../notes/notesCode');
+      return loadedNotesCode;
+    },
   });
   await controller.start();
   session.updateWorkspaceKinds(() =>
@@ -49,6 +55,7 @@ async function renderViewerWithTwoKinds() {
     appInfo: { version: '1.0.0', dataFolder: 'C:\\Data' },
   });
   await screen.findByRole('heading', { name: 'Guide' });
+  await loadedNotesCode;
   return { controller };
 }
 

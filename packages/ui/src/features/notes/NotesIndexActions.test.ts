@@ -18,6 +18,7 @@ import {
 import { createMarkdownRenderer } from '@mdx/renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'E:\\Journal';
@@ -61,6 +62,7 @@ async function startInJournal(documents: Readonly<Record<string, string>> = {}) 
     kindId: 'notes',
     notesLocationPath: JOURNAL,
   });
+  await untilKindCodeIsBuilt(() => latest?.notes !== undefined);
   const shown = session.shownWorkspace();
   const locationId = (shown && notesLocationOf(shown)?.locationId) ?? '';
   const snapshot = () => {

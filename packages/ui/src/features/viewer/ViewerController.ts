@@ -142,6 +142,8 @@ import type * as NotesCode from '../notes/notesCode';
 import { isNotesCommand, type NotesCommand } from '../notes/notesCommands';
 import type { NoteTransferDialog } from '../notes/NoteTransferActions';
 import type { NotesIndexActions, NoteBacklinks } from '../notes/NotesIndexActions';
+import { trackNoteFileWriting, trackNoteTransferWriting } from '../notes/trackedNoteWriting';
+import { WritingInFlight } from '../notes/WritingInFlight';
 import type {
   SpecViewerActions,
   SpecWatchRequests,
@@ -473,6 +475,14 @@ const DIALOGS_BY_COMMAND: Partial<Record<ViewerCommand['kind'], ViewerDialog>> =
   showOpenWebAddress: 'openWebAddress',
 };
 
+/** What the reader is told about their own saved state, which outranks a later feature's own trouble. */
+const SAVED_STATE_WARNINGS: ReadonlySet<MessageKey> = new Set<MessageKey>([
+  'errors.appState.newerVersion',
+  'errors.appState.newerVersionUnnamed',
+  'errors.appState.reset',
+  'workspaces.earlierVersionChanges',
+]);
+
 type SnapshotListener = (snapshot: ViewerSnapshot) => void;
 
 type ProtectedCopyOutput =
@@ -515,6 +525,7 @@ export class ViewerController {
   private kindsPage: KindsPagePlace | undefined;
   private readonly workspaceActions: WorkspaceActions;
   private readonly workspaceFileActions: WorkspaceFileActions | undefined;
+  private readonly noteWriting = new WritingInFlight();
   private notesCode: typeof NotesCode | undefined;
   private notesLocationActions: NotesLocationActions | undefined;
   private notesMoveActions: NotesMoveActions | undefined;
@@ -587,6 +598,12 @@ export class ViewerController {
   private readonly appWindowActions: AppWindowActions | undefined;
   private readonly kindLifecycles = new Lifecycles(
     [
+      new LazyLifecycleOwner({
+        id: 'notes',
+        loadCode: () => (this.dependencies.loadNotesCode ?? loadNotesCode)(),
+        startWith: (code) => this.startNotes(code),
+        onLoadFailed: () => this.reportNotesTrouble('viewer.notes.loadFailed'),
+      }),
       new LazyLifecycleOwner({
         id: 'specViewer',
         loadCode: () => (this.dependencies.loadSpecViewerCode ?? loadSpecViewerCode)(),
@@ -696,6 +713,63 @@ export class ViewerController {
         this.checkSpecProjectsOnce();
       },
     });
+  }
+
+  /** A warning about the reader's own saved state matters more, so it keeps the notice's place. */
+  private reportNotesTrouble(key: MessageKey): void {
+    const isSavedStateWarningShown =
+      this.shownNotice !== undefined && SAVED_STATE_WARNINGS.has(this.shownNotice.key);
+    if (!isSavedStateWarningShown) this.showNotice(key);
+  }
+
+  /** The code may load after the window shows, so what the notes kind shows is caught up on. */
+  private startNotes(code: typeof NotesCode): () => Promise<void> {
+    this.notesCode = code;
+    this.notesLocationActions = this.createNotesLocationActions(code);
+    this.notesMoveActions = this.createNotesMoveActions(code);
+    this.notesActions = this.createNotesActions(code);
+    this.notesIndexActions = this.createNotesIndexActions(code);
+    this.protectedNotesActions = this.createProtectedNotesActions(code);
+    this.protectedCopy = this.createProtectedCopy(code);
+    const stopListening = [
+      this.notesIndexActions?.start(),
+      this.notesMoveActions?.start(),
+      this.protectedNotesActions?.start(),
+    ].filter((stop) => stop !== undefined);
+    void this.catchUpNotes();
+    return () => this.stopNotes(stopListening);
+  }
+
+  /** What the notes features show once they are running, which the window no longer waits for. */
+  private async catchUpNotes(): Promise<void> {
+    const steps = [
+      () => this.notesLocationActions?.check(),
+      () => this.showNotesIndex(),
+      () => this.protectedNotesActions?.refreshIfChanged(),
+      () => this.notesMoveActions?.offerUnfinishedMoves(),
+    ];
+    let hasStepFailed = false;
+    for (const step of steps) {
+      try {
+        await step();
+      } catch {
+        hasStepFailed = true;
+      }
+    }
+    if (hasStepFailed) this.reportNotesTrouble('viewer.notes.startFailed');
+  }
+
+  /** Waits for the notes still being written, so turning the kind off does not cut a write short. */
+  private async stopNotes(stopListening: readonly (() => void)[]): Promise<void> {
+    for (const stop of stopListening) stop();
+    this.notesLocationActions = undefined;
+    this.notesMoveActions = undefined;
+    this.notesActions = undefined;
+    this.notesIndexActions = undefined;
+    this.protectedNotesActions = undefined;
+    this.protectedCopy = undefined;
+    this.notesCode = undefined;
+    await this.noteWriting.quiet();
   }
 
   /** The code may load after the window shows, so the shown projects and document are shown again. */
@@ -831,7 +905,7 @@ export class ViewerController {
     if (!noteFiles) return undefined;
     return new code.NotesActions({
       session,
-      noteFiles,
+      noteFiles: trackNoteFileWriting(noteFiles, this.noteWriting),
       ...(this.dependencies.notesIndex ? { notesIndex: this.dependencies.notesIndex } : {}),
       translator: this.dependencies.translator,
       unsavedKeys: () => this.editing.unsavedKeys(),
@@ -951,7 +1025,7 @@ export class ViewerController {
   > {
     const { noteTransfer } = this.dependencies;
     return {
-      ...(noteTransfer ? { noteTransfer } : {}),
+      ...(noteTransfer ? { noteTransfer: trackNoteTransferWriting(noteTransfer, this.noteWriting) } : {}),
       showTransferDialog: (dialog) => {
         this.openDialog = dialog;
         this.publish(this.composeSnapshot(this.snapshot.notice));
@@ -1324,11 +1398,10 @@ export class ViewerController {
     const { session, requests, appWindows } = this.dependencies;
     this.areWebDocumentsTurnedOff = await session.areWebDocumentsTurnedOff();
     const restoreOutcome = await session.restore(await appWindows?.startupWorkspaceId());
-    const hasNotesCode = await this.startNotesCode();
     whenRestored?.();
     this.navigation.recordActiveDocument();
     this.publish(this.composeSnapshot(undefined));
-    this.reportStartNotice(restoreOutcome, hasNotesCode);
+    this.reportRestoreOutcome(restoreOutcome);
     this.stopActions.push(session.subscribe(() => this.handleSessionChange()));
     this.stopActions.push(requests.onDocumentsRequested((paths) => void this.openDocuments(paths)));
     this.stopActions.push(
@@ -1338,35 +1411,14 @@ export class ViewerController {
     this.refreshPathStatuses();
     if (this.liveReload) this.stopActions.push(this.liveReload.start());
     this.stopActions.push(this.folderRefresh.start());
-    if (this.notesIndexActions) this.stopActions.push(this.notesIndexActions.start());
     this.followWorkspaceKinds();
     if (this.documentAttachments) this.stopActions.push(this.documentAttachments.start());
-    if (this.notesMoveActions) this.stopActions.push(this.notesMoveActions.start());
     await this.openDocuments(await requests.takeStartupDocuments());
     this.askToOpenAddresses(await requests.takeStartupAddresses());
     await this.refreshActiveDocument();
-    await this.notesLocationActions?.check();
-    await this.showNotesIndex();
     this.showSpecProjects();
-    await this.notesMoveActions?.offerUnfinishedMoves();
     await this.offerWorkspaceFiles();
-    await this.startWindowFeatures();
-  }
-
-  /** The protected section is read once the app knows which workspace this window shows. */
-  private async startWindowFeatures(): Promise<void> {
     if (this.appWindowActions) this.stopActions.push(await this.appWindowActions.start());
-    if (this.protectedNotesActions) this.stopActions.push(this.protectedNotesActions.start());
-    await this.protectedNotesActions?.refreshIfChanged();
-  }
-
-  /**
-   * The one notice a start may leave on screen. A warning about the reader's own saved state matters
-   * more than the notes features being off, so it keeps the place when both happened.
-   */
-  private reportStartNotice(restoreOutcome: RestoreOutcome, hasNotesCode: boolean): void {
-    this.reportRestoreOutcome(restoreOutcome);
-    if (!hasNotesCode && !this.shownNotice) this.showNotice('viewer.notes.loadFailed');
   }
 
   private reportRestoreOutcome({
@@ -2435,11 +2487,8 @@ export class ViewerController {
   private async clearEveryStoredPart(): Promise<boolean> {
     const parts: readonly (() => Promise<unknown>)[] = [
       () => this.dependencies.session.clearStoredData(),
-      async () => this.notesIndexActions?.clearAll(),
-      async () => {
-        await this.dependencies.notesMoves?.clearMoves();
-        this.notesMoveActions?.forgetMoves();
-      },
+      () => this.dependencies.notesIndex?.clearAll() ?? Promise.resolve(),
+      () => this.dependencies.notesMoves?.clearMoves() ?? Promise.resolve(),
       () => this.saveNow(),
     ];
     let hasClearedEveryPart = true;
@@ -3012,24 +3061,6 @@ export class ViewerController {
       ...(this.webOpening ? { webAddressOpening: this.webOpening.fetchedAddress } : {}),
       ...(addressToConfirm === undefined ? {} : { webAddressToConfirm: addressToConfirm }),
     };
-  }
-
-  /**
-   * Builds the notes and protected-notes actions, which are loaded apart from the start chunk.
-   * Reports whether the code arrived, so the window still opens when it did not.
-   */
-  private async startNotesCode(): Promise<boolean> {
-    const { loadNotesCode: load = loadNotesCode } = this.dependencies;
-    const code = await load().catch(() => undefined);
-    if (!code) return false;
-    this.notesCode = code;
-    this.notesLocationActions = this.createNotesLocationActions(code);
-    this.notesMoveActions = this.createNotesMoveActions(code);
-    this.notesActions = this.createNotesActions(code);
-    this.notesIndexActions = this.createNotesIndexActions(code);
-    this.protectedNotesActions = this.createProtectedNotesActions(code);
-    this.protectedCopy = this.createProtectedCopy(code);
-    return true;
   }
 
   private notesMovePart(): Pick<

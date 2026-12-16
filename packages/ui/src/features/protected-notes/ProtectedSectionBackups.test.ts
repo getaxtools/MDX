@@ -19,6 +19,7 @@ import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerControlle
 import type { ViewerCommand } from '../viewer/viewerCommands';
 import type { ProtectedNotesView } from './ProtectedNotesActions';
 import ProtectedNotesSection from './ProtectedNotesSection.svelte';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'E:\\Journal';
@@ -87,7 +88,7 @@ async function startWithJournal() {
   };
   const showNotesWorkspace = async (name: string, notesLocationPath: string) => {
     await controller.execute({ kind: 'createWorkspace', name, kindId: 'notes', notesLocationPath });
-    await vi.waitFor(() => expect(snapshot().protectedNotes).toBeDefined());
+    await untilKindCodeIsBuilt(() => snapshot().protectedNotes !== undefined);
   };
   await showNotesWorkspace('Journal', JOURNAL);
   const unlock = () =>

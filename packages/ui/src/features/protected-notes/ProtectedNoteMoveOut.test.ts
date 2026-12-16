@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ViewerApp from '../viewer/ViewerApp.svelte';
 import { ViewerController, type ViewerSnapshot } from '../viewer/ViewerController';
+import { untilKindCodeIsBuilt } from '../viewer/kindCodeTestWait';
 
 const ALL_KINDS_BUILT = workspaceKindsFor({ allowsPlannedKindPreview: true });
 const JOURNAL = 'E:\\Journal';
@@ -72,7 +73,7 @@ async function startWithProtectedNote() {
     if (!latest) throw new Error('no snapshot published');
     return latest;
   };
-  await vi.waitFor(() => expect(snapshot().protectedNotes?.state).toBe('locked'));
+  await untilKindCodeIsBuilt(() => snapshot().protectedNotes?.state === 'locked');
   await controller.execute({ kind: 'unlockProtectedSection', password: PASSWORD, shouldRemember: false });
   await controller.execute({ kind: 'openProtectedNote', noteId });
   const noteKey = snapshot().protectedNotes?.notes[0]?.canonicalKey ?? '';

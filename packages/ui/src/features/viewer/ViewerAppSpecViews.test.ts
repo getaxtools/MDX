@@ -9,11 +9,12 @@ import {
   InMemoryWorkspaceStore,
 } from '@mdx/platform';
 import { createMarkdownRenderer } from '@mdx/renderer';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import * as specViewerCode from '../spec-viewer/specViewerCode';
 import { specViewerViews } from '../spec-viewer/specViewerViews';
 import ViewerApp from './ViewerApp.svelte';
+import { untilKindCodeIsBuilt } from './kindCodeTestWait';
 import { ViewerController, type ViewerSnapshot } from './ViewerController';
 
 const translator = createTranslator();
@@ -75,8 +76,8 @@ describe('ViewerApp Spec viewer pages', () => {
     const { controller, folders, snapshot } = await renderViewer();
     await controller.execute({ kind: 'createWorkspace', name: 'Plans', kindId: 'specViewer' });
 
-    await waitFor(() =>
-      expect(Object.values(specViewerViews).filter((view) => view.loaded === undefined)).toEqual([]),
+    await untilKindCodeIsBuilt(() =>
+      Object.values(specViewerViews).every((view) => view.loaded !== undefined),
     );
     folders.pickedFolder = PROJECT;
     await controller.execute({ kind: 'openFolder' });
