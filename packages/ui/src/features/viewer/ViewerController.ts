@@ -762,6 +762,7 @@ export class ViewerController {
   /** Waits for the notes still being written, so turning the kind off does not cut a write short. */
   private async stopNotes(stopListening: readonly (() => void)[]): Promise<void> {
     for (const stop of stopListening) stop();
+    await this.hideNotesIndex();
     this.notesLocationActions = undefined;
     this.notesMoveActions = undefined;
     this.notesActions = undefined;
@@ -1224,6 +1225,19 @@ export class ViewerController {
     this.shownSpecFoldersKey = key;
     if (key === undefined) actions.hide();
     else void actions.show(folderPaths);
+  }
+
+  /**
+   * The index stops with the kind, because nothing shows its location once the kind is gone. A
+   * refusal is swallowed: the reader is leaving the notes behind and can do nothing about it, and
+   * the rest of the stop still has notes to put away.
+   */
+  private async hideNotesIndex(): Promise<void> {
+    try {
+      await this.notesIndexActions?.show(undefined);
+    } catch {
+      // Nothing to tell the reader: the notes are going off screen either way.
+    }
   }
 
   /** The index follows the shown workspace: a Notes workspace whose folder is there, or none. */

@@ -6,6 +6,7 @@ import {
   InMemoryDocumentLinks,
   InMemoryDocumentRequests,
   InMemoryNoteFiles,
+  InMemoryNotesIndex,
   InMemoryNotesLocations,
   InMemoryProtectedNotes,
   InMemoryWorkspaceStore,
@@ -39,6 +40,7 @@ interface CreateViewerOptions {
   readonly protectedNotes?: ProtectedNotesPort;
   readonly noteFiles?: NoteFilesPort;
   readonly notesMoves?: NotesMovePort;
+  readonly notesIndex?: InMemoryNotesIndex;
 }
 
 /** Stands in for a move record the app cannot read, which only the catch-up asks for. */
@@ -71,6 +73,7 @@ function createViewer({
   protectedNotes,
   noteFiles,
   notesMoves,
+  notesIndex,
 }: CreateViewerOptions = {}) {
   let notesArrived: (loading: Promise<unknown>) => void = () => undefined;
   const loaded = new Promise<unknown>((resolve) => (notesArrived = resolve));
@@ -98,6 +101,7 @@ function createViewer({
     ...(notesMoves ? { notesMoves } : {}),
     noteFiles: noteFiles ?? new InMemoryNoteFiles({ folders: [], notes: [PLAN] }),
     loadNotesCode: watchedLoadNotesCode,
+    ...(notesIndex ? { notesIndex } : {}),
     ...(protectedNotes ? { protectedNotes } : {}),
   });
   let latest: ViewerSnapshot | undefined;
@@ -301,6 +305,20 @@ describe('the notes features as a kind that is turned on and off', () => {
 
     expect(hasSettledWhileWriting).toBe(false);
     expect(hasSettled).toBe(true);
+  });
+
+  it('stops the notes index when the kind is turned off before the workspace is left', async () => {
+    const notesIndex = new InMemoryNotesIndex();
+    const { controller, session, snapshot, loaded } = createViewer({ notesIndex });
+    await controller.start();
+    await openJournal(controller, session);
+    await untilNotesPublished(loaded, () => snapshot().notes !== undefined);
+    expect(notesIndex.shownLocationId).toBeDefined();
+
+    await controller.execute({ kind: 'setWorkspaceKindEnabled', kindId: 'notes', isEnabled: false });
+    await controller.execute({ kind: 'switchWorkspace', workspaceId: DEFAULT_WORKSPACE_ID });
+
+    expect(notesIndex.shownLocationId).toBeUndefined();
   });
 
   it('says the notes code could not load when the kind is turned on', async () => {
